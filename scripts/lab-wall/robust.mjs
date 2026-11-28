@@ -423,6 +423,20 @@ await drawn(390, 844, 'light', true);
       });
       ok(ring && (ring.os === 'none' || ring.ow === '0px') && /0px 0px 0px 2px/.test(ring.sh) && ring.op === '1' && ring.hotIsFocus, `keyboard focus is one 2px ring, no outline, and the focused tile is the one awake tile (${scheme}): ` + JSON.stringify(ring));
     }
+    { // keyboard focus leads a resting pointer: hover one tile, Tab to another without moving the mouse; only the focused one is awake
+      await page.evaluate(() => document.activeElement?.blur());
+      const hc = await center(page, labelOf(rows[rows.length - 1]));
+      await page.mouse.move(hc.x, hc.y, { steps: 4 });
+      await wait(page, 500);
+      for (let i = 0; i < 40; i++) {
+        await page.keyboard.press('Tab');
+        const okTile = await page.evaluate((lab) => { const a = document.activeElement; return a?.classList.contains('lw-tile') && a.getAttribute('aria-label') !== lab; }, labelOf(rows[rows.length - 1]));
+        if (okTile) break;
+      }
+      await wait(page, 400);
+      const lead = await page.evaluate(() => { const a = document.activeElement; const hot = [...document.querySelectorAll('.lw-tile.lw-hot')]; return { focus: a?.getAttribute('aria-label'), hot: hot.map((t) => t.getAttribute('aria-label')) }; });
+      ok(lead.hot.length === 1 && lead.hot[0] === lead.focus, 'keyboard focus leads a pointer resting on another tile: one awake tile, the focused one ' + JSON.stringify(lead));
+    }
     await page.evaluate(() => { document.documentElement.removeAttribute('data-lab-lamp'); });
     await page.evaluate(() => document.querySelector('.lw-tile').focus());
     await page.keyboard.press('Enter');

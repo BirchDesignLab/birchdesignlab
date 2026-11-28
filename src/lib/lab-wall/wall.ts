@@ -25,7 +25,7 @@ import {
 } from './lamp';
 import type { Rect, WallKind } from './layout';
 import { ARROW_SVG, LIVE_ATTR, POSTER_IDS, TILE_ATTR, TILE_CAP, aboveWall, measureWall, posterSrc, sizeClass } from './reserve';
-import { DESK_GAP, wallKind } from './layout';
+import { DESK_GAP, TABLET_GAP, wallKind } from './layout';
 import { hasMini, loadMini } from './minis';
 import type { LoadedMini } from './minis';
 import { counterLabel, hashFor, inFilter, readFilter, stepTarget, tryLine } from './model';
@@ -353,7 +353,7 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
     ptr.x = ev.clientX; ptr.y = ev.clientY; ptr.type = ev.pointerType || 'mouse'; ptr.in = true; ptr.last = performance.now();
   };
   on(window, 'pointermove', track, { passive: true });
-  on(window, 'keydown', (ev) => { if (ev.key === 'Tab' || ev.key.startsWith('Arrow')) ptr.kb = performance.now(); });
+  on(window, 'keydown', (ev) => { if (ev.key === 'Tab') ptr.kb = performance.now(); });
   on(window, 'pointerdown', (ev) => { track(ev); ptr.down = true; }, { passive: true });
   const release = (ev: PointerEvent): void => {
     ptr.down = false;
@@ -956,15 +956,15 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
       // so any swell reaches the glass, and the awake tile there follows the scroll.
       let sc = 1, dim = 0;
       if (fx && hov === s && !isPhone) {
-        const room = Math.max(0, DESK_GAP - 2.5);
+        const room = Math.max(0, (kind === 'tablet' ? TABLET_GAP : DESK_GAP) - 2.5);
         sc = 1 + Math.min(HOVER_SCALE - 1, (2 * room) / Math.max(s.wall.w, s.wall.h));
       }
       // A piece the filter has let go sinks into the wall where it hangs.
       if (fx && !matches(s)) { sc = 0.97; dim = dark ? 0.8 : 0.84; }
       if (s.open) { sc = 1; dim = 0; }
       const v = s.v;
-      // the swell eases in and out in about 180ms (95% there); the filter's sink keeps the slower ease
-      v.sc += (sc - v.sc) * kh; v.dim += (dim - v.dim) * kv;
+      // the swell eases in and out in about 180ms (95% there); the filter's sink keeps the slower ease of its veil
+      v.sc += (sc - v.sc) * (fx && !matches(s) ? kv : kh); v.dim += (dim - v.dim) * kv;
       if (Math.abs(sc - v.sc) < 0.0002) v.sc = sc;
       if (s.open) v.sc = 1;
       const tf = 'scale(' + v.sc.toFixed(4) + ')';
