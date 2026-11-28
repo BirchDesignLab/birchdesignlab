@@ -408,6 +408,17 @@ await drawn(390, 844, 'light', true);
     }
     const got = new Set(seen.filter((s) => s.startsWith('Open ')));
     ok(rows.every((e) => got.has(labelOf(e))), `Tab reaches every tile (${got.size} of ${rows.length})`);
+    // keyboard focus is one ring (the box-shadow), never a second outline, in both schemes with the lamp off
+    for (const scheme of ['dark', 'light']) {
+      await page.evaluate((sc) => { document.documentElement.setAttribute('data-scheme', sc); document.documentElement.setAttribute('data-lab-lamp', 'off'); }, scheme);
+      await page.mouse.move(1, 1);
+      await page.evaluate(() => document.activeElement?.blur());
+      for (let i = 0; i < 40 && !(await page.evaluate(() => document.activeElement?.classList.contains('lw-tile'))); i++) await page.keyboard.press('Tab');
+      await wait(page, 400);
+      const ring = await page.evaluate(() => { const a = document.activeElement; if (!a.classList.contains('lw-tile')) return null; const cs = getComputedStyle(a); return { ow: cs.outlineWidth, os: cs.outlineStyle, sh: cs.boxShadow, hot: a.classList.contains('lw-hot') }; });
+      ok(ring && (ring.os === 'none' || ring.ow === '0px') && /0px 0px 0px 2px/.test(ring.sh) && !/blur|\d+px \d+px \d+px -/.test(ring.sh), `keyboard focus is one 2px ring, no outline (${scheme}): ` + JSON.stringify(ring));
+    }
+    await page.evaluate(() => { document.documentElement.removeAttribute('data-lab-lamp'); });
     await page.evaluate(() => document.querySelector('.lw-tile').focus());
     await page.keyboard.press('Enter');
     await wait(page, 1400);

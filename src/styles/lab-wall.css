@@ -169,8 +169,10 @@ html[data-lab-view='wall'] .lab-page .lw-h1 {
 .lw-tile.lw-hot .lw-k, .lw-tile:focus-visible .lw-k { display: none; }
 /* the one hover signal: the swell (wall.ts), the ring below, and the Open cue in the caption in place of the kind; the number stays off the tile */
 .lw-tile.lw-hot .lw-o, .lw-tile:focus-visible .lw-o { display: inline-flex; }
-.lw-tile.lw-hot:not(.lw-open), .lw-tile:focus-visible,
-:root[data-scheme='light'] .lw-wall.lw-lamped .lw-tile.lw-hot:not(.lw-open), :root[data-scheme='light'] .lw-wall.lw-lamped .lw-tile:focus-visible { box-shadow: 0 0 0 2px var(--accent); }
+.lw-tile.lw-hot:not(.lw-open),
+:root[data-scheme='light'] .lw-wall.lw-lamped .lw-tile.lw-hot:not(.lw-open) { box-shadow: 0 0 0 2px var(--accent); }
+/* keyboard focus: the same single ring, in the mark colour so it clears 3:1 against the wall in both schemes; the global base.css outline is off so it is not a second ring; the :root prefix beats the light standing shadow with the lamp off */
+:root .lw-tile:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--mark); }
 .lw-tile.lw-xs .lw-k, .lw-tile.lw-sm .lw-k { display: none; }
 .lw-tile.lw-sm .lw-o { font-size: 0; gap: 0; }
 .lw-tile.lw-xs .lw-cap { padding: 0 7px; }
