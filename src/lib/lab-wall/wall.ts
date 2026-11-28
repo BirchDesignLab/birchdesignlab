@@ -25,7 +25,7 @@ import {
 } from './lamp';
 import type { Rect, WallKind } from './layout';
 import { ARROW_SVG, LIVE_ATTR, POSTER_IDS, TILE_ATTR, TILE_CAP, aboveWall, measureWall, posterSrc, sizeClass } from './reserve';
-import { DESK_GAP, PHONE_GAP, wallKind } from './layout';
+import { DESK_GAP, wallKind } from './layout';
 import { hasMini, loadMini } from './minis';
 import type { LoadedMini } from './minis';
 import { counterLabel, hashFor, inFilter, readFilter, stepTarget, tryLine } from './model';
@@ -59,7 +59,7 @@ const REST_MS = 400;
 const restPointer = (): Pointer => ({ x: 0.5, y: 0.5, tx: 0.5, ty: 0.5, a: 0 });
 /** How much a hovered or focused tile swells (capped per tile so it stays inside the wall's gap). */
 const HOVER_SCALE = 1.035;
-const easeInOut =(u: number): number => u * u * (3 - 2 * u);
+const easeInOut = (u: number): number => u * u * (3 - 2 * u);
 
 interface Written {
   x: number; y: number; w: number; h: number; fh: number; cf: number; r: number; dim: number; lit: number; cast: number; ct: string; cw: number; chh: number; tf: string;
@@ -102,7 +102,6 @@ interface Tile {
   W: number;
   H: number;
   dpr: number;
-  depth: number;
   /** How strongly the lamp lifts the tile's frame and caption, eased (0..1). */
   lit: number;
   /** How strongly the tile's shadow shows, eased (0..1). */
@@ -122,7 +121,7 @@ interface Tile {
   /** While it eases: the rest frame, the fresh miniature that drew it (it takes over at rest), its time, and the live picture. */
   fade: { poster: HTMLCanvasElement; mini: Mini; t: number; live: HTMLCanvasElement } | null;
   p: Pointer;
-  v: { sc: number; rx: number; ry: number; tx: number; ty: number; dim: number };
+  v: { sc: number; dim: number };
   w: Written;
 }
 
@@ -274,10 +273,10 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
       mod: null, mini: null, loading: false, broken: false, err: false,
       wall: { x: 0, y: 0, w: 10, h: 10 }, cur: null,
       open: false, exit: 0, flying: false, hot: false, focus: false, vis: false, intent: false, need: true,
-      cf: 1, oa: 0, W: 0, H: 0, dpr: 0, depth: 0.7, lit: 0, cs: 0,
+      cf: 1, oa: 0, W: 0, H: 0, dpr: 0, lit: 0, cs: 0,
       lamped: false, awake: false, driven: false, atRest: true, clock: 0, mixA: 0, fade: null,
       p: restPointer(),
-      v: { sc: 1, rx: 0, ry: 0, tx: 0, ty: 0, dim: 0 },
+      v: { sc: 1, dim: 0 },
       w: { x: NaN, y: NaN, w: NaN, h: NaN, fh: NaN, cf: -1, r: -1, dim: -1, lit: -1, cast: -1, ct: '', cw: NaN, chh: NaN, tf: '' },
     };
     el.addEventListener('click', () => { if (!current) openTile(s); });
@@ -334,7 +333,6 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
     if (isPhone !== wasPhone && metaOf) writeMeta(metaOf);
     for (const s of tiles) {
       s.wall = L.rects[s.e.id] ?? s.wall;
-      s.depth = clamp(1.3 - Math.sqrt(s.wall.w * s.wall.h) / 520, 0.3, 1.1);
       const size = sizeClass(s.wall.w);
       s.el.classList.toggle('lw-xs', size.xs);
       s.el.classList.toggle('lw-sm', size.sm);
@@ -347,13 +345,15 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
 
   // ---- pointer ----
   // gone: when the pointer last left the window (or the finger lifted); the page starts as if it had just left.
-  const ptr = { x: -1, y: -1, in: false, type: 'mouse', down: false, last: 0, gone: performance.now() };
+  // kb: when a key last moved focus; a tile focused from the keyboard leads the pointer until the pointer moves again.
+  const ptr = { x: -1, y: -1, in: false, type: 'mouse', down: false, last: 0, kb: -1, gone: performance.now() };
   /** The lamp's own round when no pointer leads it: the tile it lingers on and since when. */
   const linger: { round: string[]; i: number; id: string | null; since: number } = { round: [], i: -1, id: null, since: 0 };
   const track = (ev: PointerEvent): void => {
     ptr.x = ev.clientX; ptr.y = ev.clientY; ptr.type = ev.pointerType || 'mouse'; ptr.in = true; ptr.last = performance.now();
   };
   on(window, 'pointermove', track, { passive: true });
+  on(window, 'keydown', (ev) => { if (ev.key === 'Tab' || ev.key.startsWith('Arrow')) ptr.kb = performance.now(); });
   on(window, 'pointerdown', (ev) => { track(ev); ptr.down = true; }, { passive: true });
   const release = (ev: PointerEvent): void => {
     ptr.down = false;
@@ -512,7 +512,7 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
     n.cur = { x: f.x + dir * f.w, y: f.y, w: f.w, h: f.h };
     n.cf = 0;
     n.oa = 1;
-    n.v = { sc: 1, rx: 0, ry: 0, tx: 0, ty: 0, dim: 0 };
+    n.v = { sc: 1, dim: 0 };
     n.el.classList.add('lw-open');
     n.el.removeAttribute('tabindex');
     n.el.removeAttribute('role');
@@ -862,7 +862,10 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
     // screen with no lamp to wake things the same; a focused tile when no pointer says otherwise
     let hov: Tile | null = null;
     if (!current) {
-      if (touchHold) hov = touchHold;
+      // one awake tile at a time: a tile focused from the keyboard wins until the pointer moves again
+      const kbTile = ptr.kb > ptr.last ? tiles.find((s) => s.focus && matches(s)) : undefined;
+      if (kbTile) hov = kbTile;
+      else if (touchHold) hov = touchHold;
       else if (mouse) hov = inWall ? hitTile(qx, qy) : null;
       else if (isPhone || (coarse && !lampOn)) hov = midTile(cr.top, cw, vh);
       if (!hov && !mouse) { const f = tiles.find((s) => s.focus && matches(s)); if (f) hov = f; }
@@ -913,7 +916,7 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
     const moving = current !== null || tiles.some((s) => s.exit !== 0);
     const full = moving ? fullRect() : null;
     const dark = T.dark;
-    const kg = 1 - Math.exp(-dt * 9), kv = 1 - Math.exp(-dt * 8), ko = 1 - Math.exp(-dt * 7);
+    const kg = 1 - Math.exp(-dt * 9), kv = 1 - Math.exp(-dt * 8), ko = 1 - Math.exp(-dt * 7), kh = 1 - Math.exp(-dt * 16);
     for (const s of tiles) {
       const c = s.cur ?? (s.cur = { ...s.wall });
       // ---- geometry ----
@@ -946,22 +949,25 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
       if (sig(s.cf) !== w.cf) { s.cap.style.opacity = String(sig(s.cf)); s.cap.style.transform = 'translateY(' + sig((1 - s.cf) * 10) + 'px)'; w.cf = sig(s.cf); }
       if (sig(rad) !== w.r) { st.setProperty('--r', sig(rad) + 'px'); w.r = sig(rad); }
 
-      // ---- yield: the hovered tile comes forward, neighbours give way (nothing bobs at rest) ----
+      // ---- the hovered tile comes forward (nothing bobs at rest) ----
       // One hover signal: the tile swells a touch, and nothing else moves (no lean, no tilting or dimming of the neighbours).
       // The swell is capped so each side grows by less than the wall's gap (less the 2px ring), so a hovered tile stays inside
-      // the wall's padding at the edge and never reaches a neighbour's caption.
-      let sc = 1, rx = 0, ry = 0, tx = 0, ty = 0, dim = 0;
-      if (fx && hov === s) {
-        const room = Math.max(0, (isPhone ? PHONE_GAP : DESK_GAP) - 2.5);
+      // the wall's padding at the edge and never reaches a neighbour's caption. The phone has no swell: its tiles are full-width,
+      // so any swell reaches the glass, and the awake tile there follows the scroll.
+      let sc = 1, dim = 0;
+      if (fx && hov === s && !isPhone) {
+        const room = Math.max(0, DESK_GAP - 2.5);
         sc = 1 + Math.min(HOVER_SCALE - 1, (2 * room) / Math.max(s.wall.w, s.wall.h));
       }
       // A piece the filter has let go sinks into the wall where it hangs.
       if (fx && !matches(s)) { sc = 0.97; dim = dark ? 0.8 : 0.84; }
-      if (s.open) { sc = 1; rx = ry = tx = ty = dim = 0; }
+      if (s.open) { sc = 1; dim = 0; }
       const v = s.v;
-      v.sc += (sc - v.sc) * kv; v.rx += (rx - v.rx) * kv; v.ry += (ry - v.ry) * kv; v.tx += (tx - v.tx) * kv; v.ty += (ty - v.ty) * kv; v.dim += (dim - v.dim) * kv;
-      if (s.open) { v.sc = 1; v.rx = v.ry = v.tx = v.ty = 0; }
-      const tf = 'translate(' + v.tx.toFixed(2) + 'px,' + v.ty.toFixed(2) + 'px) perspective(900px) rotateX(' + v.rx.toFixed(2) + 'deg) rotateY(' + v.ry.toFixed(2) + 'deg) scale(' + v.sc.toFixed(4) + ')';
+      // the swell eases in and out in about 180ms (95% there); the filter's sink keeps the slower ease
+      v.sc += (sc - v.sc) * kh; v.dim += (dim - v.dim) * kv;
+      if (Math.abs(sc - v.sc) < 0.0002) v.sc = sc;
+      if (s.open) v.sc = 1;
+      const tf = 'scale(' + v.sc.toFixed(4) + ')';
       if (tf !== w.tf) { st.transform = tf; w.tf = tf; }
       if (sig(v.dim) !== w.dim) { s.veil.style.opacity = String(sig(v.dim)); w.dim = sig(v.dim); }
       const isHot = hov === s && !current;

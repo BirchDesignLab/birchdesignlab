@@ -408,15 +408,20 @@ await drawn(390, 844, 'light', true);
     }
     const got = new Set(seen.filter((s) => s.startsWith('Open ')));
     ok(rows.every((e) => got.has(labelOf(e))), `Tab reaches every tile (${got.size} of ${rows.length})`);
-    // keyboard focus is one ring (the box-shadow), never a second outline, in both schemes with the lamp off
+    // keyboard focus is one ring (the tile's ::after, the same accent ring as hover), never a second outline, in both schemes with the lamp off
     for (const scheme of ['dark', 'light']) {
       await page.evaluate((sc) => { document.documentElement.setAttribute('data-scheme', sc); document.documentElement.setAttribute('data-lab-lamp', 'off'); }, scheme);
       await page.mouse.move(1, 1);
       await page.evaluate(() => document.activeElement?.blur());
       for (let i = 0; i < 40 && !(await page.evaluate(() => document.activeElement?.classList.contains('lw-tile'))); i++) await page.keyboard.press('Tab');
       await wait(page, 400);
-      const ring = await page.evaluate(() => { const a = document.activeElement; if (!a.classList.contains('lw-tile')) return null; const cs = getComputedStyle(a); return { ow: cs.outlineWidth, os: cs.outlineStyle, sh: cs.boxShadow, hot: a.classList.contains('lw-hot') }; });
-      ok(ring && (ring.os === 'none' || ring.ow === '0px') && /0px 0px 0px 2px/.test(ring.sh) && !/blur|\d+px \d+px \d+px -/.test(ring.sh), `keyboard focus is one 2px ring, no outline (${scheme}): ` + JSON.stringify(ring));
+      const ring = await page.evaluate(() => {
+        const a = document.activeElement; if (!a.classList.contains('lw-tile')) return null;
+        const cs = getComputedStyle(a), af = getComputedStyle(a, '::after');
+        const hot = document.querySelectorAll('.lw-tile.lw-hot');
+        return { ow: cs.outlineWidth, os: cs.outlineStyle, sh: af.boxShadow, op: af.opacity, hot: hot.length, hotIsFocus: hot.length === 1 && hot[0] === a };
+      });
+      ok(ring && (ring.os === 'none' || ring.ow === '0px') && /0px 0px 0px 2px/.test(ring.sh) && ring.op === '1' && ring.hotIsFocus, `keyboard focus is one 2px ring, no outline, and the focused tile is the one awake tile (${scheme}): ` + JSON.stringify(ring));
     }
     await page.evaluate(() => { document.documentElement.removeAttribute('data-lab-lamp'); });
     await page.evaluate(() => document.querySelector('.lw-tile').focus());
@@ -612,10 +617,11 @@ await drawn(390, 844, 'light', true);
         const dim = tiles.filter((o) => o !== t && parseFloat(o.querySelector('.lw-veil').style.opacity || '0') > 0.01).length;
         return { edge, hit, moved, dim, scale: b.width / t.offsetWidth };
       }, labelOf(e));
-      if (r.skip) continue;
-      if (r.edge || r.hit.length || r.moved || r.dim) bad.push(e.id + ' ' + JSON.stringify(r));
+      // a tile that never goes hot is a failure, not a skip; on desktop the swell must actually show
+      if (r.skip) { bad.push(e.id + ' never went hot'); continue; }
+      if (r.edge || r.hit.length || r.moved || r.dim || !(r.scale > 1.005)) bad.push(e.id + ' ' + JSON.stringify(r));
     }
-    ok(bad.length === 0, 'hover: every tile stays inside the wall, covers no neighbour caption, tilts and dims no neighbour' + (bad.length ? ': ' + bad.join(' ') : ''));
+    ok(bad.length === 0, 'hover: every tile goes hot and swells, stays inside the wall, covers no neighbour caption, tilts and dims no neighbour' + (bad.length ? ': ' + bad.join(' ') : ''));
     await page.mouse.move(1, 1);
   }
   for (const fallback of [false, true]) { // whole titles: no .lw-t clips its text, with the web fonts loaded and with only the fallback
