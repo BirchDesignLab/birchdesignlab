@@ -25,7 +25,7 @@ import {
 } from './lamp';
 import type { Rect, WallKind } from './layout';
 import { ARROW_SVG, LIVE_ATTR, POSTER_IDS, TILE_ATTR, TILE_CAP, aboveWall, measureWall, posterSrc, sizeClass } from './reserve';
-import { wallKind } from './layout';
+import { DESK_GAP, PHONE_GAP, wallKind } from './layout';
 import { hasMini, loadMini } from './minis';
 import type { LoadedMini } from './minis';
 import { counterLabel, hashFor, inFilter, readFilter, stepTarget, tryLine } from './model';
@@ -57,7 +57,9 @@ const MAX_DPR = 2;
 const REST_MS = 400;
 /** The pointer as a resting miniature sees it: centred, idle. */
 const restPointer = (): Pointer => ({ x: 0.5, y: 0.5, tx: 0.5, ty: 0.5, a: 0 });
-const easeInOut = (u: number): number => u * u * (3 - 2 * u);
+/** How much a hovered or focused tile swells (capped per tile so it stays inside the wall's gap). */
+const HOVER_SCALE = 1.035;
+const easeInOut =(u: number): number => u * u * (3 - 2 * u);
 
 interface Written {
   x: number; y: number; w: number; h: number; fh: number; cf: number; r: number; dim: number; lit: number; cast: number; ct: string; cw: number; chh: number; tf: string;
@@ -201,7 +203,6 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
   let lastNow = performance.now();
   let wallInView = true;
   let midCur: Tile | null = null;
-  const par = { x: 0, y: 0 };
   const disposers: Array<() => void> = [];
   const on = <K extends keyof WindowEventMap>(t: Window, type: K, fn: (ev: WindowEventMap[K]) => void, opts?: AddEventListenerOptions) => {
     t.addEventListener(type, fn, opts);
@@ -869,11 +870,6 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
     }
     const fx = !current;
 
-    // wall depth: the whole wall leans toward the pointer
-    const pt = fx && inWall ? { x: clamp((qx / cw - 0.5) * 2, -1, 1), y: clamp((qy / ch - 0.5) * 2, -1, 1) } : { x: 0, y: 0 };
-    const kp = 1 - Math.exp(-dt * 4);
-    par.x += (pt.x - par.x) * kp;
-    par.y += (pt.y - par.y) * kp;
 
     // the lamp: it follows the mouse anywhere in the window (off the wall it lights nothing), or a finger that is down; on the
     // phone it sits on the tile at the middle of the screen; with no pointer (a touch screen, or the mouse gone from the window
@@ -918,7 +914,6 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
     const full = moving ? fullRect() : null;
     const dark = T.dark;
     const kg = 1 - Math.exp(-dt * 9), kv = 1 - Math.exp(-dt * 8), ko = 1 - Math.exp(-dt * 7);
-    const R = Math.max(260, Math.min(cw * 0.28, 520));
     for (const s of tiles) {
       const c = s.cur ?? (s.cur = { ...s.wall });
       // ---- geometry ----
@@ -952,21 +947,13 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
       if (sig(rad) !== w.r) { st.setProperty('--r', sig(rad) + 'px'); w.r = sig(rad); }
 
       // ---- yield: the hovered tile comes forward, neighbours give way (nothing bobs at rest) ----
-      const bc = { x: s.wall.x + s.wall.w / 2, y: s.wall.y + s.wall.h / 2 };
+      // One hover signal: the tile swells a touch, and nothing else moves (no lean, no tilting or dimming of the neighbours).
+      // The swell is capped so each side grows by less than the wall's gap (less the 2px ring), so a hovered tile stays inside
+      // the wall's padding at the edge and never reaches a neighbour's caption.
       let sc = 1, rx = 0, ry = 0, tx = 0, ty = 0, dim = 0;
-      if (fx) {
-        if (mouse) { tx -= par.x * s.depth * 6; ty -= par.y * s.depth * 5; ry -= par.x * 1.3; rx += par.y * 1.0; }
-        if (hov === s) {
-          const hs = mouse ? clamp(22 / Math.min(s.wall.w, s.wall.h), 0.04, 0.2) : 0.03;
-          sc = 1 + hs; rx = 0; ry = 0;
-        } else if (hov) {
-          if (mouse) {
-            const dx = bc.x - qx, dy = bc.y - qy, d = Math.max(1, Math.hypot(dx, dy)), wt = Math.exp(-((d / R) ** 2));
-            sc = 1 - (0.012 + 0.05 * wt);
-            dim = dark ? 0.12 + 0.14 * wt : lampOn ? 0.08 + 0.1 * wt : 0.34 + 0.24 * wt;
-            rx += (dy / d) * 9 * wt; ry -= (dx / d) * 9 * wt;
-          } else { sc = 0.985; dim = dark ? 0.15 : 0.26; }
-        }
+      if (fx && hov === s) {
+        const room = Math.max(0, (isPhone ? PHONE_GAP : DESK_GAP) - 2.5);
+        sc = 1 + Math.min(HOVER_SCALE - 1, (2 * room) / Math.max(s.wall.w, s.wall.h));
       }
       // A piece the filter has let go sinks into the wall where it hangs.
       if (fx && !matches(s)) { sc = 0.97; dim = dark ? 0.8 : 0.84; }

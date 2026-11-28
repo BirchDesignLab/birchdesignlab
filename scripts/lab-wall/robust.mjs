@@ -571,8 +571,56 @@ await drawn(390, 844, 'light', true);
       if (!t) return null;
       return { d: getComputedStyle(t.querySelector('.lw-d')).display, n: t.querySelector('.lw-d').textContent, t: t.querySelector('.lw-t').textContent, o: getComputedStyle(t.querySelector('.lw-o')).display };
     });
-    ok(cap && cap.d !== 'none' && cap.n === e.designation && cap.t === e.title && cap.o !== 'none', 'an awake tile shows its number, title and the Open mark: ' + JSON.stringify(cap));
+    ok(cap && cap.d === 'none' && cap.t === e.title && cap.o !== 'none', 'an awake tile shows its title and the Open mark, and no BDL number: ' + JSON.stringify(cap));
     await page.mouse.move(1, 1);
+  }
+  { // one hover signal: a hovered tile stays inside the wall and covers no neighbour; its neighbours do not move or dim
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await wait(page, 300);
+    const all = await data(page);
+    const bad = [];
+    for (const e of all) {
+      const c = await center(page, labelOf(e));
+      if (!c) continue;
+      await page.mouse.move(c.x, c.y, { steps: 6 });
+      await wait(page, 700);
+      const r = await page.evaluate((lab) => {
+        const wall = document.querySelector('.lw-wall').getBoundingClientRect();
+        const tiles = [...document.querySelectorAll('.lw-tile')].filter((t) => !t.classList.contains('lw-out'));
+        const t = tiles.find((x) => x.getAttribute('aria-label') === lab);
+        if (!t || !t.classList.contains('lw-hot')) return { skip: true };
+        const b = t.getBoundingClientRect();
+        const edge = b.left < Math.max(0, wall.left) - 0.5 || b.right > Math.min(innerWidth, wall.right) + 0.5 || b.top < wall.top - 0.5 || b.bottom > wall.bottom + 0.5;
+        const hit = [];
+        for (const o of tiles) {
+          if (o === t) continue;
+          const cb = o.querySelector('.lw-cap').getBoundingClientRect();
+          if (b.left < cb.right && b.right > cb.left && b.top < cb.bottom && b.bottom > cb.top) hit.push(o.getAttribute('aria-label'));
+        }
+        const moved = tiles.filter((o) => o !== t && /rotate[XY]\((?!0(\.0+)?deg)/.test(o.style.transform)).length;
+        const dim = tiles.filter((o) => o !== t && parseFloat(o.querySelector('.lw-veil').style.opacity || '0') > 0.01).length;
+        return { edge, hit, moved, dim, scale: b.width / t.offsetWidth };
+      }, labelOf(e));
+      if (r.skip) continue;
+      if (r.edge || r.hit.length || r.moved || r.dim) bad.push(e.id + ' ' + JSON.stringify(r));
+    }
+    ok(bad.length === 0, 'hover: every tile stays inside the wall, covers no neighbour caption, tilts and dims no neighbour' + (bad.length ? ': ' + bad.join(' ') : ''));
+    await page.mouse.move(1, 1);
+  }
+  for (const fallback of [false, true]) { // whole titles: no .lw-t clips its text, with the web fonts loaded and with only the fallback
+    for (const w of [1440, 390]) {
+      const ctx = await context({ w, h: 900, scheme: 'dark', touch: w < 720 });
+      const p2 = await ctx.newPage();
+      watch(p2, 'titles', fallback ? [] : errs); // the fallback run aborts the font requests on purpose: their console errors are expected
+      if (fallback) await p2.route(/\.woff2?(\?|$)/, (route) => route.abort());
+      await p2.goto(URL, { waitUntil: 'load' });
+      await p2.waitForSelector('.lw-tile .lw-t');
+      await p2.evaluate(() => document.fonts.ready);
+      await wait(p2, 800);
+      const clip = await p2.evaluate(() => [...document.querySelectorAll('.lw-t')].filter((t) => t.scrollHeight > t.clientHeight).map((t) => t.textContent));
+      ok(clip.length === 0, `no tile title clips its text (${fallback ? 'fallback font' : 'web fonts'}, ${w}px)${clip.length ? ': ' + clip.join(', ') : ''}`);
+      await ctx.close();
+    }
   }
   { // the loop: it stops when the tab is hidden, when the list shows and when the wall is scrolled away, and it resumes
     await page.evaluate(() => window.scrollTo(0, 0));
