@@ -1,18 +1,41 @@
-# Lab Backlog
+# Lab records and standing rules
 
-*Experiment concepts agreed 2026-07-16, evening session. Parent documents: founding record, website spec, handoff. Each concept gets its own spec at its own build time, per house practice. Brought up to date 11-17-26 against main (the 11-16 inventory was the input); closed items were removed, not struck through, unless the reasoning is worth keeping.*
+*The queue moved to the [GitHub Project](https://github.com/users/BirchDesignLab/projects/4) on 11-28-26. Open work, priorities, founder calls, parked items and the WOW slate are issues there, nested under their epics. This file keeps what an issue is the wrong home for: standing rules, never-claim lists, decisions not to relitigate, and the record of what shipped and why. The file keeps its name because code comments and other docs point at it.*
 
-*This is the only backlog file. The AR card had its own `docs/ar-card/BACKLOG.md` until 08-26-26; it is merged in below under "AR card". Its `HANDOFF.md` stays where it is, as the project's context document. The social pipeline keeps its own `docs/socials-backlog.md`.*
+*Before 11-28-26 this was the only backlog file; the full queue as it stood is in git history (`7ee9b33`). The loader that built the Project is `scripts/github-project/`.*
+
+## Where the queue lives
+
+| Epic | Issue |
+|---|---|
+| The Lab wall | [#138](https://github.com/BirchDesignLab/birchdesignlab/issues/138) |
+| The Portal: polish, device and access passes | [#153](https://github.com/BirchDesignLab/birchdesignlab/issues/153) |
+| The Portal: front door | [#164](https://github.com/BirchDesignLab/birchdesignlab/issues/164) |
+| The Portal: transitions, then tranche 2 | [#167](https://github.com/BirchDesignLab/birchdesignlab/issues/167) |
+| Lab presentation layer: texture, motion, identity | [#177](https://github.com/BirchDesignLab/birchdesignlab/issues/177) |
+| Lab pieces: owed work and revisits | [#187](https://github.com/BirchDesignLab/birchdesignlab/issues/187) |
+| New Lab concepts | [#200](https://github.com/BirchDesignLab/birchdesignlab/issues/200) |
+| The WOW slate | [#208](https://github.com/BirchDesignLab/birchdesignlab/issues/208) |
+| The AR card | [#247](https://github.com/BirchDesignLab/birchdesignlab/issues/247) |
+| Business site, SEO and conversion | [#260](https://github.com/BirchDesignLab/birchdesignlab/issues/260) |
+| Analytics, privacy and the contact path | [#272](https://github.com/BirchDesignLab/birchdesignlab/issues/272) |
+| Social pipeline | [#278](https://github.com/BirchDesignLab/birchdesignlab/issues/278) |
+| Branded client documents | [#290](https://github.com/BirchDesignLab/birchdesignlab/issues/290) |
+| Platform: dependencies, tests and the gate | [#295](https://github.com/BirchDesignLab/birchdesignlab/issues/295) |
+| Housekeeping | [#304](https://github.com/BirchDesignLab/birchdesignlab/issues/304) |
+| Shipped: the record so far | [#309](https://github.com/BirchDesignLab/birchdesignlab/issues/309) |
+
+New work is an issue under its epic with its Project fields set. Every PR body says `Closes #N`. When something here and an issue disagree about what is open, the issue wins; when they disagree about a rule, this file wins.
 
 ## Open gates — check before shipping the thing they gate
 
-The one-way doors and the clocks. Each has its full entry further down; this list exists so a gate cannot be buried. Nothing goes here unless getting it wrong is expensive to undo.
+The one-way doors and the clocks. Each is an issue with the `gate` label ([Gates view](https://github.com/users/BirchDesignLab/projects/4)); the list stays here too so a gate cannot be buried.
 
-- **Etch the tier 1 wood card.** `/greetings` is built and wired as the tier 1 wood landing (08-28-26), but which path the etched card actually prints is deliberately undecided until etch time; ordering the physical run is the one-way door. Before it: the trademark knockout search on the name (unchecked in the founding record), and the card-trio call (see "WOW slate"). Entry under AR card.
-- **Card-scan export, optional.** Analytics Engine keeps about three months. `scripts/analytics/export-card-scans.mjs` merges into a gitignored CSV; export done 11-17-26 (39 scans, 08-26 to 10-25: showcase 24, kraft 14, hello 1). Founder 11-22-26: no business cards printed yet, so not needed; re-run only if the showcase and kraft counts matter, or once cards exist.
-- **Identity surface.** An LLC line in the footer, any address or phone on the business pages: each puts something real in public and is hard to take back. Founder call; entry under "Gulf Coast positioning". (The Google Business Profile already exists.)
-- **Price sheet is frozen until the 02-15-27 review.** Do not exercise the document tooling by editing it.
-- **What a study may say.** The publish-time check for genre studies, and the BDL-005 client clearance. Both below.
+- **Etch the tier 1 wood card.** [#248](https://github.com/BirchDesignLab/birchdesignlab/issues/248). Ordering the physical run is the one-way door.
+- **Card-scan export, optional.** [#255](https://github.com/BirchDesignLab/birchdesignlab/issues/255).
+- **Identity surface.** [#261](https://github.com/BirchDesignLab/birchdesignlab/issues/261). An LLC line, any address or phone on the business pages.
+- **Price sheet is frozen until the 02-15-27 review.** [#291](https://github.com/BirchDesignLab/birchdesignlab/issues/291). Do not exercise the document tooling by editing it.
+- **What a study may say.** [#188](https://github.com/BirchDesignLab/birchdesignlab/issues/188). The publish-time check for genre studies, and the BDL-005 client clearance. Both below.
 
 *Closed: the card's phone number (08-27-26); the deploy gate (CI `verify` is a required check, #109, 11-17-26); repo visibility (founder 11-22-26: stays public, README and charts showcase it); Stage 5 before the copy pass (Stage 5 #117 and Stage 6 #120 are on main).*
 
@@ -32,47 +55,29 @@ BDL-004 originally reserved the Painting. Reassigned 2026-07-16: the Loom took 0
 
 **The actionable version of specimen work lives with the specimens.** Their own repo's `docs/BACKLOG.md` holds prerequisites and gates; entries here exist so the Lab side is not lost. That repo is deliberately not named here or by path: this repo is public, and its name appears nowhere else in it.
 
-## In flight
+## Piece records
 
-### The Lab wall · IN FLIGHT (`feat/lab-wall`)
+### The Lab wall · v1 SHIPPED 11-24-26 (#137)
+
 
 `/lab` shows every listed piece as a live tile in one mosaic, with the catalog list one switch away. Code: `src/components/LabWall.astro`, `src/lib/lab-wall/` (the engine in `wall.ts`, the first script in `boot.ts`), `src/styles/lab-wall.css`.
 
 - **The miniatures are hand-made canvas drawings** of the pieces (`src/lib/lab-wall/minis/`). They do not update when a piece changes: change a piece, redraw its miniature.
 - **A new Lab entry** shows as a still tile (its picture, or its title) in a spill row under the mosaic until it gets a miniature and a place in the two layout maps (`src/lib/lab-wall/layout.ts`, desktop and phone, plus the registry in `minis/index.ts`). It never breaks the wall.
 - **After any change to the wall, run `scripts/lab-wall/robust.mjs`** against a build (`BASE=http://localhost:4400 node scripts/lab-wall/robust.mjs`; see its header). It drives GPU Chromium the way a careless hand would and exits 1 on any failure.
-- **Not yet done:** a pass on a real phone, and a look with always-visible scrollbars (the layout now follows the window width, so the two cannot disagree between 720 and 736, but it has only been checked with emulated scrollbars).
 - **A link to a piece** (`/lab/#bdl-007`) opens it over the wall; the entry becomes plain `/lab/`, so Back leaves the page in one press.
 
-### BDL-010 / BDL-011 · The Portal (theme schools) · IN FLIGHT
+Open work: [#138](https://github.com/BirchDesignLab/birchdesignlab/issues/138).
 
-**Where it is (11-22-26).** Stages 1 to 6 are on main (#88, #89, #93, #95, #117, #120). **Stage 6, the set re-review** (#120): waves 1 to 4 plus task 31 (final fixes), five founder stops (adversarial critique first at stops 2 to 5, every verdict taken), the interactables wave, hover gating across every school and the business site, and the welcome-prompt line "Tap around, too: every school hides a few things that answer back." Records: `docs/superpowers/specs/theme-schools-research/tier3-stage6/` (`stage6-report.md`, `stage6-plan.md`, `stage6-decisions.md`, stop 1 to 5 reports and critiques, briefs, proofs). Run ledger in gitignored `docs/private/stage6-ledger.md`. Stage 6 leftovers are listed below.
+### BDL-010 / BDL-011 · The Portal (theme schools)
 
-**Next:** the transitions phase, then tranche 2, both at the bottom of the backlog for now (founder 11-22-26). The order between them stands (founder 10-02-26: nitpicks and the iPhone pass at the end). The work queue is `docs/private/plan-2026-11-22-quick-wins.md` (gitignored), which follows the 11-17 plan. **BDL-011's gate is met:** its writeup waited "until the first tranche of schools ships", and Stage 6 closed that; founder 11-22-26 sees the writeup as mostly automatable (draft from the dossiers, each school's `meta.ts` and the stage reports, founder voice pass).
+**Where it is.** Stages 1 to 6 are on main (#88, #89, #93, #95, #117, #120), the four Stage 6 minors are fixed (#126) and the Field Guide is live (#129). Records: `docs/superpowers/specs/theme-schools-research/`. Open work: [#153](https://github.com/BirchDesignLab/birchdesignlab/issues/153) (polish and passes), [#164](https://github.com/BirchDesignLab/birchdesignlab/issues/164) (front door), [#167](https://github.com/BirchDesignLab/birchdesignlab/issues/167) (transitions, then tranche 2, both at the bottom of the backlog on purpose).
 
 **Decisions on record.** Tier 1 and 2 done; the founder's decisions are in `tier3-briefs/stage0-decisions.md`, `tier3-stage3/stage3-decisions.md` and the stage 4/5 reports. Six tranche-1 schools built 09-23-26 (vaporwave, grandmillennial, glassmorphism, cottagecore, bauhaus, swiss); Research must come from trusted, reliable primary sources. Every school renders quiet's words verbatim (word parity). **Founder's first read of set B (09-23-26):** "Very impressed." Vaporwave and Bauhaus are great and personal favourites; Grandmillennial and Cottagecore are "absolutely selling what we can do"; Glassmorphism is the most lackluster, Swiss right behind it; mobile screenshots look good.
 
 **Transitions are the next push after the schools** (founder, 09-23 and 10-02-26): crank up the transitions between schools and the motion within them; "this is a crown jewel for a while". Turn today's low-motion transitions into transformations, modelled on the wordmark morph (it transforms and moves while the page changes under it): possibly a distinct transition per pair, individual from any school to any other, no literal portal gesture, never stalling on loading (preloading and drawing ahead, even everything up front, is acceptable). Stalls are reduced where possible, never promised away. Measurements and the off-screen draw technique: `theme-schools-research/tier3-stage1/p4-trace.md`. Each school's research dossier records its motion vocabulary; use it when scoping this phase. The transitions phase absorbs the parked items below, plus a harness item from the Stage 6 gates (`tier3-stage6/stage6-report.md` section 8): re-baseline the unname negative control once arrivals change (it caught 4 of 6 at Stage 6, threshold 5, because grandmillennial's unfold no longer crosses the switcher crop). (The `--reuse` smoke verdict bug from the same gates is fixed.) Then **tranche 2** ("very likely"; candidates and the original ranking in `theme-schools-research/`, plus **TempleOS** added 10-02-26).
 
 **Sequence after the schools (founder, 09-23-26):** ship the themes and transitions; run the big copy pass (see "Copy pass" below); then one reconciliation pass over Portal-versus-site weirdness. So: expect the copy pass to reflow layouts built around today's copy lengths (billboard splits, "From the lab" summaries, the process row); keep Portal-specific copy (first-load prompt, picker heading, BDL-010's lines) easy to find; fix structure, not line breaks.
-
-**Parked for the transitions phase:**
-- **First-draw freeze.** Drawing ahead on a 400 ms mouse rest cut it (grandmillennial 432 to 37 ms; `tier3-stage2/freeze-investigation.md`). Left: drawing ahead on a school's own links (grandmillennial About still holds about 260 ms), and phones, which never draw ahead (a tap gets the full freeze). By the founder's calls there is no drawing on a press or on the page's own links.
-- **Back to a scrolled page:** the wordmark still morphs toward an off-screen box (`harness/wm-close-back.mjs`); the forward direction was fixed at portal level.
-- **Glass arrival polish.** The CSS poster cannot refract, so the orb edge bends when the live lens takes over about 850 ms after the click (a baked raster poster was weighed and rejected: start spot varies with viewport, tint, scheme, time of day). Glass's first paint holds the old page until its first GPU raster (one 198 ms task of Skia compiles): a feel issue, not a delay. Levers: drawing glass ahead on cold clicks (portal-wide; the known glass text-thinning risk) or fewer paint kinds in the first view (`tier3-stage3/tier-b2-status.md`, "Round 5"). Read gate timing with `land90` beside `firstVisible` (`harness/b2r4-timing-compare.mjs --metric land90`): `firstVisible` can fire on the old page's fade-out.
-- **Glassmorphism's plain fade** is part of a wider pattern (four schools' in-school swaps converged on one safe fade); each school gets its own gesture, glass's material first. **Glass on desktop "doesn't look right"** (founder, 10-02-26; specifics not yet given), and glass is the weakest school by the founder's own read.
-- **WebKit.** Every film and trace so far is Chromium; an iPhone pass found some transitions "a little stuttery or buggy". For this phase: film in WebKit too and check Safari's view-transition support per school's choreography. *(From PR 96:)* a WebKit capture lane in `scripts/themes/` (Playwright WebKit, on Windows it is not iOS Safari, so a real device stays the final word), and Safari/iOS test notes per school and page, film-style; a volunteer could take either.
-- **Screen-reader pass (from PR 96).** Parity and `aria-hidden` rules are enforced by guards, but no human screen-reader audit across the seven schools is recorded.
-- **Mermaid render check (from PR 96).** The README charts were never rendered before PR 96 merged; add a check that they parse, to `npm run verify` (which CI now runs) so they stay valid as they change.
-- **Vaporwave's pressed task button** switches instantly on an in-school swap (no animation on its group); alternative is a 250 ms fade of the pressed button. Founder: "address later". The pair stage has passed; decide it in the re-review.
-- **Root pages inline 1 to 2 KB of unused Astro view-transition keyframes** (inert; the router's CSS was bundled with quiet's Header). Fixing it moves live CSS files, so it waits for a quiet moment with a before/after pixel diff (`scripts/themes/diff-captures.mjs`).
-- **Front door.** `/lab/bdl-010` is a 404 by design, every `/t/` page is noindex and shares the generic Experiment share card, so a pasted Portal link unfurls anonymously. See "WOW slate" (fan deck).
-
-**Stage 4 leftovers (pair A, swiss and bauhaus; #95).** Stretch interactables not built, and always in per the founder: the swiss width dial (drag "Design" to change Archivo's width) and the bauhaus questionnaire card; pick up in Stage 6. The bauhaus `?bh-assembly=b|c` switch still ships (`a` is the default): founder 10-04-26, "i still haven't locked in a bauhaus pick, let's keep that option open please" (`theme-schools-research/tier3-stage5/stage5-decisions.md`, on `feat/theme-schools-tier3-stage5`). The end state is still to pick a feel, make it the default and remove the switch. Nitpicks: the bauhaus Services diagonal reads as a slash rather than a cross; swiss dark Home has two red bands close together. The bauhaus lab-band typophoto trial is dropped until a case study has a real photograph.
-
-**Stage 6 leftovers (11-21-26, `feat/theme-schools-tier3-stage6`).** The four minors the founder sent to the backlog at stop 5 (`tier3-stage6/stop5-critique.md`: the bauhaus corner lift's scaling, the swiss Contact hero's margin edge, the weak "no paper strip" probe check, the uneven cottagecore seed stagger) are fixed (11-22-26, branch `fix/stage6-minors`). **Copy pass:** the shared About copy (`src/content/copy/about.yaml` lines 21 and 32, "one man", "taught him") is gendered and singular against the unnamed-studio voice (flagged by two stop 4 critics; founder territory).
-
-**Founder iPhone pass (checklist, end of run).** Accumulated across Stages 3 to 5: glass and vaporwave interactables after deploy, bauhaus shape dragging by touch, bauhaus press states on iOS Safari, the swiss grid key held by touch, Stage 5's phone fireflies and touch-scroll seeds.
 
 ### README charts to 11 · SHIPPED 11-21-26 (#118)
 
@@ -101,10 +106,7 @@ Published as a working specimen (deployed at `https://demo-bayou-kitchen.birchde
 
 Genre study of a Gulf Coast salon site, live at `/lab/bdl-008`; the specimen (`https://demo-magnolia-mane-salon.birchdesignlab.workers.dev`) is deliberately `noindex`. Its first draft's false claims were rewritten against the deployed specimen, not copy-edited: booking (one Cal.com iframe behind a reveal button, no per-service durations), consent (the specimen ships opt-out and says so), and "nothing phoning home" (a first-party `POST /api/counter` fires on load; the zero-third-party-scripts claim stands separately). Two live-page errors were corrected in #85 (the translation does not reach the English-only legal routes; "perfect SEO" is false because the deployed specimen is noindexed). The Vietnamese is demo-grade with no native-speaker pass, which the page states. The publish-time confidentiality check was performed, with zero hits.
 
-**Still owed.**
-- **Lighthouse on the deployed specimen.** The page claims every build clears 95 / 95 / 95, true of the enforced budget in the specimen's `lighthouserc.cjs`, not of a run on 09-05-26. Both demos also point canonical and share image at dead `.example` hosts, and Bayou's hero is about 800 KB. Real imagery would also allow a fuller hero crop.
-- **Two accessibility defects in the specimens' shared chrome, byte-identical on both:** the About-section link at 4.23 contrast (`#b5502d` on `#f1eae0`, against a 4.5 threshold), and `role="button"` on a `<label>` in the mobile nav toggle. They belong upstream and will reach real client sites.
-- **The plate tick orphans** when a long hostname wraps; a baseline-aligned flex row made it worse (reverted 09-06-26; the "same line" check also lied under flex). The real options are design choices, not CSS: move the tick beside the "Living specimen" label, lead with it, or shorten the displayed URL. Founder call; BDL-009 hits it too.
+Still owed on BDL-008 and BDL-009 (Lighthouse on the deployed specimens, two accessibility defects in the shared chrome, the plate tick, the order-taking half): [#187](https://github.com/BirchDesignLab/birchdesignlab/issues/187).
 
 ### BDL-007 · The Shining Tree · SHIPPED 08-18-26
 
@@ -118,25 +120,14 @@ Two non-obvious model facts: the glb declares `EXT_mesh_gpu_instancing`, so surf
 
 The WebAR business card system. Merged here 08-26-26 from `docs/ar-card/BACKLOG.md`. Context and architecture stay in `docs/ar-card/HANDOFF.md`, which a session on this project reads first. History stays inline (strikethrough + DONE), never deleted.
 
-### Decision gates
+### Decisions not to relitigate
 
 - [x] ~~**Get a Google Voice number and put it on the card.**~~ **DONE 08-27-26.** The card carries a Google Voice number in E.164, so `buildVcf` emits a `TEL`. Kept as a decision not to relitigate: putting a personal mobile in as a stopgap was **declined** (a vCard cannot be edited after someone saves it; the number would stay in git history; a personal mobile reverse-looks-up to a name, against the identity constraint). If a second number is needed, get another Voice line.
 - [x] ~~**Choose + wire the tier 1 channel path.**~~ **DONE 08-28-26.** `/greetings` = tier 1 wood (AR card prompt pack v4, `docs/bdl-ar-card-prompt-pack-v4.md`; `src/pages/greetings.astro`, channel `wood`, excluded from the sitemap). The page is built and wired; **which path the etched card prints is deliberately undecided until etch time.** **Still a one-way gate: etching the URL into wood.** Do not order a run before the AR experience at least reaches the stubbed state `/hello` is in. Wood design does not exist yet.
-- [ ] **Durable beacon storage.** Analytics Engine retention is about 3 months. **Interim: `scripts/analytics/export-card-scans.mjs` (#107, 11-17-26)**, re-run before ~01-23-27 (see Open gates). Decide in the analytics task below whether per-tier totals need a durable store (aggregate on a schedule, or D1/KV).
-
-### Tasks
-
 - [x] **Landing page — DONE-WITH-CAVEAT 08-25-26, restyled 08-26-26.** `src/components/CardLanding.astro`, rendered by `/hello` (kraft) and `/showcase` (the Cheer and Chatter break-screen QR). Caveat: AR stubbed (`AR_ENABLED: false`, no AR UI). vCard downloads client-side, beacon fires and fails silent, interactive under 2 s on 4G. Marcellus is inlined as a woff2 subset (built page 21.9 KB, 13.3 KB gzipped, one round trip); the header comment has the reasoning.
-- [ ] **AR scene (multi-target).** Anchors for every target index in the compiled `cards.mind` (derived from the file), each triggering the identical logo experience: rise-from-card, tap-to-open portfolio panels, clean teardown on close and on switching targets. Lazy-loaded from `src/ar/`, built to `public/ar/card-ar.js`, behind a user tap from the landing's `#ar-root` mount. Card channels only (`/hello`, `/greetings`), never `/showcase`. Acceptance: any compiled design locks and behaves identically; no orphaned Three.js objects. The landing has a lazy import stub for a file that does not exist yet.
-- [ ] **Asset pipeline + tracking harness.** `scripts/ar-card/` crunches the logo GLB under budget (see the perf-budget flag in `HANDOFF.md`: whether 1.5 MB is assets-only or assets plus framework; the vendored MindAR and three 0.160, about 3.9 MB, have no consumer yet and the site's three is 0.186); multiple source images (QR zone flattened to solid fill, compiled from vector art, not photos) into one `public/ar/assets/cards.mind`; a dev harness (`/dev/track` or similar) reporting fps and time-to-first-lock per target index; update the Target inventory in `HANDOFF.md` on every design change. Acceptance: each target locks under 2 s at 20-60 cm indoor light. Per-lead custom AR and card easter eggs exist only in the gitignored prompt pack, not in any tracked doc.
 - [x] ~~**NFC batch writer.**~~ **DROPPED 08-26-26.** Wood cards cannot be sourced with chips; every card is QR.
-- [ ] **Analytics endpoint + stats view.** The beacon (`POST /api/beacon`, `{ts, channel}`, no PII, fail-silent) shipped 08-25-26. Open: a stats view (totals by channel, by day), a channel allowlist and rate limit without storing raw IPs (any caller can write any channel today), and the durable-storage decision. **The privacy page omits this beacon** (see "Privacy page").
-- [ ] **QA + hardening pass.** Produces `docs/ar-card/TESTING.md`: device matrix (recent and older iPhone Safari, mid-tier Android Chrome, low-power mode), the multi-target tracking protocol from the dev harness (every compiled target locks under 2 s), camera deny/re-grant, vCard import on both platforms, `prefers-reduced-motion` end to end (skip the particle burst, shorten the rise animation), offline/asset-failure state with retry, an error boundary around AR init that lands users back on the working landing page, Lighthouse >= 90 performance on the landing. Known deliberate layout gaps from the 08-26-26 restyle: at 320 px wide one action falls below the fold and in landscape two do (landscape wants two columns, mark beside the text; fixing 320 means shrinking the mark the founder asked to enlarge). Portrait phones from 375x667 up fit all three.
-- [ ] **Point the Cheer and Chatter showcase QR at `/showcase`.** The change is in the C&C repo (`assets/brand/sponsor-card/qr-birchdesignlab.svg` here is the BDL-side artwork). Until then `showcase` reads zero scans, which is correct, not broken. The QR needs the trailing slash.
 
-### Nice-to-have
-
-- [ ] Dedicated OG card for the landing (`scripts/og/` manifest entry); it reuses `/og/home.png`, which unfurls fine.
+Open work (AR scene, asset pipeline, stats view, durable storage, QA pass, the showcase QR): [#247](https://github.com/BirchDesignLab/birchdesignlab/issues/247).
 
 ## Branded client documents
 
@@ -149,12 +140,7 @@ How BDL produces documents it sends to clients: proposals, quotes, reviews, esti
 - **The wordmark is injected at render time** (`scripts/docs/letterhead.mjs`) from `assets/brand/logos/files/8b-horizontal-{day,night}.svg` into empty `<div class="letterhead" data-for="...">` placeholders; `<body data-letterhead="night">` picks the face. Opened straight in a browser, the letterhead is empty; expected.
 - **Source material:** `scripts/docs/reference/cheer-chatter/` (three original scripts, byte-identical, plus a README).
 
-### Tasks
-
-- [ ] **Port `build-manual-docx.mjs`** once a real DOCX deliverable is needed (likely the one-page proposal template, §9.5 of the services handoff). `docx` stays out of `package.json` per the source repo's reasoning; a scratch `NODE_PATH` install is the pattern.
-- [x] ~~**Prove the letterhead on a second document.**~~ **DONE (verified 11-17-26 on disk):** a second, client-facing document (untracked, under `docs/briefs/`) renders through `docs/_letterhead/`. The split held; revisit the shared/doc-specific boundary only if a third document strains it.
-- [ ] **Decide the light/dark selection rule.** The price sheet has both faces; no rule yet for which goes out by default (night for pitch decks and leave-behinds, day for print-and-read?).
-- [ ] **Back up the one-disk documents.** The briefs and the price-sheet PDFs exist only on this machine (accepted risk 11-17-26: no external copy). The price-sheet source survives only in git history.
+Open work: [#290](https://github.com/BirchDesignLab/birchdesignlab/issues/290).
 
 ## Prod ops notes
 
@@ -170,15 +156,11 @@ First re-measure since 08-19-26: `scripts/lighthouse/run.mjs`, results in `docs/
 
 `/api/contact` now runs honeypot, per-IP rate limit, validation, a **daily cap** (40, soft, fails open), then email. A failed send is **held in KV** (`CONTACT_KV`) and a **daily cron** (`17 14 * * *`) retries it, so a lead is never lost (`worker/index.ts`, `wrangler.jsonc`). No Turnstile, by decision. Owed from this: the privacy page should mention KV-held failed sends (founder copy), and the dashboard alerts (Worker errors, failed builds) are the founder's clicks, not code.
 
-## Concepts, ranked by projected effort (lowest first)
+## Concepts
 
-1. **~~BDL-004 · The Loom~~ · RETIRED 2026-07-29.** Built, shipped, then pulled: founder verdict visually unacceptable, redo unlikely. Lives in `attic/bdl-004/` with a resurrection note; out of the site, registry and tests. Spec: `docs/archive/superpowers/specs/2026-07-16-bdl-004-the-loom-design.md`. (`attic/` README paths are stale.)
-2. **The Orrery · artistic · mobile-native.** A working solar system at real ephemeris accuracy; drag time across centuries; brass-and-ink instrument aesthetic. Effort is in the Kepler-element math (unit-testable) and making the scrub feel like handling an instrument.
-3. **The Type Instrument · technical · desktop-forward.** Sibling of the styleguide for typography: paste text, play with scale, pairing, measure, leading; copy tokens out. Model: full internal tool first, a curated public room when the controls prove interesting. The one deliberate reusable tool in this batch (every client site needs type decisions). Mobile gets a reduced view (DeviceBadge treatment).
-4. **The Software Renderer · technical · mobile-usable.** A 3D scene rasterized from scratch on canvas2D: projection, z-buffer, lighting, all readable. Low-poly for phones. Needs art direction. (Parked or killed on purpose unless a slot opens.)
-5. **The Painting · technical · mobile-usable.** The view-source CSS feat: one museum-grade illustration in pure CSS (no images, no SVG, no JS), hundreds of hand-placed gradients and shadows, commented, human stylesheet; the gasp is in devtools. Subject parked until spec time; lean into gradient and shadow, maximize the flex. Most expensive item here; the museum-grade bar set by 003 applies in full.
+The concept list (the Orrery, the Type Instrument, the Software Renderer, the Painting, Tonight's Sky, One Kilobyte) is [#200](https://github.com/BirchDesignLab/birchdesignlab/issues/200). One record stays here:
 
-**Shelved, liked, not dead.** **Tonight's Sky** (UNSHELVED 2026-08-03: star chart of the visitor's actual sky; overlaps the Orrery, so sequence them). **One Kilobyte** (an entire experiment under 1024 bytes with a live counter; someday treat).
+- **~~BDL-004 · The Loom~~ · RETIRED 2026-07-29.** Built, shipped, then pulled: founder verdict visually unacceptable, redo unlikely. Lives in `attic/bdl-004/` with a resurrection note; out of the site, registry and tests. Spec: `docs/archive/superpowers/specs/2026-07-16-bdl-004-the-loom-design.md`. (`attic/` README paths are stale.)
 
 ## Standing direction (founder sessions, 07-29 to 08-13-26)
 
@@ -208,31 +190,14 @@ Recorded because the frames were once downloaded, deleted, and unreferenced, and
 
 ## WOW slate (from the 11-16-26 inventory)
 
-36 ideas were generated and scored by three judges; the report is gitignored, so the slate that matters is here. Founder picks which ones; nothing builds without a go. In dependency order, after Stage 5:
-
-1. **Contact Photo in the vCard** (S; ships first, real-device test on both platforms): the mark on bark as the saved contact's photo. **Decide the card trio before the wood etch:** numbered "Edition of Fifty" trees and "The Card Unfolds" (laser char at card scale, per-card cost, and per-card paths against the per-tier-only analytics decision).
-2. **Portal front door** (M-L): "Fan Deck" plus "Your Name, Seven Coats" (type a business name, each chip wears it, tap to bloom into the live Portal, end on a prefilled contact link; on-device only). Also gives `/t/` a share card.
-3. **BDL-001 revisit** (the bark engine page is the destination of the home bark credit; untouched since 07-16: a seed box and sliders; typing a seed skips the grow animation, a nit).
-4. **Lab presentation layer** (motion/GSAP, texture, identity), before any new showpiece.
-5. ~~Stage 6 and the two stretch interactables~~ (done, #120); **BDL-003 rework as "Onfim"** (reference tracings are in the gitignored `docs/refs/bdl-003/`); **BDL-011 Field Guide** (a front-matter stub; `studyExtras` is empty; the switcher's "how these were built" link stays hidden until it is live); the **AR scene**; **transitions** ("The Seam", a draggable split between two schools, doubles as the filming rig).
-6. **Candidates for slots:** Be My Customer, Thirteen Days to Sold Out (use owner-cleared milestones, never commit counts), The Sealed Letter (ships with alerting; it intercepts the only lead path), Firefly Jar, Carved in the Bark 404, Climbing the Trunk (needs the trailing-slash fix, done, and a 2D still for Safari).
-- **Ruled out:** a wallet pass and a commit-pattern ledger (identity exposure), auto-generated sites, race-your-site, live-presence features (an empty tree), a camera prompt for a sheen.
+All 36 ideas, their three-judge scores, the dependency order and the ones ruled out (with reasons) are issues under [#208](https://github.com/BirchDesignLab/birchdesignlab/issues/208). The founder picks which ones; nothing builds without a go.
 
 ## Parked site notes (not experiments)
 
-- **Bark peel.** Tap becomes the shed trigger on the living bark; its own round on the bark engine.
-- **Lab visual identity and presentation ceiling.** The Lab will branch from the professional theme and grow its own style (also handoff open thread 4); decide before it has many live pieces, since each experiment inherits site tokens. The 07-16 awwwards browse found the concepts' substance strong and their arrival, motion and material feel modest; define entrance beats, transition grammar and a motion budget (optionally preceded by a session naming which techniques to steal). Founder installed a front-end design plugin for this.
-- **Per-experiment OG art.** BDL-012 has its own; the rest share the catalogue's. Threshold was about a dozen live pieces. **Daily OG rebuild** (deploy hook on a cron) only matters if platform OG caching ever stops making it moot.
-- **Copy pass on the business pages (redo).** The 07-16 pass is judged weak; founder wants a quality rewrite over home/services/about/contact, first-draft until then. The 08-28 review (`docs/birch-design-lab-copy-review.md`, gitignored, one disk) lists 12 "fix before 9/1" blockers and about 20 line edits; privacy fixes landed, the rest did not. After Stage 5; it reflows seven schools by five pages by two schemes. Added 11-17-26 (founder: "pile it in the copy passes"): About's pull quote "Everything here is one person's work" (the hoop in cottagecore) now sits against the README, which dropped "solo" the same day; and cottagecore's two-column cards from 860 to about 1000px set at 30 to 40 characters a line (one column ends at 859 per the founder's B2 answer), so the copy lengths and that breakpoint get one look together.
-- **About page design check.** A brief pass against Claude's design guidance; a check, not a rework. Low effort. (About's bark hero uses `lockAspect`, which fixes dash shape, not scale, so About renders a different grain than Home by design; to re-weight it the knob is `density`, not dash width.)
-- **BDL-005 optional screenshots.** Both reshoot targets and three additive shots landed in #70. The winner-hold frame goes in alone (the paragraph is about the screen no longer leaving the last winner up, so the hold is the fix and a before/after pair would repeat the beat). **Do not reshoot the announce frame:** it was shot and dropped because it showed the studio's own name in a prize slot on a client's page. Only the installed-PWA look is unshot, plus Sanity Studio captures (event editor, Caller readiness tool) that need the founder's Studio login (log in while a capture session runs and they slot into "The controls they keep"); do them when cheap (the PWA shot doubles as the owed on-device verification). `host-console.png` also shows a localhost URL in frame. Source: `docs/bdl005-refresh-pack-8-26-26.md` (untracked).
+The parked notes are issues now: business-site items under [#260](https://github.com/BirchDesignLab/birchdesignlab/issues/260), Lab presentation items under [#177](https://github.com/BirchDesignLab/birchdesignlab/issues/177), piece follow-ups under [#187](https://github.com/BirchDesignLab/birchdesignlab/issues/187). Two records stay here:
+
 - **Privacy page refinement.** `/privacy` shipped 08-19-26; first draft, founder voice-and-legal pass owed. Waiting on: (1) the GA retention setting, confirmed in GA Admin; (2) a Google Ads clause once Ads goes live; (3) a legal read if a client has compliance needs. The QR scan beacon, KV-held failed contact sends and the per-connection spam check were added 11-22-26 (founder-approved wording). File: `src/pages/privacy.astro`; its header comment lists every collector, so change it with `worker/index.ts`.
-- **Curator's note placards on studies.** Optional `note` field on the study schema, rendered as a wall-label near the plate. Decide during the Lab theme pass, which owns placard furniture.
-- **Theme-pass triage.** Extract the shared chrome-free shell (StudyLayout duplicates ExperimentLayout's hatch/head; the hatch pill has two sources of truth); an `aria-live` count on the catalogue filter; a deliberate empty state for `/lab/studies`; the study loud band ships static, the theme pass decides its motion; capture study heroes at 1920px+; `bdl-006` runs h1 to h3 and the styleguide's h1 is a styled `p`.
-- **MDX for study narratives, post-theming** (founder, 07-29-26): studies stay plain markdown until after the theme pass.
 - **Brand mark LOCKED 08-13-26 (adoption DONE).** A stem with two chevron branches drawn twice at a 12 px offset: one stroke neutral, one canopy green, screen-blended on charcoal and multiplied on paper. Not horizontal dashes (every earlier candidate was). Files in `assets/brand/logos/`; outcome at the foot of `docs/brand-brief.md`. **Adoption is closed:** favicon, `icon-512`, manifest and the Organization `logo` use the mark (`public/`, `src/lib/seo/organization.ts`, #65); the three-dash placeholder is retired; header, footer and OG cards are the wordmark by design (brief: wordmark at 84 px). The mark is for social and paperwork. The asset pipeline is scripted and re-runnable: `scripts/brand/outline-logo-text.mjs` (**run first after any re-export**, or marks render in a fallback serif), `inline-logo-animations.mjs`, `rasterize-logos.mjs` (refuses live `<text>` or a dropped blend); `assets/brand/logos/README.md` is the manual.
-- **Hand-synced copies, none blocking.** `public/site.webmanifest` is static JSON and a third copy of the description (home meta and `organization.ts` derive from `SITE_DESCRIPTION`, `src/lib/seo/site.ts`); it also hardcodes `512x512` against the OG logo size. `scripts/og/` logo exports exist for pixel tests that check self-consistency rather than fidelity to `favicon.svg` (the fix is a test that parses the SVG's rects). Nothing automated covers `StructuredData.astro`, the head slot, or home-only JSON-LD placement.
-- **Reusable and small, from the inventory.** The phone-shot importer (`scripts/import-phone-shots.mjs`) blurs the on-TV pairing line with a weak blur: **harden it before the next reshoot**. **Dependabot alerts look disabled** (API 404, may be a permissions artefact). Lab layouts are not Latin-subset (CSS hygiene, not bytes; check the styleguide before trimming). Crawler housekeeping: no `favicon.ico`, `security.txt`, sitemap lastmod or theme-color meta; the sitemap filter hardcodes one noindex slug; `/styleguide` ships to production. Test holes: nothing covers the Regulator, the BDL-007 controls, the `BarkEngine` component, `_headers`, `seo/jsonld` or the studies registry.
 
 ### 08-28-26 — what the BDL-005 page is allowed to say about the client
 
@@ -259,19 +224,7 @@ The 08-18-26 audit's plumbing all shipped (indexing, canonicals, BreadcrumbList 
 
 **Gulf Coast positioning (08-28-26, founder call).** The meta description names the region and the model in the founder's words (`SITE_DESCRIPTION`; 187 characters, the second sentence clips in results, accepted). The home node is `ProfessionalService` with `areaServed` "Mississippi Gulf Coast"; `/services` is a plain `Service` naming it as provider. `address`, `telephone` and `founder` stay absent (identity call unchanged); Search Console's LocalBusiness report will flag a missing `address`, which is accepted.
 
-### Founder territory, still open
-
-- **Google Business Profile: exists** (founder 11-22-26; knowledge-graph id `/g/11nvjpz5dy`, stable link `https://www.google.com/search?kgmid=/g/11nvjpz5dy`). Linking it from structured data (`sameAs`) is a quick win in the 11-22 queue. What stays open is NAP consistency: local SEO runs on a consistent name, address and phone, and the business pages publish none on purpose. Whether to publish more is the identity call under Open gates.
-- **Copy pass items (not started).** The title tag carries the query, so H1s keep the voice. The first 100 words of `/services` should contain the query. One plain-words `<h2>` per page. Name the towns once, naturally, in one honest sentence (no town is named anywhere today). `/services` could carry 200 to 300 more words; pages run 394 to 675. "Answers when you call" sits oddly while the business pages publish no number (a copy call). A segment phrase on the money pages.
-- **Page architecture.** The zip-code doorway version would poison the brand; the defensible version is a few genuinely distinct pages on the verticals the copy names (restaurants, charters, venues). Three good pages beat thirty thin ones.
-- **Proof lines.** **Home proof line DONE 11-17-26:** "One recent build went live on day thirteen. Its first nights sold out." (`src/content/copy/home.yaml`, #112; the home keeps the three newest Lab entries, founder call; raised to six 11-22-26, founder call). Still open: a Result row on BDL-005 and a timing sentence on Services.
-- **`/contact` right-hand space.** A design note from the 08-18-26 audit's still-open list; only its name was ever recorded. Undesigned; ask the founder what it meant before acting.
-- **Pricing posture.** No prices (decided 08-18-26; the founder has a rough base structure from market-asking but will not list it); at most a no-numbers reassurance line ("leave discovery with a fixed number before any commitment"), or drop.
-- **Contact context.** A service-area line and a response-time promise on `/contact` or the footer (needs no plan upgrade).
-- **About.** The meta description describes a removed section and says "the man behind" (a founder copy call; the founding record's echo is the same family). Titles on About and Contact are fine.
-- **Meta Pixel Lead event** on `/sent` and a consent-off check (sensitive: Zaraz; `docs/analytics.md`). The Pixel has been live since 10-22-26, PageView only, so ad spend cannot be tied to inquiries; Reject and Analytics-only paths were never verified.
-- **Services H1 could carry the service keyword** (low), and "Studies is plural with one entry" (low; BDL-005 headlines).
-- **Code-side, on request, no voice impact:** an internal-linking pass with descriptive anchor text in place of "How we build ->", and an image `alt` audit.
+Founder territory that is still open (identity surface and NAP, the towns sentence, vertical pages, the SEO copy checks, the Pixel Lead event) is [#260](https://github.com/BirchDesignLab/birchdesignlab/issues/260) and [#272](https://github.com/BirchDesignLab/birchdesignlab/issues/272).
 
 ## Social
 
@@ -279,7 +232,7 @@ The 08-18-26 audit's plumbing all shipped (indexing, canonicals, BreadcrumbList 
 
 ## Housekeeping
 
-Prune `scripts/themes/.out` (33.8 GB at 11-22-26; keep `stage6-after`, the next gate's baseline, the Stage 6 gate outputs, the Stage 5 and 6 before/after sheets and the stop captures; about 1.5 GB), `.superpowers/`, `graphify-out/`, empty dirs; check what writes the 239 local `refs/gbt/snap/*` refs before deleting them. Also the about 20 `aplus-*-workflow.js` one-offs under `docs/superpowers/specs/theme-schools-research/` and three unused 3D exports. One-off probe scripts already moved to gitignored `scripts/scratch/` (#121). Decide the fate of BDL-001, BDL-002 (designer-facing, fixes only since 07-20) and BDL-006 (The Regulator: noindex, unlisted; founder 11-22-26 has not looked at it yet, a five-minute look comes first): rebuild, demote or retire. Tranche 2 schools. The Software Renderer and One Kilobyte only if a slot opens.
+[#304](https://github.com/BirchDesignLab/birchdesignlab/issues/304).
 
 ## Documented renovation paths
 

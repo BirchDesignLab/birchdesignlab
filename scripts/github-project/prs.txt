@@ -1,0 +1,137 @@
+137|MERGED|2026-11-24|The Lab wall: /lab as a resting, lamp-lit mosaic with the List one switch away
+136|MERGED|2026-11-23|BDL-006: the texture and motion bench
+135|MERGED|2026-11-23|About: balance the motto so no word sits alone
+134|MERGED|2026-11-23|Copy pass across the business site
+133|MERGED|2026-11-23|Lab catalog: the Portal row is the way in
+132|MERGED|2026-11-23|Lab catalog: a picture in every row
+131|MERGED|2026-11-23|Lab: shorter writeups for BDL-008, 009 and 011, plus the critique notes
+130|MERGED|2026-11-22|Home: show the six newest Lab entries
+129|MERGED|2026-11-22|BDL-011: go live
+128|MERGED|2026-11-22|BDL-011: Field Guide writeup draft and six-school hero (stays forthcoming)
+127|MERGED|2026-11-22|Lab: strip markdown HTML comments at build
+126|MERGED|2026-11-22|Portal: fix the four Stage 6 minors
+125|MERGED|2026-11-22|Privacy: disclose QR scan counts, held contact sends and the spam check
+124|MERGED|2026-11-22|Crawler housekeeping: favicon.ico, security.txt, Business Profile in sameAs
+123|MERGED|2026-11-22|Backlog truth pass (11-22 answers); stage-gates --reuse smoke verdict
+122|MERGED|2026-11-22|Gitignore docs/handoffs/ (local session resume notes)
+121|MERGED|2026-11-22|Scripts: one-off probes move to gitignored scripts/scratch/
+120|MERGED|2026-11-22|Portal Stage 6: the set re-review (theme schools, BDL-010)
+119|MERGED|2026-11-21|BDL-013 The Drawing Set: bdlBase as an engineering sheet
+118|MERGED|2026-11-21|README to 11: brand charts and a showcase rewrite
+117|MERGED|2026-11-17|Portal Stage 5: grandmillennial and cottagecore (pair C)
+116|MERGED|2026-11-17|README: full language and accuracy pass (replaces #115)
+115|CLOSED||Clarify studio ownership in README
+114|MERGED|2026-11-17|Backlog cleanup: current state, 1,181 lines to 270
+113|MERGED|2026-11-17|Deps: in-range updates (Astro 7.4.12, Wrangler 4.164, Vitest 5.1)
+112|MERGED|2026-11-17|Genre studies move to experiments; home proof line
+111|MERGED|2026-11-17|Contact form safety net: daily cap, failed sends held and retried
+110|MERGED|2026-11-17|Trailing-slash links, BDL-007 120Hz flick, Lighthouse baseline
+109|MERGED|2026-11-17|CI: run the verify gate on every PR
+108|MERGED|2026-11-17|Founding record and share README: stop naming founder details and client paths
+107|MERGED|2026-11-17|Phase 1 hygiene: card-scan export, ignore rules, retired graphify hook
+106|MERGED|2026-11-17|BDL-012: The Data Map, and a BDL-005 refresh
+105|MERGED|2026-11-16|Keep the dev watcher out of regenerable output
+104|MERGED|2026-10-27|Pin Node 24.22.1 minimum
+103|MERGED|2026-10-23|docs: archive dated handoffs and finished/superseded specs and plans (re-land of #102)
+102|MERGED|2026-10-23|docs: archive dated handoffs and finished/superseded specs and plans
+101|MERGED|2026-10-23|docs: redact identity and third-party details, untrack pricing, fix stale refs
+100|MERGED|2026-10-23|chore(share): commit share Worker config; keep client pages and briefs out of git
+99|MERGED|2026-10-23|docs(analytics): Meta Pixel is live; record token and Tab-out trap
+98|MERGED|2026-10-22|Meta Pixel via Zaraz: config of record, privacy page, Cloudflare Web Analytics disclosure
+97|MERGED|2026-10-22|Footer: Instagram and Facebook links in every school, and sameAs
+96|MERGED|2026-11-17|Docs: README with architecture charts, SPEC.md and TODO.md
+95|MERGED|2026-10-04|Theme schools Stage 4: pair A (swiss and bauhaus)
+94|MERGED|2026-10-03|Saved workflows: bdl-task and bdl-wave
+93|MERGED|2026-09-27|Theme schools Tier 3 Stage 3, wave B2: glass lens and Control Centre, vaporwave interactables and the Venus
+92|MERGED|2026-09-26|Show vaporwave's screensaver window on phones
+91|MERGED|2026-09-26|Theme schools Tier 3 Stage 3 (glass + vaporwave): Tier A proofs and wave B1, the rooms
+90|MERGED|2026-09-25|Theme schools Tier 3 Stage 2 wrap-up: drop the press trigger, gates, review, report
+89|MERGED|2026-09-24|Tier 3 Stage 2: the Portal's defect sweep, wordmark and freeze fixes
+88|MERGED|2026-09-23|The Portal (BDL-010): six design schools and the portal, Tier 3 Stage 1
+87|MERGED|2026-09-23|Dependency upgrades and the theme-schools portal foundation
+86|MERGED|2026-09-06|Pull durable rules from the specimen-demos branch, catch up the Lab backlog
+85|MERGED|2026-09-06|Correct two false claims on BDL-008, stand up BDL-009 as forthcoming
+84|MERGED|2026-09-06|Publish Magnolia & Mane as BDL-008
+83|MERGED|2026-09-04|Fix the typecheck gate: exclude vendored three, add npm run verify
+82|MERGED|2026-09-04|Add social asset pipeline
+81|MERGED|2026-09-04|Add branded client document generation
+80|CLOSED||Add branded client document generation
+79|MERGED|2026-09-01|docs(privacy): Zaraz consent disclosure + hello@ contact email
+78|MERGED|2026-09-01|chore(analytics): move GA4 to Zaraz, retire client gtag, add consent
+77|MERGED|2026-08-29|AR card phase 0: URL scheme, vendoring, repo integration
+76|MERGED|2026-08-29|fix(copy): custom software and web design, in that order, everywhere
+75|MERGED|2026-08-28|feat(seo): Gulf Coast positioning, local schema, and the small-tier sweep
+74|MERGED|2026-08-28|feat(card-landing): the card gets a phone number
+73|MERGED|2026-08-26|feat(card-landing): the brand face, a bigger mark, and one backlog file
+72|MERGED|2026-08-26|fix(404): Home's hero construction, and a clearing to read in
+71|MERGED|2026-08-26|feat(ar-card): three actions, the real mark, and a channel is a page
+70|MERGED|2026-08-28|content(bdl-005): refresh Cheer and Chatter study to 08-26
+69|MERGED|2026-08-26|feat(ar-card): interim landing at /hello with AR stubbed out
+68|MERGED|2026-08-24|feat(brand): About BDL-001 credit + footer service area
+67|MERGED|2026-08-23|feat(contact): living bark rail + on-page trust; reusable BarkCredit
+66|MERGED|2026-08-23|fix(bdl-007): center the mark in the visible window on mobile
+65|MERGED|2026-08-23|fix(seo): locked-mark Organization logo, retire dash placeholder, MS Gulf Coast copy
+64|MERGED|2026-08-23|docs: 08-23-26 launch-prep handoff + backlog/deploy reconcile + CLAUDE.md fix
+63|MERGED|2026-08-23|fix(bdl-007): teardown leak, live reduced-motion, keyboard control
+62|MERGED|2026-08-23|feat(og): distinct share cards for lab experiments and studies
+61|MERGED|2026-08-23|test(contact): cover the contact Worker's full request flow
+60|MERGED|2026-08-23|perf(bark): pause off-screen + hidden, cap at 30fps
+59|MERGED|2026-08-23|perf(bdl-007): cap pixel ratio + throttle ambient motion to cut GPU
+58|MERGED|2026-08-23|perf(fonts): metric-matched fallback faces to kill billboard CLS
+57|MERGED|2026-08-23|feat(home): credit the live hero bark as BDL-001
+56|MERGED|2026-08-23|fix(bdl-007): immutable model caching (glb via ?url into /_astro/)
+55|MERGED|2026-08-21|fix(contact): harden the contact Worker (subject sanitize + security headers)
+54|MERGED|2026-08-21|docs(deploy): reconcile runbook with shipped reality
+53|MERGED|2026-08-20|docs: record GA4 + privacy (PR #52) and graphify rebuild in handoff
+52|MERGED|2026-08-19|Add Google Analytics 4 + privacy policy page
+51|MERGED|2026-08-19|chore(copy): strip provisional/first-draft markers + add ship gate
+50|MERGED|2026-08-19|docs: BDL-007 session handoff + backlog reconcile
+49|MERGED|2026-08-19|docs(ops): record Safari cert-warning report (live cert verified valid)
+48|MERGED|2026-08-19|fix(lab): BDL-007 mobile framing, disclosure affordances, bordered hatch
+47|MERGED|2026-08-19|docs: 08-19-26 handoff + backlog reconcile
+46|MERGED|2026-08-19|feat(contact): shining-tree bark hero on the sent page
+45|MERGED|2026-08-19|fix(contact): email the verified destination so sends are free
+44|MERGED|2026-08-19|copy(contact): loud closer -> 'builds the tools'
+43|MERGED|2026-08-19|fix(contact): route /api/* worker-first so form POSTs stop 405ing
+42|MERGED|2026-08-19|feat(home): single services link under the doors
+41|MERGED|2026-08-19|copy(positioning): geography + enterprise credibility
+40|MERGED|2026-08-19|feat(home): quiet closing contact CTA
+39|MERGED|2026-08-19|copy(services): tighten Build + Launch lines
+38|MERGED|2026-08-19|feat(lab): make the catalog filter real links (fix orphan sub-pages)
+37|MERGED|2026-08-19|copy(voice): studio 'we' everywhere
+36|MERGED|2026-08-19|feat(contact): ship the contact form
+35|CLOSED||copy(voice): first-person singular across the site
+34|MERGED|2026-08-19|feat(seo): pre-launch metadata, schema, and a11y safe-batch
+33|MERGED|2026-08-18|docs(lab): BDL-007 shipped
+32|MERGED|2026-08-18|feat(lab): re-shoot the BDL-007 still against the tuned lighting
+31|MERGED|2026-08-18|feat(brand): ship the 8c favicon set
+30|MERGED|2026-08-18|test(brand): read the palette from tokens.css, check strokes too
+29|MERGED|2026-08-18|feat(lab): BDL-007 The Shining Tree
+28|MERGED|2026-08-18|copy: about/services/contact/home rewrite
+27|MERGED|2026-08-18|fix(lab): tick alignment, bdl-002 style leaks, drop chiaroscuro
+26|MERGED|2026-08-18|docs: BDL-007 plan, backlog, 08-18-26 handoff
+25|MERGED|2026-08-18|fix(site): vertical working-specimen tick
+24|MERGED|2026-08-18|fix(lab): study prose centering + built-with chip overflow
+23|MERGED|2026-08-18|feat(lab): BDL-005 specimen refresh + sitewide reading measures
+22|MERGED|2026-08-18|feat(brand): add 3D organic wordmark asset
+21|MERGED|2026-08-17|feat(brand): add 3D cascade wordmark assets
+20|MERGED|2026-08-14|Close out the 08-13 session
+19|MERGED|2026-08-14|The wordmarks were not Marcellus
+18|MERGED|2026-08-14|The animated marks animate on their own
+17|MERGED|2026-08-14|Rasterise the static marks to PNG
+16|MERGED|2026-08-14|The mark is locked
+15|MERGED|2026-08-14|The Lab accent pass, and the chiaroscuro flip
+14|MERGED|2026-08-14|Plan: the Lab accent pass
+13|MERGED|2026-08-14|Spec: the Lab accent pass and the chiaroscuro flip
+12|MERGED|2026-08-13|Brand brief for the design sweep
+11|MERGED|2026-08-13|docs: 2026-08-13 direction set and backlog sweep
+10|MERGED|2026-08-13|docs: fix broken graphify refresh command in CLAUDE.md
+9|MERGED|2026-08-08|feat: BDL brand marks, lockups, and sponsor-card reference
+8|MERGED|2026-08-04|docs: state at close of session
+7|MERGED|2026-08-04|docs: dependency policy, newest stable and secure
+6|MERGED|2026-08-04|docs: week handoff and config state
+5|MERGED|2026-08-04|docs: analytics pathway
+4|MERGED|2026-08-04|feat(security): response headers, CSP rejected
+3|MERGED|2026-08-04|feat(seo): markup and content pass
+2|MERGED|2026-08-04|docs: SEO and configuration pass implementation plan
+1|MERGED|2026-08-03|docs: SEO and configuration pass design
