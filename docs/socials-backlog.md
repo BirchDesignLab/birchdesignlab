@@ -155,6 +155,8 @@ and the output is wrong.
 
 ## Open work
 
+*The queue moved to the [GitHub Project](https://github.com/users/BirchDesignLab/projects/4) on 11-28-26: every item below is an issue under the Social pipeline epic, [#278](https://github.com/BirchDesignLab/birchdesignlab/issues/278), which says what is open and in what order. The sections stay here as the technical notes behind those issues.*
+
 ### BDL-013 The Drawing Set: 4:5 takes — PARKED
 
 Founder 11-20-26: the page and OG card ship first; the social takes wait for

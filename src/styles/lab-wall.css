@@ -108,7 +108,7 @@ html[data-lab-view='wall'] .lab-page .lw-h1 {
   min-height: max(540px, calc(100svh - 16rem));
   /* The wall's colour is its ::before (below), not its own background, so that it can fade into the page at the edges of the
      capped wall. */
-  /* a tile that leans or swells at the edge never makes the page scroll sideways; the open piece may still leave the wall vertically */
+  /* a tile that swells at the edge never makes the page scroll sideways; the open piece may still leave the wall vertically */
   overflow-x: clip;
 }
 :root[data-scheme='light'] .lw-wall { --lw-wall: #d9d1be; --lw-cap: #f5f1e8; }
@@ -135,13 +135,21 @@ html[data-lab-view='wall'] .lab-page .lw-h1 {
   cursor: pointer; outline: none; touch-action: pan-y; -webkit-tap-highlight-color: transparent;
   user-select: none; will-change: transform;
   box-shadow: 0 0 0 1px rgb(244 240 230 / 0.09);
-  transition: box-shadow 0.3s, background-color var(--dur-1) var(--ease-weighted);
+  /* box-shadow eases only when the lamp turns on or off in light (the standing shadow); hover and focus never change it */
+  transition: box-shadow var(--dur-1) var(--ease-weighted), background-color var(--dur-1) var(--ease-weighted);
   /* the load reveal: --i is the tile's step outward from where the lamp first hangs (reserve.ts); 11 steps finish inside 600ms */
   animation: lw-rise 0.24s var(--ease-weighted) both; animation-delay: calc(var(--i) * 32ms);
 }
 :root[data-scheme='light'] .lw-tile { box-shadow: 0 14px 26px -18px rgb(40 30 15 / 0.55), 0 0 0 1px rgb(31 27 21 / 0.1); }
 /* with the lamp on, the light rakes across the wall and each tile casts its own shadow (below): the standing one goes */
-:root[data-scheme='light'] .lw-wall.lw-lamped .lw-tile:not(.lw-hot):not(:focus-visible) { box-shadow: 0 0 0 1px rgb(31 27 21 / 0.1); }
+:root[data-scheme='light'] .lw-wall.lw-lamped .lw-tile { box-shadow: 0 0 0 1px rgb(31 27 21 / 0.1); }
+/* the ring: one 2px ring in the accent for hover and keyboard focus alike, on its own layer and faded by opacity, so the tile
+   keeps its standing shadow under it (a hovered tile is lifted, never flatter than its neighbours). The accent clears 3:1
+   against the wall in both schemes (dark 9.7:1, light 6.5:1); the ring sits on the wall, outside the tile. */
+.lw-tile::after {
+  content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
+  box-shadow: 0 0 0 2px var(--accent); opacity: 0; transition: opacity 0.18s var(--ease-weighted);
+}
 @keyframes lw-rise { from { opacity: 0; } to { opacity: 1; } }
 .lw-face { position: absolute; left: 0; top: 0; width: 100%; overflow: hidden; border-radius: var(--r, 10px); background: var(--field-raised); }
 /* A picture fades in over the frame and caption that are already there: the miniature when its first frame is down, a still when it has arrived. */
@@ -167,10 +175,11 @@ html[data-lab-view='wall'] .lab-page .lw-h1 {
 .lw-o { display: none; color: var(--accent); align-items: center; gap: 4px; }
 .lw-o svg { width: 11px; height: 11px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
 .lw-tile.lw-hot .lw-k, .lw-tile:focus-visible .lw-k { display: none; }
-.lw-tile.lw-hot .lw-d, .lw-tile:focus-visible .lw-d { display: inline; }
+/* the one hover signal: the swell (wall.ts), the ring below, and the Open cue in the caption in place of the kind; the number stays off the tile */
 .lw-tile.lw-hot .lw-o, .lw-tile:focus-visible .lw-o { display: inline-flex; }
-.lw-tile.lw-hot:not(.lw-open), .lw-tile:focus-visible { box-shadow: 0 34px 44px -22px rgb(30 22 10 / 0.7), 0 0 0 2px var(--accent); }
-:root:not([data-scheme='light']) .lw-tile.lw-hot:not(.lw-open), :root:not([data-scheme='light']) .lw-tile:focus-visible { box-shadow: 0 0 0 2px var(--accent); }
+.lw-tile.lw-hot:not(.lw-open)::after, .lw-tile:focus-visible:not(.lw-open)::after { opacity: 1; }
+/* keyboard focus is the same single ring: the global base.css outline is off so it is not a second one */
+.lw-tile:focus-visible { outline: none; }
 .lw-tile.lw-xs .lw-k, .lw-tile.lw-sm .lw-k { display: none; }
 .lw-tile.lw-sm .lw-o { font-size: 0; gap: 0; }
 .lw-tile.lw-xs .lw-cap { padding: 0 7px; }

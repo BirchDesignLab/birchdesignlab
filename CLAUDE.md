@@ -146,11 +146,34 @@ sitting on known advisories**. Not bleeding edge, not frozen.
 - **Do not upgrade majors during a launch run-up** unless the advisory is
   genuinely reachable. Reversibility is the point: revert the commit, redeploy.
 
-Current queue and the reasoning behind it live in `docs/lab-backlog.md`.
+The current queue is the Platform epic on the Project (#295); the reasoning
+behind each hold lives in `docs/lab-backlog.md`.
+
+## The queue is the GitHub Project
+
+Since 11-28-26 the work queue is
+[Project #4](https://github.com/users/BirchDesignLab/projects/4), not a
+markdown file. Site work only; client work has its own repos and projects.
+
+- **Every piece of work is an issue under its epic** (sub-issue), on the
+  Project, with Status, Area, Kind, Priority, Size and Waits on set. Check the
+  Project before trusting any doc for what is open:
+  `gh project item-list 4 --owner BirchDesignLab -L 500 --format json`.
+- **Every PR body says `Closes #N`** for the issue it finishes, so the PR links
+  and the item moves to Done. One task, one PR.
+- **The repo and the Project are public.** No individual named, no private
+  client named, no em dashes in issue text; `docs/private/forbidden-words.txt`
+  is the check. Notes that cannot be public stay in gitignored `docs/private/`.
+- **`docs/lab-backlog.md` keeps the rules, not the queue:** standing direction,
+  never-claim lists, decisions not to relitigate, what shipped and why. Founder
+  sidenotes become issues (Status Inbox) before the session ends.
+- Bulk edits go through `scripts/github-project/` (`lib.mjs` has `setFields`;
+  `state.json` maps the loader's keys to issue numbers). Closing an issue trips
+  the Project's "closed to Done" workflow, so set "Ruled out" after closing.
 
 ## AR card
 
-WebAR business card system: read `docs/ar-card/HANDOFF.md` first; work items live in `docs/lab-backlog.md` under "AR card".
+WebAR business card system: read `docs/ar-card/HANDOFF.md` first; work items live on the Project under the AR card epic (#247); the decisions not to relitigate are in `docs/lab-backlog.md` under "AR card".
 
 ## Execution: saved workflows
 
