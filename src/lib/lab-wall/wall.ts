@@ -25,7 +25,7 @@ import { ARROW_SVG, LIVE_ATTR, POSTER_IDS, TILE_ATTR, TILE_CAP, aboveWall, measu
 import { DESK_GAP, TABLET_GAP, revealStart, revealSteps, wallKind } from './layout';
 import { hasMini, loadMini } from './minis';
 import type { LoadedMini } from './minis';
-import { counterLabel, hashFor, inFilter, readFilter, stepTarget, tryLine } from './model';
+import { counterLabel, hashFor, idFromHash, inFilter, readFilter, stepTarget, tryLine } from './model';
 import type { Filter, View } from './model';
 import { NO_INSET } from './types';
 import type { HintAt, Inset, Mini, MiniEnv, Pointer, RestSize, WallEntry } from './types';
@@ -384,6 +384,8 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
   let cardReserve = 0;
   let current: Tile | null = null;
   let pushed = false;
+  /** The open piece has no entry of its own (a link, or a hash the visitor typed over another piece): its hash is kept in the bar by replaceState, and closing clears it the same way. */
+  let kept = false;
   let backPending = false;
   let backTimer = 0;
   let touchHold: Tile | null = null;
@@ -1105,8 +1107,21 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
     // Riding an entry that holds another piece (a click before the engine arrived, on a page reloaded onto a piece): the entry now holds this one.
     else if (entry === 'existing' && (history.state as { lwOpen?: string } | null)?.lwOpen !== s.e.id) history.replaceState({ lwOpen: s.e.id }, '', hashFor(s.e.id));
     pushed = entry !== 'none';
+    // A link has no entry of its own: its hash stays in the bar as it came, written over the entry the visitor is on.
+    kept = entry === 'none';
+    if (kept) writeHash(s.e.id);
     D.back.focus({ preventScroll: true });
     start();
+  }
+  /** Put a piece's hash in the bar on the entry the visitor is on (no new entry, no event); the entry's state is left as it is. */
+  function writeHash(id: string): void {
+    if (location.hash === hashFor(id)) return;
+    try { history.replaceState(history.state, '', location.pathname + location.search + hashFor(id)); } catch { /* history blocked: the bar keeps what it had */ }
+  }
+  /** Take the hash out of the bar, on the entry the visitor is on. */
+  function clearHash(): void {
+    if (!location.hash) return;
+    try { history.replaceState(history.state, '', location.pathname + location.search); } catch { /* history blocked */ }
   }
   function closeTile(fromPop = false): void {
     const s = current;
@@ -1174,6 +1189,10 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
         history.back();
       }
     }
+    if (kept) {
+      kept = false;
+      clearHash();
+    }
     try { s.el.focus({ preventScroll: true }); } catch { /* element gone */ }
   }
   function step(dir: 1 | -1): void {
@@ -1181,6 +1200,12 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
     if (!old) return;
     const n = stepTarget(pool(), old, dir);
     if (!n || n === old) return;
+    goTo(n, dir);
+  }
+  /** The open piece gives way to `n`, which comes in from the `dir` side. */
+  function goTo(n: Tile, dir: 1 | -1): void {
+    const old = current;
+    if (!old || n === old) return;
     const calm = reduced();
     const full = fullRect();
     const fromOld = seen(old);
@@ -1216,6 +1241,7 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
     swapWords();
     D.count.textContent = counterLabel(pool().indexOf(n) + 1, pool().length);
     if (pushed) history.replaceState({ lwOpen: n.e.id }, '', hashFor(n.e.id));
+    else if (kept) writeHash(n.e.id);
     D.back.focus({ preventScroll: true });
     requestMod(n);
   }
@@ -1236,13 +1262,35 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
       else if (!ev.shiftKey && (at === last || !D.el.contains(at))) { ev.preventDefault(); first.focus(); }
     }
   });
+  /** The piece the address bar's hash names, if it is a listed one. */
+  const hashId = (): string | null => idFromHash(location.hash, tiles.map((t) => t.e.id));
   on(window, 'popstate', (ev) => {
     if (backPending) { backPending = false; clearTimeout(backTimer); return; }
-    if (current) { closeTile(true); return; }
+    // An entry that names a piece (the visitor edited the hash, or came Back to one) is for hashchange to answer: it steps the open piece to that one.
+    if (current) { if (hashId() === null) closeTile(true); return; }
     // Forward onto an entry this page pushed: open that piece again, without pushing another.
     const id = (ev.state as { lwOpen?: string } | null)?.lwOpen;
     const s = id ? tileFor(id) : undefined;
     if (s && view === 'wall') openTile(s, 'existing');
+  });
+  // The visitor edits the hash while the wall shows: a listed piece opens (an open one gives way to it), anything else closes the piece.
+  on(window, 'hashchange', () => {
+    if (backPending || view !== 'wall') return;
+    const id = hashId();
+    if (id === null) {
+      // The browser made the entry for the new address already, so there is nothing for the close to step back over.
+      if (current) { pushed = false; closeTile(true); }
+      return;
+    }
+    const s = tileFor(id);
+    if (!s || s === current) return;
+    if (!current) { openFromLink(id, 'existing'); return; }
+    if (!matches(s)) showAll();
+    const dir: 1 | -1 = tiles.indexOf(s) > tiles.indexOf(current) ? 1 : -1;
+    // On the entry the visitor is now on: it holds the piece, if this page wrote it there (Back or Forward), or the hash alone (an edit).
+    pushed = (history.state as { lwOpen?: string } | null)?.lwOpen === id;
+    kept = !pushed;
+    goTo(s, dir);
   });
 
   // Swipe between open pieces (touch or pen): a quick, mostly horizontal flick that starts on the bar. A drag on the piece plays the piece.
@@ -1680,17 +1728,21 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
   /** A link to a piece: open it over the wall, with the filter set to All if the filter would have hidden it. */
   function openFromLink(id: string, entry: Entry): void {
     const s = tileFor(id);
-    if (!s || view !== 'wall') return;
+    if (!s || view !== 'wall') { if (entry === 'none') clearHash(); return; }
     if (!matches(s)) {
       // A click on a piece the filter has let go opens nothing, before the engine as after it.
       if (entry === 'push') return;
-      const all = document.querySelector<HTMLElement>('.filter a[data-set="all"]');
-      if (all) all.click();
-      else if (catalogEl) catalogEl.dataset.filter = 'all';
-      filt = readFilter(catalogEl?.dataset.filter);
-      applyFilter();
+      showAll();
     }
     openTile(s, entry);
+  }
+  /** The filter set to All, as the visitor's own choice of it would. */
+  function showAll(): void {
+    const all = document.querySelector<HTMLElement>('.filter a[data-set="all"]');
+    if (all) all.click();
+    else if (catalogEl) catalogEl.dataset.filter = 'all';
+    filt = readFilter(catalogEl?.dataset.filter);
+    applyFilter();
   }
   if (opts.open) openFromLink(opts.open, opts.entry ?? 'none');
 

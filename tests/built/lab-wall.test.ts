@@ -118,6 +118,16 @@ describe('the words the wall adds', () => {
     expect(words).toContain('Back to the wall');
   });
 
+  it('give the open piece\'s bar one quiet link to /contact/, "Talk to us", beside Visit', () => {
+    const acts = d.querySelector('[data-lw="door"] [data-lw="bar"] .lw-acts');
+    expect(acts, 'the bar actions').not.toBeNull();
+    const talk = acts!.querySelectorAll('a').filter((a) => a.getAttribute('data-lw') === 'talk');
+    expect(talk.map((a) => a.getAttribute('href'))).toEqual(['/contact/']);
+    expect(talk[0].text.trim()).toBe('Talk to us');
+    expect(talk[0].getAttribute('class')).not.toContain('lw-visit');
+    expect(acts!.querySelectorAll('a').map((a) => a.getAttribute('data-lw'))).toEqual(['visit', 'talk']);
+  });
+
   it('keep to the copy rules: no em dash, no birch, bark or specimen, and no count of pieces', () => {
     expect(words).not.toContain(String.fromCharCode(0x2014));
     expect(words).not.toMatch(/birch|bark|specimen/i);

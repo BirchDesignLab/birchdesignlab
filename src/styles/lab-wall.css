@@ -310,6 +310,18 @@ html[data-lab-view='wall'] .lab-page .lw-h1 {
 a.lw-visit:hover { filter: brightness(1.1); color: var(--on-accent); }
 a.lw-visit:hover svg { transform: translate(2px, -2px); }
 .lw-soon { opacity: 0.55; cursor: default; }
+/* "Talk to us": a text link beside Visit, quieter than it: the bar's muted words, underlined on hover and focus. */
+.lw-talk {
+  color: var(--mark-muted); text-decoration: none; display: inline-flex; align-items: center; height: 46px; padding: 0 4px;
+  font-family: var(--font-display); letter-spacing: 0.06em; font-size: 14px; white-space: nowrap;
+  text-underline-offset: 5px; text-decoration-thickness: 1px;
+}
+.lw-talk:hover, .lw-talk:focus-visible { color: var(--mark); text-decoration: underline; }
+/* A narrow desktop window: a long title's Visit and "Talk to us" side by side would squeeze the summary to a sliver, so Talk drops under Visit. */
+@media (min-width: 1101px) and (max-width: 1279px) {
+  .lw-acts { flex-wrap: wrap; max-width: 340px; justify-content: flex-end; }
+  .lw-talk { height: 36px; }
+}
 /* Tablets and landscape phones: three columns leave the summary a sliver and the piece no room, so the bar is two rows,
    the title wrapping beside the actions and the summary full width under them. */
 @media (min-width: 720px) and (max-width: 1100px) {
@@ -343,6 +355,7 @@ a.lw-visit:hover svg { transform: translate(2px, -2px); }
   .lw-sum { font-size: 15px; }
   .lw-acts { margin-top: 12px; flex-wrap: wrap; }
   .lw-visit { height: 44px; padding: 0 18px; font-size: 13.5px; }
+  .lw-talk { height: 44px; font-size: 13.5px; }
 
   html[data-lab-view='wall'] .lab-page {
     grid-template-columns: minmax(0, 1fr) auto;
