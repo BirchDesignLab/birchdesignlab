@@ -48,6 +48,8 @@ const shots = {
   'bdl-007': { url: `${BASE}/lab/bdl-007/`, wait: 1200, crop: { left: 140, top: 20, width: 912, height: 570 } },
   'bdl-008': { url: 'https://demo-magnolia-mane-salon.birchdesignlab.workers.dev/' },
   'bdl-009': { url: 'https://demo-bayou-kitchen.birchdesignlab.workers.dev/' },
+  // The bench as it opens: the three instrument panels and the live bark.
+  'bdl-006': { url: `${BASE}/lab/bdl-006/`, wait: 2500 },
   'bdl-012': { url: `${BASE}/lab/bdl-012/`, wait: 1500 },
   'bdl-013': { url: `${BASE}/lab/bdl-013/`, wait: 1500 },
   // The hero with the title in focus (the page's resting state); the field
