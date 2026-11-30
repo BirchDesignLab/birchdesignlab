@@ -50,6 +50,9 @@ const shots = {
   'bdl-009': { url: 'https://demo-bayou-kitchen.birchdesignlab.workers.dev/' },
   'bdl-012': { url: `${BASE}/lab/bdl-012/`, wait: 1500 },
   'bdl-013': { url: `${BASE}/lab/bdl-013/`, wait: 1500 },
+  // The hero with the title in focus (the page's resting state); the field
+  // animates for 8s after load, so give it time to settle a little.
+  'bdl-014': { url: `${BASE}/lab/bdl-014/`, wait: 2500 },
 };
 const want = process.argv.slice(2);
 const ids = want.length ? want : [...Object.keys(shots), 'bdl-011'];
