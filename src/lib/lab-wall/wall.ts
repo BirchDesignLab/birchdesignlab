@@ -78,6 +78,8 @@ const CHROME_AT = 0.6;
 const XFADE_MS = 120;
 /** The words in the open piece's bar wait until the bar has come in, then fade in over this long, ms (so they never cross the title flying to its place). */
 const BAR_WORDS_MS = 140;
+/** On close the bar's words fade over this, and the chrome waits it out before it moves. */
+const BAR_WORDS_OUT_MS = 80;
 /** With reduced motion every move is a cross-fade of this length, ms. */
 const CALM_MS = 150;
 const EASE_OPEN = [0.2, 0.8, 0.2, 1] as const;
@@ -749,8 +751,8 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
     }
     return bar;
   }
-  /** The chrome leaves by the same edges, from wherever it is. Returns how long to wait before the face flies (none when nothing showed). */
-  function chromeOut(calm: boolean): number {
+  /** The chrome leaves by the same edges, from wherever it is, starting `lead` ms from now. Returns how long to wait before the face flies (none when nothing showed). */
+  function chromeOut(calm: boolean, lead = 0): number {
     const els = chrome();
     const now = els.map((el) => { const cs = getComputedStyle(el); return { o: Number(cs.opacity), t: cs.transform }; });
     for (const a of chromeAnims) a.cancel();
@@ -765,10 +767,10 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
       chromeAnims.push(el.animate([
         { transform: cur.t, opacity: cur.o },
         { transform: b + 'translate(' + off.x + 'px, ' + off.y + 'px)', opacity: 0 },
-      ], { duration: CHROME_OUT_MS, delay: i * CHROME_OUT_STAGGER, easing: 'cubic-bezier(0.4, 0, 1, 1)', fill: 'forwards' }));
+      ], { duration: CHROME_OUT_MS, delay: lead + i * CHROME_OUT_STAGGER, easing: 'cubic-bezier(0.4, 0, 1, 1)', fill: 'forwards' }));
     });
     // the face waits until the last of the chrome is gone
-    return shown && !calm ? CHROME_OUT_MS + Math.max(0, els.length - 1) * CHROME_OUT_STAGGER : 0;
+    return shown && !calm ? lead + CHROME_OUT_MS + Math.max(0, els.length - 1) * CHROME_OUT_STAGGER : 0;
   }
 
   // ---- the caption and the title: one shared element ----
@@ -959,11 +961,12 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
     const title = !calm && !ghosts && !swap && Number(getComputedStyle(D.bar).opacity) > 0.9 ? wordsOf(D.title) : null;
     // with reduced motion the open piece, as it shows now, fades out over the wall while the tile fades in at home
     const snap = calm ? snapOf(s) : null;
-    // the bar's other words go at once, from wherever they are, so the bar carries none of them across the title held for the flight home
+    // the bar's other words go first, from wherever they are; the chrome holds still until they are gone, so the bar carries none of them across the title held for the flight home
     const words = barWords(), shown = words.map((el) => Number(getComputedStyle(el).opacity));
-    const wait = chromeOut(calm);
+    const lead = !calm && shown.some((o) => o > 0.05) ? BAR_WORDS_OUT_MS : 0;
+    const wait = chromeOut(calm, lead);
     cancelBarHold();
-    if (!calm) barHold = words.map((el, i) => el.animate([{ opacity: shown[i] }, { opacity: 0 }], { duration: 80, easing: 'ease-in', fill: 'forwards' }));
+    if (!calm) barHold = words.map((el, i) => el.animate([{ opacity: shown[i] }, { opacity: 0 }], { duration: BAR_WORDS_OUT_MS, easing: 'ease-in', fill: 'forwards' }));
     kill(s);
     endGhosts();
     current = null;
