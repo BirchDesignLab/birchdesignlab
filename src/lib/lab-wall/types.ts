@@ -26,7 +26,7 @@ export type RestSize = 'desktop' | 'tablet' | 'phone' | 'open';
 export interface Inset { top: number; right: number; bottom: number; left: number }
 export const NO_INSET: Inset = { top: 0, right: 0, bottom: 0, left: 0 };
 
-/** Where a still's "try it" chip sits in the room the inset leaves: the chip's centre as a share of it, 0..1 each way. (A piece with content keeps the strip at the foot of its room for the chip: wall.ts, CHIP_LANE.) */
+/** Where a "try it" chip sits in the room the inset leaves, when it is not in the strip at the foot (wall.ts, CHIP_LANE: every piece, a still too, keeps that strip for it): the chip's centre as a share of the room, 0..1 each way. */
 export interface HintAt { x: number; y: number }
 
 /**

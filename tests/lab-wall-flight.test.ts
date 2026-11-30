@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { bezier, coverBox, edgeOffset, planFlight, relXf } from '../src/lib/lab-wall/wall';
+import { bezier, containBox, coverBox, edgeOffset, planFlight, relXf } from '../src/lib/lab-wall/wall';
 import type { Box, Xf } from '../src/lib/lab-wall/wall';
 
 /** Where a transform (origin top left) puts an element laid out at `laid`, under a parent that maps its laid box `pl` to `ps`. */
@@ -106,6 +106,68 @@ describe('the open flight', () => {
     close(tz, from);
     const f0 = apply(fl, back.face[0]!, from, t0);
     close(apply(fl, back.content[0]![0]!, fl, f0), { x: 0, y: 0, w: 1425, h: 800 });
+  });
+});
+
+describe('a still that keeps to the room the controls leave it', () => {
+  it('sits whole in its box, centred, at its own aspect', () => {
+    const clip = { x: 10, y: 20, w: 300, h: 100 };
+    close(containBox(3, clip), clip);
+    const tall = containBox(1, clip);
+    expect(tall.h).toBeCloseTo(100);
+    expect(tall.w).toBeCloseTo(100);
+    expect(tall.x).toBeCloseTo(10 + 100);
+    const wide = containBox(6, clip);
+    expect(wide.w).toBeCloseTo(300);
+    expect(wide.h).toBeCloseTo(50);
+    expect(wide.y).toBeCloseTo(20 + 25);
+  });
+  // a 300 by 220 tile (its face 192 tall) opens to a 1425 by 900 window (face 800); the room leaves 76 at the sides, 70 above and 60 below
+  const from = { x: 500, y: 300, w: 300, h: 220 };
+  const laid = { x: 0, y: 0, w: 1425, h: 900 };
+  const inset = { top: 70, right: 76, bottom: 60, left: 76 };
+  const faceLaid = { x: 0, y: 0, w: 1425, h: 800 };
+  const room = { x: 76, y: 70, w: 1425 - 152, h: 800 - 130 };
+  const ar = 1.6;
+  const run = (o: Parameters<typeof planFlight>[0], i: number) => {
+    const plan = planFlight(o);
+    const tile = apply(o.laid, plan.tile[i]!, ID, ID);
+    const face = apply({ ...o.laid, h: o.faceH }, plan.face[i]!, o.laid, tile);
+    return { tile, face, pic: apply(o.room?.laid ? { x: inset.left, y: inset.top, w: o.laid.w - inset.left - inset.right, h: o.faceH - inset.top - inset.bottom } : { ...o.laid, h: o.faceH }, plan.content[0]![i]!, { ...o.laid, h: o.faceH }, face) };
+  };
+  const base = { fromFaceH: 192, faceH: 800, contents: [{ ar, top: true, room: true }], n: 30, ease: bezier(0.2, 0.8, 0.2, 1) };
+  it('opens from the cover of the tile to whole in the room, where the CSS lays it out', () => {
+    const o = { ...base, from, end: laid, laid, room: { inset, w0: 0, w1: 1, laid: true } };
+    close(run(o, 0).pic, coverBox(ar, { ...from, h: 192 }, true));
+    close(run(o, 30).pic, containBox(ar, room));
+  });
+  it('closes from whole in the room to the cover of the tile', () => {
+    const o = { ...base, from: laid, fromFaceH: 800, faceH: 192, end: from, laid: from, room: { inset, w0: 1, w1: 0, laid: false } };
+    close(run(o, 0).pic, containBox(ar, room));
+    close(run(o, 30).pic, coverBox(ar, { ...from, h: 192 }, true));
+  });
+  it('a piece that is open already slides as it sits, in the room all the way', () => {
+    const lo = { x: 1425, y: 0, w: 1425, h: 900 };
+    const o = { ...base, from: lo, fromFaceH: 800, end: laid, laid, room: { inset, w0: 1, w1: 1, laid: true } };
+    for (const i of [0, 10, 30]) {
+      const f = run(o, i).face;
+      const r = { x: f.x + inset.left, y: f.y + inset.top, w: f.w - inset.left - inset.right, h: f.h - inset.top - inset.bottom };
+      close(run(o, i).pic, containBox(ar, r));
+    }
+  });
+  it('never stretches the picture on the way', () => {
+    for (const [w0, w1, laidIn] of [[0, 1, true], [1, 0, false]] as const) {
+      const o = w0 === 0 ? { ...base, from, end: laid, laid, room: { inset, w0, w1, laid: laidIn } } : { ...base, from: laid, fromFaceH: 800, faceH: 192, end: from, laid: from, room: { inset, w0, w1, laid: laidIn } };
+      for (let i = 0; i <= 30; i++) {
+        const p = run(o, i).pic;
+        expect(p.w / p.h).toBeCloseTo(ar, 3);
+      }
+    }
+  });
+  it('an unplaced picture (no room given) flies as it always did', () => {
+    const o = { ...base, from, end: laid, laid };
+    const a = planFlight(o), b = planFlight({ ...o, room: { inset, w0: 0, w1: 1, laid: true }, contents: [{ ar, top: true }] });
+    expect(a.content[0]).toEqual(b.content[0]);
   });
 });
 

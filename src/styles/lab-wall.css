@@ -161,6 +161,14 @@ html[data-lab-view='wall'] .lab-page .lw-h1 {
 .lw-poster { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: center; display: block; pointer-events: none; }
 .lw-still { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: top center; display: block; opacity: 0; transition: opacity 0.7s var(--ease-weighted); }
 .lw-still.lw-drawn { opacity: 1; }
+/* An open still sits whole in the room the controls leave it (--lw-in-* are measured and written on the open tile: wall.ts, measureBar); the
+   foot of the room is the chip's strip, so nothing it draws is under Back, the counter, an arrow or the chip. In flight it is laid out
+   the same way and moved by transform (wall.ts, planFlight's room), so the rule below this one (object-fit: fill) still applies there. */
+.lw-tile.lw-open .lw-still {
+  left: var(--lw-in-left, 0px); top: var(--lw-in-top, 0px);
+  width: calc(100% - var(--lw-in-left, 0px) - var(--lw-in-right, 0px)); height: calc(100% - var(--lw-in-top, 0px) - var(--lw-in-bottom, 0px));
+  object-fit: contain; object-position: center;
+}
 .lw-plain { position: absolute; inset: 0; display: grid; place-items: center; padding: 12px; text-align: center; color: var(--mark); font-family: var(--font-display); font-size: var(--text-lg); line-height: 1.2; }
 .lw-veil { position: absolute; inset: 0; background: var(--lw-wall); opacity: 0; pointer-events: none; }
 
@@ -279,7 +287,7 @@ html[data-lab-view='wall'] .lab-page .lw-h1 {
 .lw-chip-dot { position: relative; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
 .lw-chip-dot::after { content: ''; position: absolute; inset: -4px; border-radius: 50%; border: 1.5px solid var(--accent); opacity: 0; }
 @media (prefers-reduced-motion: no-preference) {
-  .lw-chip.lw-chip-show:not(.lw-chip-still) .lw-chip-dot::after { animation: lw-chip-pulse 1.8s ease-out infinite; }
+  .lw-door:not(.lw-played) .lw-chip.lw-chip-show:not(.lw-chip-still) .lw-chip-dot::after { animation: lw-chip-pulse 1.8s ease-out infinite; }
 }
 @keyframes lw-chip-pulse { 0% { opacity: 0.9; transform: scale(0.5); } 100% { opacity: 0; transform: scale(1.6); } }
 

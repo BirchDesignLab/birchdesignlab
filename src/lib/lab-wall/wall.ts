@@ -131,6 +131,12 @@ export function coverBox(ar: number, clip: Box, top: boolean): Box {
   return { x: clip.x + (clip.w - w) / 2, y: top ? clip.y : clip.y + (clip.h - h) / 2, w, h };
 }
 
+/** The box a picture of aspect `ar` takes to sit whole inside `clip` (never cropped, never stretched), centred. */
+export function containBox(ar: number, clip: Box): Box {
+  const w = Math.min(clip.w, clip.h * ar), h = w / ar;
+  return { x: clip.x + (clip.w - w) / 2, y: clip.y + (clip.h - h) / 2, w, h };
+}
+
 /**
  * The transform a child needs so that it shows at `childShown` while its parent, laid out at `parentLaid`, shows at
  * `parentShown`. Every box is on screen as laid out with no transform; every transform has its origin at the top left.
@@ -147,14 +153,21 @@ export function relXf(parentLaid: Box, parentShown: Box, childLaid: Box, childSh
 export const xfCss = (x: Xf): string => 'translate(' + x.tx.toFixed(2) + 'px, ' + x.ty.toFixed(2) + 'px) scale(' + x.sx.toFixed(5) + ', ' + x.sy.toFixed(5) + ')';
 
 /** What a tile's face holds: a picture of aspect `ar` (0 for one with none yet: it fills the face), pinned to the top or centred; or `plain` words that keep their own size. */
-export type FaceContent = { ar: number; top: boolean } | 'plain';
+export type FaceContent = { ar: number; top: boolean; room?: boolean } | 'plain';
+
+/**
+ * How a flight treats a picture that keeps to the room (`room`: a still, open): it covers the face on the wall and sits whole in the
+ * room the controls leave when open. `w0` and `w1` are how far into the room it is at the start and at the end (0 on the wall, 1 open),
+ * `laid` whether it is laid out in the room (the tile is open as it flies) rather than across the face.
+ */
+export interface RoomFlight { inset: Inset; w0: number; w1: number; laid: boolean }
 
 /**
  * The keyframes of one flight, every `1/n` of the time with the easing baked in: the tile goes from the box it shows
  * now (`from`, its face `fromFaceH` tall) to `end` while it is laid out at `laid` (its face `faceH` tall, at its top);
  * the face follows its own height, and each picture in the face covers the face at its own aspect, never stretched.
  */
-export function planFlight(o: { from: Box; fromFaceH: number; end: Box; laid: Box; faceH: number; contents: readonly FaceContent[]; n: number; ease: (u: number) => number }): { tile: Xf[]; face: Xf[]; content: Xf[][] } {
+export function planFlight(o: { from: Box; fromFaceH: number; end: Box; laid: Box; faceH: number; contents: readonly FaceContent[]; n: number; ease: (u: number) => number; room?: RoomFlight }): { tile: Xf[]; face: Xf[]; content: Xf[][] } {
   const id: Box = { x: 0, y: 0, w: 1, h: 1 };
   const faceLaid: Box = { x: o.laid.x, y: o.laid.y, w: o.laid.w, h: o.faceH };
   const out = { tile: [] as Xf[], face: [] as Xf[], content: o.contents.map(() => [] as Xf[]) };
@@ -165,6 +178,12 @@ export function planFlight(o: { from: Box; fromFaceH: number; end: Box; laid: Bo
     out.tile.push(relXf(id, id, o.laid, S));
     out.face.push(relXf(o.laid, S, faceLaid, F));
     o.contents.forEach((c, k) => {
+      if (c !== 'plain' && c.room && o.room) {
+        const q = o.room, r = (b: Box): Box => ({ x: b.x + q.inset.left, y: b.y + q.inset.top, w: Math.max(1, b.w - q.inset.left - q.inset.right), h: Math.max(1, b.h - q.inset.top - q.inset.bottom) });
+        const shown = c.ar > 0 ? lerpBox(coverBox(c.ar, F, c.top), containBox(c.ar, r(F)), lerp(q.w0, q.w1, e)) : F;
+        out.content[k]!.push(relXf(faceLaid, F, q.laid ? r(faceLaid) : faceLaid, shown));
+        return;
+      }
       const shown = c === 'plain'
         ? { x: F.x + (F.w - faceLaid.w) / 2, y: F.y + (F.h - faceLaid.h) / 2, w: faceLaid.w, h: faceLaid.h }
         : c.ar > 0 ? coverBox(c.ar, F, c.top) : F;
@@ -309,14 +328,22 @@ export const INSET_GAP = 12;
  */
 export const CHIP_LANE = 48;
 const CHIP_FOOT = 14;
-/** A still's chip sits at the top of the room, under Back and the counter: the foot of a screenshot is its text. */
-const STILL_AT: HintAt = { x: 0.5, y: 0 };
+/** How long the chip stays after the visitor first plays the piece, if the piece's own verb has not come first (ms). */
+const CHIP_LINGER_MS = 2500;
+/** The chip's fade-in once its delay is over (css: .lw-chip-show). */
+const CHIP_IN_MS = 300;
+/** How far the pointer travels after the first move before a piece that is moved (not pressed) has said what it does (px). */
+const CHIP_TRAVEL = 60;
+/** What a visitor does with a piece, from the chip's words: a click or a touch presses it, anything else (move, drag) moves over it. */
+export function chipVerb(line: string | null | undefined): 'press' | 'move' {
+  return line && /^(click|touch)\b/i.test(line) ? 'press' : 'move';
+}
 /** A control whose lower edge is above this (px from the window's top) is in the top row with Back; the others are beside the piece. */
 const TOP_ROW = 120;
 /**
  * Where the chip's centre goes, in px of the open piece's box (`w` by `h`), the chip `cw` by `ch`: in the strip at the foot of the room,
- * centred (a piece keeps its content out of it, CHIP_LANE), or at `at` (a share of the room the inset leaves) for a piece with no
- * content to keep clear (a still). Held inside the piece whole, and between the arrows.
+ * centred (every piece, a still included, keeps its content out of it, CHIP_LANE), or at `at` (a share of the room the inset leaves) for a
+ * piece that asks. Held inside the piece whole, and between the arrows.
  */
 export function chipSpot(w: number, h: number, inset: Inset, at: HintAt | null, cw: number, ch: number): { x: number; y: number } {
   const rw = Math.max(1, w - inset.left - inset.right), rh = Math.max(1, h - inset.top - inset.bottom);
@@ -567,48 +594,73 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
   /** The open piece's inset: measured with the bar, written on the door (so the page's own checks can read it) and handed to the miniature. */
   let inset: Inset = NO_INSET;
   const insetFor = (s: Tile): Inset => (s.open ? inset : NO_INSET);
+  function writeInset(el: HTMLElement): void {
+    el.style.setProperty('--lw-in-top', inset.top + 'px');
+    el.style.setProperty('--lw-in-right', inset.right + 'px');
+    el.style.setProperty('--lw-in-bottom', inset.bottom + 'px');
+    el.style.setProperty('--lw-in-left', inset.left + 'px');
+  }
   function measureBar(): void {
     cardReserve = D.bar.offsetHeight + (isPhone ? 20 : 0);
     inset = measureInset();
-    D.el.style.setProperty('--lw-in-top', inset.top + 'px');
-    D.el.style.setProperty('--lw-in-right', inset.right + 'px');
-    D.el.style.setProperty('--lw-in-bottom', inset.bottom + 'px');
-    D.el.style.setProperty('--lw-in-left', inset.left + 'px');
-    if (current) placeChip(current);
+    writeInset(D.el);
+    if (current) { writeInset(current.el); placeChip(); }
   }
   const hintOf = (s: Tile): string | null => s.mod?.hint ?? null;
 
   // The chip: one small pill inside the open piece that says what to do with it, until the visitor does it. It never takes a
   // touch or a click (the piece under it gets them), so a press on it is a press on the piece.
   /** Put the chip where the piece says it goes, inside the room the controls leave. */
-  function placeChip(s: Tile): void {
+  function placeChip(): void {
     const cw = D.chip.offsetWidth, ch = D.chip.offsetHeight;
     if (!cw || !ch) return;
-    const at = chipSpot(D.el.clientWidth, faceHeight(s), inset, hasMini(s.e.id) ? null : STILL_AT, cw, ch);
+    // the open piece's box, not the tile's: the chip is placed while the tile is still laid out at its wall size (the flight has not started)
+    const at = chipSpot(D.el.clientWidth, Math.max(1, D.el.clientHeight - cardReserve), inset, null, cw, ch);
     D.chip.style.left = Math.round(at.x) + 'px';
     D.chip.style.top = Math.round(at.y) + 'px';
   }
-  /** The chip's words for a piece, and whether they are about a still (a still has nothing to hold still for, so its chip stays). */
+  /** The chip's words for a piece, and whether they are about a still (a still has nothing to play, so its chip stays). */
   function chipFor(s: Tile): { line: string | null; still: boolean } {
     if (!hasMini(s.e.id)) return { line: s.e.live && s.e.href ? STILL_HINT : null, still: true };
     return { line: chipLine(hintOf(s), coarse), still: false };
   }
-  /** Write the chip for the open piece; it comes in `delay` ms from now unless the piece is already being played. */
+  // The chip's life, for a piece with something to play: it comes in (chipReadyAt is when it is fully in; a move before that is not read,
+  // the visitor has not been told yet), the first move over the piece plays it and the chip stays, and it goes on the piece's own verb
+  // (a press for a piece that is clicked or touched, a stretch of travel for one that is moved over) or CHIP_LINGER_MS after the first move.
+  let chipReadyAt = 0, chipTimer = 0, chipLive = false;
+  /** Where the pointer was at the first move: the travel that says a moved piece has been understood is measured from it. */
+  let chipFrom: { x: number; y: number } | null = null;
+  function hideChip(): void {
+    clearTimeout(chipTimer);
+    chipTimer = 0;
+    chipFrom = null;
+    chipLive = false;
+    D.chip.classList.remove('lw-chip-show');
+  }
+  /** Write the chip for the open piece; it comes in `delay` ms from now (and stays up until the visitor has played the piece and done what it says). */
   function fillChip(s: Tile, delay: number): void {
     const { line, still } = chipFor(s);
+    hideChip();
     D.chipText.textContent = line ?? '';
     D.chip.classList.toggle('lw-chip-still', still);
     D.chip.style.setProperty('--chip-delay', delay + 'ms');
-    placeChip(s);
-    D.chip.classList.toggle('lw-chip-show', !!line && current === s && (still || !s.played));
+    placeChip();
+    chipReadyAt = performance.now() + delay + CHIP_IN_MS;
+    if (!line || current !== s) return;
+    if (still) { D.chip.classList.add('lw-chip-show'); return; }
+    if (s.played) return;
+    chipLive = true;
+    D.chip.classList.add('lw-chip-show');
   }
-  /** The visitor's first input on the open piece: it starts, and the chip goes (a still's stays). */
+  /** The visitor's first input on the open piece: it starts. Its chip stays a while (hideChip), a still's for good. */
   function play(): void {
     const s = current;
     if (!s || s.played) return;
     s.played = true;
     D.el.classList.add('lw-played');
-    if (!chipFor(s).still) D.chip.classList.remove('lw-chip-show');
+    if (!chipLive) return;
+    chipFrom = { x: ptr.x, y: ptr.y };
+    chipTimer = window.setTimeout(hideChip, CHIP_LINGER_MS);
   }
   const placeOf = (s: Tile): string => {
     const P = pool();
@@ -718,7 +770,7 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
     for (const el of Array.from(s.face.children)) {
       if (!(el instanceof HTMLElement) || el === s.veil || el.classList.contains('lw-shot')) continue;
       if (el instanceof HTMLCanvasElement) out.push({ el, c: { ar: el.width && el.height ? el.width / el.height : 0, top: false } });
-      else if (el instanceof HTMLImageElement) out.push({ el, c: { ar: el.naturalWidth && el.naturalHeight ? el.naturalWidth / el.naturalHeight : 0, top: el.classList.contains('lw-still') } });
+      else if (el instanceof HTMLImageElement) out.push({ el, c: { ar: el.naturalWidth && el.naturalHeight ? el.naturalWidth / el.naturalHeight : 0, top: el.classList.contains('lw-still'), room: el.classList.contains('lw-still') } });
       else if (el.classList.contains('lw-plain')) out.push({ el, c: 'plain' });
     }
     return out;
@@ -736,7 +788,7 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
    * Fly the tile from what it shows now (`from`) to `end` (its laid-out box, or that box beside the window when it
    * steps aside). A move that keeps its size is a plain slide and the picture goes on drawing, unless `freeze`.
    */
-  function fly(s: Tile, from: { tile: Box; faceH: number }, end: Box, dur: number, delay: number, ease: readonly number[], freeze = false, then: (() => void) | null = null): void {
+  function fly(s: Tile, from: { tile: Box; faceH: number }, end: Box, dur: number, delay: number, ease: readonly number[], freeze = false, then: (() => void) | null = null, room: readonly [number, number] = [0, 0]): void {
     const laid = laidOf(s);
     const faceH = faceHeight(s);
     const near = (a: Box): boolean => Math.abs(a.w - laid.w) < 0.5 && Math.abs(a.h - laid.h) < 0.5;
@@ -755,7 +807,7 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
     } else {
       s.el.classList.add('lw-fly');
       const parts = contents(s);
-      const plan = planFlight({ from: from.tile, fromFaceH: from.faceH, end, laid, faceH, contents: parts.map((p) => p.c), n: Math.max(2, Math.ceil(dur / 16)), ease: bezier(ease[0]!, ease[1]!, ease[2]!, ease[3]!) });
+      const plan = planFlight({ from: from.tile, fromFaceH: from.faceH, end, laid, faceH, contents: parts.map((p) => p.c), n: Math.max(2, Math.ceil(dur / 16)), ease: bezier(ease[0]!, ease[1]!, ease[2]!, ease[3]!), room: { inset, w0: room[0], w1: room[1], laid: s.open } });
       f.anims.push(s.el.animate(plan.tile.map((x) => ({ transform: xfCss(x) })), opts));
       f.anims.push(s.face.animate(plan.face.map((x) => ({ transform: xfCss(x) })), opts));
       parts.forEach((p, k) => {
@@ -777,6 +829,7 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
     place(s, null);
     if (f.freeze && !left) settle(s, f.shot);
     s.need = true;
+    if (s === current) placeChip();
     f.then?.();
   }
   /** Land a flight now, wherever it is. */
@@ -942,7 +995,10 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
         const i = img.cloneNode() as HTMLImageElement;
         i.removeAttribute('class');
         i.alt = '';
-        i.style.cssText = fill + 'object-fit:cover;object-position:' + (img.classList.contains('lw-still') ? 'top center' : 'center');
+        const roomed = s.open && img.classList.contains('lw-still');
+        i.style.cssText = roomed
+          ? 'position:absolute;display:block;opacity:1;object-fit:contain;object-position:center;left:' + inset.left + 'px;top:' + inset.top + 'px;width:' + Math.max(1, r.width - inset.left - inset.right) + 'px;height:' + Math.max(1, r.height - inset.top - inset.bottom) + 'px'
+          : fill + 'object-fit:cover;object-position:' + (img.classList.contains('lw-still') ? 'top center' : 'center');
         box.appendChild(i);
       }
     }
@@ -997,7 +1053,9 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
   function holdStill(s: Tile): void {
     s.played = false;
     D.el.classList.remove('lw-played');
-    D.chip.classList.remove('lw-chip-show');
+    hideChip();
+    // no move is read until the chip is written and fully in (fillChip says when): a step has its words out of sight for a moment first
+    chipReadyAt = Infinity;
     rest0.x = ptr.x; rest0.y = ptr.y;
   }
   function openTile(s: Tile, entry: Entry = 'push'): void {
@@ -1035,7 +1093,7 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
       s.el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: CALM_MS });
       chromeIn(true, 0);
     } else {
-      fly(s, from, laidOf(s), OPEN_MS, 0, EASE_OPEN);
+      fly(s, from, laidOf(s), OPEN_MS, 0, EASE_OPEN, false, null, [0, 1]);
       const title = wordsOf(D.title);
       const bar = chromeIn(false, OPEN_MS * CHROME_AT);
       if (cap && cap.r.width > 0 && title.r.width > 0) {
@@ -1075,7 +1133,7 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
     current = null;
     s.open = false;
     s.played = false;
-    D.chip.classList.remove('lw-chip-show');
+    hideChip();
     s.el.classList.remove('lw-open');
     s.el.tabIndex = 0;
     s.el.setAttribute('role', 'button');
@@ -1103,7 +1161,7 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
       };
       // where the caption's words sit once home (read before the flight's transform applies)
       const cap = title ? wordsOf(capWords(s)) : null;
-      fly(s, from, laidOf(s), CLOSE_MS, wait, EASE_CLOSE, false, capIn);
+      fly(s, from, laidOf(s), CLOSE_MS, wait, EASE_CLOSE, false, capIn, [1, 0]);
       s.flight?.anims.push(s.cap.animate([{ opacity: 0 }, { opacity: 0 }], { duration: wait + CLOSE_MS, fill: 'forwards' }));
       if (title && cap && title.r.width > 0 && cap.r.width > 0) {
         D.title.style.opacity = '0';
@@ -1145,6 +1203,7 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
     n.leave = false;
     n.v = { sc: 1, dim: 0 };
     holdStill(n);
+    writeInset(n.el);
     n.el.classList.add('lw-open');
     n.el.removeAttribute('tabindex');
     n.el.removeAttribute('role');
@@ -1156,8 +1215,8 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
     else {
       // the old piece slides out of the window on one side as the new one slides in from the other
       const lo = laidOf(n), w = lo.w;
-      fly(old, fromOld, shift(lo, -dir * w), STEP_MS, 0, EASE_OPEN, true);
-      fly(n, fromNew ?? { tile: shift(lo, dir * w), faceH: faceHeight(n) }, lo, STEP_MS, 0, EASE_OPEN);
+      fly(old, fromOld, shift(lo, -dir * w), STEP_MS, 0, EASE_OPEN, true, null, [1, 1]);
+      fly(n, fromNew ?? { tile: shift(lo, dir * w), faceH: faceHeight(n) }, lo, STEP_MS, 0, EASE_OPEN, false, null, fromNew ? [0, 1] : [1, 1]);
     }
     swapWords();
     D.count.textContent = counterLabel(pool().indexOf(n) + 1, pool().length);
@@ -1209,9 +1268,22 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
 
   // The open piece holds still until the visitor plays it: a move of the pointer over it (a few px from where it was when the piece
   // came up), a touch or a press on it. A key plays nothing: no piece uses one. The controls and the bar do not count.
-  const overFace = (ev: PointerEvent): boolean => !!current && !current.played && ev.target instanceof Node && current.face.contains(ev.target);
-  on(window, 'pointermove', (ev) => { if (overFace(ev) && Math.hypot(ev.clientX - rest0.x, ev.clientY - rest0.y) >= 4) play(); }, { passive: true });
-  on(window, 'pointerdown', (ev) => { if (overFace(ev)) play(); }, { passive: true });
+  const overFace = (ev: PointerEvent): boolean => !!current && ev.target instanceof Node && current.face.contains(ev.target);
+  on(window, 'pointermove', (ev) => {
+    if (!current) return;
+    if (!current.played) {
+      if (!overFace(ev)) return;
+      // moves while the piece comes up, or the chip is still coming in, are not the visitor answering it: where the pointer is then is where it rests
+      if (performance.now() < chipReadyAt) { rest0.x = ev.clientX; rest0.y = ev.clientY; return; }
+      if (Math.hypot(ev.clientX - rest0.x, ev.clientY - rest0.y) >= 4) play();
+    } else if (chipFrom && chipVerb(D.chipText.textContent) === 'move' && Math.hypot(ev.clientX - chipFrom.x, ev.clientY - chipFrom.y) >= CHIP_TRAVEL) hideChip();
+  }, { passive: true });
+  on(window, 'pointerdown', (ev) => {
+    if (!overFace(ev)) return;
+    play();
+    // a press is what a clicked or touched piece asks for: the chip has said its piece
+    if (chipLive && chipVerb(D.chipText.textContent) === 'press') hideChip();
+  }, { passive: true });
 
   // ---- the filter: the catalog's own, written onto .catalog[data-filter] by the list's script ----
   function applyFilter(): void {

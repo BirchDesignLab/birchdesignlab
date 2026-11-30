@@ -1864,7 +1864,8 @@ for (const id of ['bdl-011', 'bdl-010']) {
 
 // ---------- an open piece says "try me": still until the first input, a chip, room for the controls ----------
 // Task 14. An opened piece shows its open frame and holds it until the visitor moves over it, touches it or presses on it;
-// a small chip inside the piece says what to do and fades with the first input; Back, the counter and the arrows never
+// a small chip inside the piece says what to do and goes once the visitor has done it (a press for a piece that is clicked or
+// touched, a stretch of travel for one that is moved over, or a while after the first move); Back, the counter and the arrows never
 // cover what the piece draws (wall.ts, measureInset: the room is written on the door as --lw-in-*); Back and the arrows
 // have a hit area of at least 44 by 44; and the tiles' entrance plays once, not again on every switch back from the List.
 {
@@ -1889,7 +1890,16 @@ for (const id of ['bdl-011', 'bdl-010']) {
     for (const k of ['back', 'prev', 'next']) ctl[k] = box(document.querySelector(`[data-lw=${k}]`));
     const countBox = document.querySelector('[data-lw=count]').parentElement;
     if (shown(countBox)) ctl.count = box(countBox);
+    // what a still draws: its picture sits whole in the img's box (object-fit: contain), so the drawn box is the aspect-fitted one
+    let pic = null;
+    const img = tile.querySelector('img.lw-still');
+    if (img && img.naturalWidth) {
+      const r = img.getBoundingClientRect(), ar = img.naturalWidth / img.naturalHeight, ofit = getComputedStyle(img).objectFit;
+      const w = Math.min(r.width, r.height * ar), h = w / ar;
+      pic = { ofit, l: r.left + (r.width - w) / 2, t: r.top + (r.height - h) / 2, r: r.left + (r.width + w) / 2, b: r.top + (r.height + h) / 2 };
+    }
     return {
+      pic,
       id: location.hash.slice(1), played: door.classList.contains('lw-played'), still: !tile.querySelector('canvas'),
       chip: { text: chip.textContent.trim(), op: Number(cs.opacity), fs: parseFloat(cs.fontSize), box: box(chip), contrast: (hi + 0.05) / (lo + 0.05), pe: cs.pointerEvents, pulse: getComputedStyle(chip.querySelector('.lw-chip-dot'), '::after').animationName },
       face, dw, inset, content: { l: inset.l, t: face.t + inset.t, r: dw - inset.r, b: face.b - inset.b }, ctl, bar: box(document.querySelector('[data-lw=bar]')),
@@ -1972,8 +1982,24 @@ for (const id of ['bdl-011', 'bdl-010']) {
       const h1 = await frameHash(page);
       await wait(page, 500);
       const h2 = await frameHash(page);
-      ok(st.played && st.chip.op < 0.05, `first-input ${id}: a move over the piece plays it and the chip fades (played ${st.played}, chip ${st.chip.op})`);
+      ok(st.played, `first-input ${id}: a move over the piece plays it (played ${st.played})`);
       ok(h1 !== h0 && h1 !== h2, `first-input ${id}: it is running (frames differ ${h0} ${h1} ${h2})`);
+      if (id === 'bdl-012') {
+        // a piece that is clicked: the move that played it did not say "click", so the chip stays until the press
+        ok(st.chip.op > 0.95, `first-input ${id}: a click piece keeps its chip after the first move (${st.chip.text}, chip ${st.chip.op})`);
+        // inside the piece, clear of the arrows (the tile's own place on the wall may be anywhere)
+        const mid = { x: (st.content.l + st.content.r) / 2, y: (st.content.t + st.content.b) / 2 };
+        await page.mouse.move(mid.x - 60, mid.y - 40, { steps: 6 });
+        await page.mouse.move(mid.x + 40, mid.y + 40, { steps: 6 });
+        await wait(page, 500);
+        ok((await openState(page)).chip.op > 0.95, `first-input ${id}: 60px of travel is not a click, the chip is still up`);
+        await page.mouse.down();
+        await page.mouse.up();
+        await wait(page, 700);
+        ok((await openState(page)).chip.op < 0.05, `first-input ${id}: a press on the piece takes the chip away`);
+      } else {
+        ok(st.chip.op < 0.05, `first-input ${id}: a piece that is moved over loses its chip after 60px of travel (chip ${st.chip.op})`);
+      }
       await page.keyboard.press('Escape');
       await wait(page, 1300);
       await page.mouse.move(1, 1);
@@ -1990,6 +2016,37 @@ for (const id of ['bdl-011', 'bdl-010']) {
     await wait(page, 1700);
     const nx = await openState(page);
     ok(!nx.played && nx.chip.op > 0.95, `first-input: the piece stepped to starts still, with its chip (${nx.id}, played ${nx.played}, chip ${nx.chip.op})`);
+    await ctx.close();
+  }
+
+  { // chip-life: a nudge while the piece comes up plays nothing and costs no chip; a small move plays it and the chip stays a while, then goes
+    const ctx = await context({ w: 1440, h: 900, scheme: 'dark' });
+    const page = await ctx.newPage();
+    watch(page, 'try chip-life');
+    await settle(page);
+    const rows = await data(page);
+    for (const [id, nudgeAt] of [['bdl-012', 150], ['bdl-013', 900]]) {
+      const c = await center(page, labelOf(rows.find((x) => x.id === id)));
+      await page.mouse.move(c.x, c.y, { steps: 5 });
+      await page.mouse.click(c.x, c.y);
+      await wait(page, nudgeAt);
+      await page.mouse.move(c.x + 8, c.y + 3);
+      await wait(page, 1900 - nudgeAt);
+      let st = await openState(page);
+      ok(!st.played && st.chip.op > 0.95, `chip-life ${id}: a nudge ${nudgeAt}ms into the open plays nothing and the chip is up (played ${st.played}, chip ${st.chip.op})`);
+      // the first move after that: it plays, and the chip stays a while
+      await page.mouse.move(c.x + 30, c.y + 10, { steps: 4 });
+      await wait(page, 900);
+      st = await openState(page);
+      ok(st.played && st.chip.op > 0.95, `chip-life ${id}: a first move plays it and the chip is still up a second later (played ${st.played}, chip ${st.chip.op})`);
+      await wait(page, 2400);
+      st = await openState(page);
+      ok(st.chip.op < 0.05, `chip-life ${id}: and it goes on its own a few seconds after (chip ${st.chip.op})`);
+      await page.keyboard.press('Escape');
+      await wait(page, 1300);
+      await page.mouse.move(1, 1);
+      await wait(page, 300);
+    }
     await ctx.close();
   }
 
@@ -2022,7 +2079,7 @@ for (const id of ['bdl-011', 'bdl-010']) {
       await settle(page);
       const rows = await data(page);
       await openFirst(page, rows, touch);
-      const bad = { chip: [], covered: [], inside: [], insets: [], bar: [], hit: [], text: [] };
+      const bad = { chip: [], covered: [], inside: [], insets: [], bar: [], hit: [], text: [], pic: [] };
       for (let i = 0; i < rows.length; i++) {
         const st = await openState(page);
         const id = st.id;
@@ -2033,13 +2090,22 @@ for (const id of ['bdl-011', 'bdl-010']) {
           if (/—|–/.test(k.text)) bad.text.push(id);
           if (Object.entries(st.ctl).some(([, r]) => hits(k.box, r)) || hits(k.box, st.bar)) bad.covered.push(id);
           const c = st.content;
-          // a piece with content keeps the strip at the foot of its room for the chip (so the chip covers nothing it draws); a still's chip sits at the top of the room
-          const lane = st.still ? { t: c.t, b: c.b } : { t: c.b, b: st.face.b };
+          // every piece, a still too, keeps the strip at the foot of its room for the chip (so the chip covers nothing it draws)
+          const lane = { t: c.b, b: st.face.b };
           if (k.box.l < c.l - 1 || k.box.r > c.r + 1 || k.box.t < lane.t - 1 || k.box.b > lane.b + 1) bad.inside.push(`${id} chip ${k.box.l | 0},${k.box.t | 0},${k.box.r | 0},${k.box.b | 0} strip ${c.l | 0},${lane.t | 0},${c.r | 0},${lane.b | 0}`);
         }
         // the controls never cover the room the piece keeps
         const room = st.content;
         for (const [name, r] of Object.entries(st.ctl)) if (hits(room, r)) bad.insets.push(`${id} ${name}`);
+        // and what a still actually draws is inside that room, so no control and no chip is over the picture (this reads the picture, not the room)
+        if (st.pic) {
+          const p = st.pic;
+          const pb = { l: p.l, t: p.t, r: p.r, b: p.b };
+          const over = Object.entries(st.ctl).filter(([, r]) => hits(pb, r)).map(([k]) => k);
+          if (hits(pb, st.chip.box)) over.push('chip');
+          if (hits(pb, st.bar)) over.push('bar');
+          if (p.ofit !== 'contain' || over.length || p.l < room.l - 1 || p.r > room.r + 1 || p.t < room.t - 1 || p.b > room.b + 1) bad.pic.push(`${id} (${p.ofit}) ${over.join('+')} pic ${p.l | 0},${p.t | 0},${p.r | 0},${p.b | 0} room ${room.l | 0},${room.t | 0},${room.r | 0},${room.b | 0}`);
+        }
         if (hits(room, st.bar) || st.face.b > st.bar.t + 1) bad.bar.push(id);
         if (i < rows.length - 1) {
           await page.keyboard.press('ArrowRight');
@@ -2051,8 +2117,9 @@ for (const id of ['bdl-011', 'bdl-010']) {
         ok(bad.chip.length === 0, `try-chip ${where}: the chip is up, at least 14px, 4.5:1, pulsing (a still: not), takes no touch, on all ${rows.length} pieces${bad.chip.length ? ': ' + bad.chip.join('; ') : ''}`);
         ok(bad.text.length === 0, `try-chip ${where}: no dash in its words${bad.text.length ? ': ' + bad.text.join(' ') : ''}`);
         ok(bad.covered.length === 0, `try-chip ${where}: no control or bar covers it${bad.covered.length ? ': ' + bad.covered.join(' ') : ''}`);
-        ok(bad.inside.length === 0, `try-chip ${where}: it sits whole in its own strip at the foot of the piece, under what the piece draws (a still's: at the top of the room)${bad.inside.length ? ': ' + bad.inside.join('; ') : ''}`);
+        ok(bad.inside.length === 0, `try-chip ${where}: it sits whole in its own strip at the foot of the piece, under what the piece draws (a still's too)${bad.inside.length ? ': ' + bad.inside.join('; ') : ''}`);
       }
+      ok(bad.pic.length === 0, `insets ${where}: a still's picture sits whole in the room: no control, chip or bar over what it draws${bad.pic.length ? ': ' + bad.pic.join('; ') : ''}`);
       ok(bad.insets.length === 0, `insets ${where}: no control's box meets the room the piece keeps, on all ${rows.length} pieces${bad.insets.length ? ': ' + bad.insets.join('; ') : ''}`);
       ok(bad.bar.length === 0, `insets ${where}: the bar is under the piece's face, never over it${bad.bar.length ? ': ' + bad.bar.join(' ') : ''}`);
       if (w === 1440 || w === 390) await shot(page, `try-open-${tag}-${scheme}`);
@@ -2074,6 +2141,39 @@ for (const id of ['bdl-011', 'bdl-010']) {
       }
       await ctx.close();
     }
+  }
+
+  // click-open: every piece opened the way a visitor opens it (a click on its tile from the wall, the pointer resting there), at once and again after a
+  // resize: the chip is whole in the strip at the foot of the room, over nothing the piece draws, and a still's picture keeps to its room
+  for (const [w, h, scheme] of [[1440, 900, 'dark'], [900, 700, 'dark'], [900, 700, 'light'], [390, 844, 'dark'], [820, 1180, 'dark']]) {
+    const touch = w < 720;
+    const ctx = await context({ w, h, scheme, touch });
+    const page = await ctx.newPage();
+    watch(page, `try click-open ${w} ${scheme}`);
+    await settle(page);
+    const rows = await data(page);
+    const bad = [];
+    for (const e of rows) {
+      const c = await center(page, labelOf(e));
+      if (touch) await page.touchscreen.tap(c.x, c.y);
+      else { await page.mouse.move(c.x, c.y, { steps: 4 }); await page.mouse.click(c.x, c.y); }
+      await wait(page, 1900);
+      const st = await openState(page);
+      if (!st) { bad.push(`${e.id} did not open`); continue; }
+      const k = st.chip.box, cc = st.content;
+      const why = [];
+      if (!(st.chip.op > 0.95)) why.push('no chip');
+      if (k.l < cc.l - 1 || k.r > cc.r + 1 || k.t < cc.b - 1 || k.b > st.face.b + 1) why.push(`chip ${k.l | 0},${k.t | 0},${k.r | 0},${k.b | 0} not in strip ${cc.l | 0},${cc.b | 0},${cc.r | 0},${st.face.b | 0}`);
+      if (st.pic && (hits({ l: st.pic.l, t: st.pic.t, r: st.pic.r, b: st.pic.b }, k) || Object.values(st.ctl).some((r) => hits({ l: st.pic.l, t: st.pic.t, r: st.pic.r, b: st.pic.b }, r)))) why.push('picture under a control or the chip');
+      if (why.length) bad.push(`${e.id}: ${why.join(', ')}`);
+      if (e === rows[0] || e.id === 'bdl-006') await shot(page, `try-click-open-${w}-${scheme}-${e.id}`);
+      await page.keyboard.press('Escape');
+      await wait(page, 1300);
+      if (!touch) await page.mouse.move(1, 1);
+      await wait(page, 200);
+    }
+    ok(bad.length === 0, `click-open ${w}x${h} ${scheme}: all ${rows.length} pieces, opened by a click on their tile, show the chip whole in the strip and nothing over what they draw${bad.length ? ': ' + bad.join('; ') : ''}`);
+    await ctx.close();
   }
 
   { // reduced motion: the chip is there and does not pulse

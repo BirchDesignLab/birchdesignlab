@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { CHIP_LANE, INSET_GAP, STILL_HINT, chipLine, chipSpot } from '../src/lib/lab-wall/wall';
+import { CHIP_LANE, INSET_GAP, STILL_HINT, chipLine, chipSpot, chipVerb } from '../src/lib/lab-wall/wall';
 import { NO_INSET } from '../src/lib/lab-wall/types';
 import type { Inset, Mini, MiniEnv, Pointer } from '../src/lib/lab-wall/types';
 import { framed } from '../src/lib/lab-wall/minis/shared';
@@ -61,6 +61,15 @@ describe('the chip says what to do', () => {
   });
 });
 
+describe('what a visitor does to make the chip go', () => {
+  it('presses a piece that is clicked or touched, and moves over the rest', () => {
+    for (const l of ['Click to regrow', 'Touch to replay', 'Click a node', 'Click a line', 'Touch a node']) expect(chipVerb(l)).toBe('press');
+    for (const l of ['Move to restyle', 'Drag to restyle', 'Move to cross styles', 'Drag to widen']) expect(chipVerb(l)).toBe('move');
+    expect(chipVerb(null)).toBe('move');
+    expect(chipVerb('Clickable')).toBe('move');
+  });
+});
+
 describe('where the chip sits', () => {
   const w = 1440, h = 810, cw = 180, ch = 40;
   it('is centred in the strip at the foot of the piece, below the room a piece keeps its content in', () => {
@@ -74,7 +83,7 @@ describe('where the chip sits', () => {
     expect(ROOM.bottom).toBe(60);
     expect(CHIP_LANE).toBeGreaterThanOrEqual(40 + 8);
   });
-  it('sits where a still says, in the room', () => {
+  it('sits where a piece that asks says, in the room', () => {
     const at = chipSpot(w, h, ROOM, { x: 0.25, y: 0.5 }, cw, ch);
     expect(at.x).toBeCloseTo(ROOM.left + (w - ROOM.left - ROOM.right) * 0.25, 5);
     expect(at.y).toBeCloseTo(ROOM.top + (h - ROOM.top - ROOM.bottom) * 0.5, 5);
@@ -218,8 +227,8 @@ describe('an open piece holds still, says try me, and keeps clear of its control
   });
   it('plays it on a move over its face (a few px from where the pointer rested), a touch or a press, and on nothing else', () => {
     expect(engine).toMatch(/current\.face\.contains\(ev\.target\)/);
-    expect(engine).toMatch(/Math\.hypot\(ev\.clientX - rest0\.x, ev\.clientY - rest0\.y\) >= 4/);
-    expect(engine).toMatch(/on\(window, 'pointerdown', \(ev\) => \{ if \(overFace\(ev\)\) play\(\)/);
+    expect(engine).toMatch(/Math\.hypot\(ev\.clientX - rest0\.x, ev\.clientY - rest0\.y\) >= 4\) play\(\)/);
+    expect(engine).toMatch(/on\(window, 'pointerdown', \(ev\) => \{\s*if \(!overFace\(ev\)\) return;\s*play\(\);/);
     // a key plays nothing (no piece uses one)
     expect(engine.slice(engine.indexOf('function play()'), engine.indexOf('function play()') + 400)).not.toMatch(/key/i);
   });
@@ -233,6 +242,25 @@ describe('an open piece holds still, says try me, and keeps clear of its control
     expect(engine).toMatch(/--lw-in-top/);
     expect(NO_INSET).toEqual({ top: 0, right: 0, bottom: 0, left: 0 });
   });
+  it('reads no move until the chip is fully in, and keeps the chip after the first move until the piece has said its verb', () => {
+    // a move while the piece comes up only moves the place the pointer rests; the chip is not hidden by play()
+    expect(engine).toMatch(/performance\.now\(\) < chipReadyAt\) \{ rest0\.x = ev\.clientX; rest0\.y = ev\.clientY; return; \}/);
+    const play = engine.slice(engine.indexOf('function play()'), engine.indexOf('function play()') + 500);
+    expect(play).not.toMatch(/lw-chip-show/);
+    expect(engine).toMatch(/chipVerb\(D\.chipText\.textContent\) === 'press'\) hideChip\(\)/);
+    expect(engine).toMatch(/>= CHIP_TRAVEL\) hideChip\(\)/);
+    expect(engine).toMatch(/window\.setTimeout\(hideChip, CHIP_LINGER_MS\)/);
+  });
+  it('places the chip at the open piece\'s own size, not the tile\'s: it is placed before the flight starts', () => {
+    const place = engine.slice(engine.indexOf('function placeChip()'), engine.indexOf('function placeChip()') + 700);
+    expect(place).toMatch(/D\.el\.clientHeight - cardReserve/);
+    expect(place).not.toMatch(/faceHeight\(/);
+  });
+  it('lays an open still out in the room the controls leave it, on the open tile', () => {
+    expect(css).toMatch(/\.lw-tile\.lw-open \.lw-still \{[^}]*var\(--lw-in-left[^}]*object-fit: contain/);
+    expect(engine).toMatch(/writeInset\(current\.el\)/);
+    expect(engine).toMatch(/writeInset\(n\.el\)/);
+  });
   it('shows the chip at every width and takes no touch with it', () => {
     expect(css).not.toMatch(/\.lw-try/);
     expect(page).not.toMatch(/data-lw="try"/);
@@ -243,7 +271,7 @@ describe('an open piece holds still, says try me, and keeps clear of its control
     expect(chip).not.toMatch(/display: none/);
   });
   it('stops the pulse for reduced motion and for a piece that has been played', () => {
-    expect(css).toMatch(/prefers-reduced-motion: no-preference\) \{\s*\.lw-chip\.lw-chip-show:not\(\.lw-chip-still\) \.lw-chip-dot::after \{ animation/);
+    expect(css).toMatch(/prefers-reduced-motion: no-preference\) \{\s*\.lw-door:not\(\.lw-played\) \.lw-chip\.lw-chip-show:not\(\.lw-chip-still\) \.lw-chip-dot::after \{ animation/);
     expect(css).toMatch(/@keyframes lw-chip-pulse/);
   });
   it('gives Back and the arrows a hit area of at least 44 by 44', () => {
