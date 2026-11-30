@@ -138,7 +138,7 @@ export default defineConfig({
   integrations: [
     svelte(),
     sitemap({
-      // styleguide and the Regulator are internal instruments; /contact/sent is
+      // styleguide is an internal instrument; /contact/sent is
       // a redirect target with no standalone meaning; /hello, /showcase and
       // /greetings are card-scan landings, reached by pointing a phone at a
       // QR code rather than by search (they are noindex too). None belong in
@@ -152,7 +152,6 @@ export default defineConfig({
       filter: (page) =>
         !new URL(page).pathname.startsWith('/t/') &&
         !page.includes('/styleguide') &&
-        !page.includes('/lab/bdl-006') &&
         !page.includes('/contact/sent') &&
         !page.includes('/hello') &&
         !page.includes('/showcase') &&
