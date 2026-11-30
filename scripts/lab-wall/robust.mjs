@@ -88,12 +88,18 @@ const openRect = (page) => page.evaluate(() => {
   const d = document.querySelector('.lw-door').getBoundingClientRect();
   return { x: r.left, y: r.top, w: r.width, h: r.height, vw: d.width, vh: d.height };
 });
-const center = (page, label) => page.evaluate((label) => {
-  const t = [...document.querySelectorAll('.lw-tile')].find((x) => x.getAttribute('aria-label') === label);
-  t.scrollIntoView({ block: 'nearest', behavior: 'instant' }); // instant: html scrolls smoothly, and the rect is read at once
-  const r = t.getBoundingClientRect();
-  return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
-}, label);
+/** The page's scroll at the last center(): a piece opened from there must close back to it (closed(), scroll kept). */
+let yOpen = 0;
+const center = async (page, label) => {
+  const c = await page.evaluate((label) => {
+    const t = [...document.querySelectorAll('.lw-tile')].find((x) => x.getAttribute('aria-label') === label);
+    t.scrollIntoView({ block: 'nearest', behavior: 'instant' }); // instant: html scrolls smoothly, and the rect is read at once
+    const r = t.getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2, sy: scrollY };
+  }, label);
+  yOpen = c.sy;
+  return c;
+};
 /** The words of the open piece: the count pill, the meta line, and whether the pill is showing. */
 const door = (page) => page.evaluate(() => {
   const count = document.querySelector('[data-lw=count]');
@@ -193,9 +199,8 @@ await drawn(390, 844, 'light', true);
   ok(baseState.view === 'wall' && Object.keys(baseline).length === rows.length, `first view is the wall with a tile for every listed piece (${baseState.view})`);
   ok(baseState.sx <= 0, 'no horizontal scroll: ' + baseState.sx);
   const startHist = baseState.histLen;
-  await page.evaluate(() => window.scrollTo(0, 40));
+  await page.evaluate(() => window.scrollTo({ top: 40, behavior: 'instant' }));
   await wait(page, 200);
-  const y0 = await page.evaluate(() => scrollY);
   baseline = await rects(page);
 
   { // five pieces, opened and closed by the button, Esc and Back, mixed
@@ -216,7 +221,7 @@ await drawn(390, 844, 'light', true);
       if (how[i] === 'button') await page.click('[data-lw=back]');
       else if (how[i] === 'esc') await page.keyboard.press('Escape');
       else await page.goBack();
-      await closed(page, `close ${pick[i]} via ${how[i]}`, y0, label);
+      await closed(page, `close ${pick[i]} via ${how[i]}`, yOpen, label);
       const h = await page.evaluate(() => location.hash);
       ok(h === '', `hash cleared after ${how[i]} (${h})`);
       const hl = await page.evaluate(() => history.length);
@@ -225,8 +230,9 @@ await drawn(390, 844, 'light', true);
     }
   }
   { // a second tile clicked while the first is still opening
-    const a = await center(page, lbl(rows[0].id));
+    // b first, then a: a's point is read after the last scroll, so the first click lands on it
     const b = await center(page, lbl(rows[3].id));
+    const a = await center(page, lbl(rows[0].id));
     await page.mouse.move(a.x, a.y, { steps: 4 });
     await page.mouse.click(a.x, a.y);
     await wait(page, 120);
@@ -237,7 +243,7 @@ await drawn(390, 844, 'light', true);
     const st = await state(page);
     ok(st.cur === lbl(rows[0].id), `second click while opening ignored, still ${st.cur}`);
     await page.keyboard.press('Escape');
-    await closed(page, 'after double click', y0);
+    await closed(page, 'after double click', yOpen);
     await page.mouse.move(1, 1);
   }
   { // double-click then Esc spam
@@ -246,7 +252,7 @@ await drawn(390, 844, 'light', true);
     await page.mouse.dblclick(a.x, a.y);
     await wait(page, 300);
     for (let i = 0; i < 3; i++) await page.keyboard.press('Escape');
-    await closed(page, 'dblclick + Esc spam', y0);
+    await closed(page, 'dblclick + Esc spam', yOpen);
     await page.mouse.move(1, 1);
   }
   { // close and open again at once
@@ -261,7 +267,7 @@ await drawn(390, 844, 'light', true);
     const st = await state(page);
     ok(st.cur === null || st.hash !== '', `close then click at once: ${st.cur} ${st.hash} hist=${st.histLen}`);
     if (st.cur) { await page.keyboard.press('Escape'); await wait(page, 1200); }
-    await closed(page, 'after close+click', y0);
+    await closed(page, 'after close+click', yOpen);
     await page.mouse.move(1, 1);
     const hl = await page.evaluate(() => history.length);
     ok(hl <= startHist + 2, `history not piling up (${hl})`);
@@ -304,7 +310,7 @@ await drawn(390, 844, 'light', true);
     const hl = await page.evaluate(() => history.length);
     ok(hl === startHist + 1, `stepping pushed nothing new (${hl})`);
     await page.click('[data-lw=back]');
-    await closed(page, 'after stepping', y0);
+    await closed(page, 'after stepping', yOpen);
     await page.mouse.move(1, 1);
   }
   { // the visit link and the "coming soon" mark
@@ -321,7 +327,7 @@ await drawn(390, 844, 'light', true);
       ok(v.tag === 'A' && v.href === live.href && !v.hidden && v.soon && v.text === 'Visit ' + live.title, 'visit link ' + JSON.stringify(v));
       ok(v.meta.includes(live.designation + ' · ' + live.kindLabel + ' · ' + live.month), 'meta line has the number, kind and month: ' + v.meta);
       await page.keyboard.press('Escape');
-      await closed(page, 'after visit check', y0);
+      await closed(page, 'after visit check', yOpen);
       await page.mouse.move(1, 1);
     }
     if (soon) {
@@ -331,7 +337,7 @@ await drawn(390, 844, 'light', true);
       const s = await page.evaluate(() => ({ visit: document.querySelector('[data-lw=visit]').hidden, soon: document.querySelector('[data-lw=soon]').hidden, soonText: document.querySelector('[data-lw=soon]').textContent }));
       ok(s.visit && !s.soon && s.soonText === 'Coming soon', 'a piece that is not live has no link and says Coming soon ' + JSON.stringify(s));
       await page.keyboard.press('Escape');
-      await closed(page, 'after coming soon', y0);
+      await closed(page, 'after coming soon', yOpen);
       await page.mouse.move(1, 1);
     }
   }
@@ -349,7 +355,7 @@ await drawn(390, 844, 'light', true);
     let st = await state(page);
     ok(st.blank.length === 0 && st.cur === label, 'the open piece survives the scheme flip');
     await page.keyboard.press('Escape');
-    await closed(page, 'after scheme toggle', y0);
+    await closed(page, 'after scheme toggle', yOpen);
     await page.mouse.move(1, 1);
     await page.evaluate(() => document.getElementById('theme-toggle').click());
     await wait(page, 600);
@@ -386,7 +392,7 @@ await drawn(390, 844, 'light', true);
     r = await openRect(page);
     ok(r && Math.abs(r.w - r.vw) < 2 && Math.abs(r.h - r.vh) < 2 && r.vw > 1440 - 20 && Math.abs(r.vh - 900) < 2, 'open tile back to the desktop window ' + JSON.stringify(r));
     await page.keyboard.press('Escape');
-    await closed(page, 'after resize round trip', y0);
+    await closed(page, 'after resize round trip', yOpen);
     await page.mouse.move(1, 1);
   }
   { // resize while closed
@@ -1219,10 +1225,17 @@ for (const w of [390, 360]) {
       id = await h.page.evaluate(() => document.activeElement?.getAttribute('data-lw-id') ?? null);
     }
     ok(!!id, `early ${key}: Tab reaches a framed tile before the engine`);
-    const y0 = await h.page.evaluate(() => scrollY);
+    // Tab brings a tile below the fold into view, and html scrolls smoothly (base.css): read only once that scroll is over
+    const still = () => h.page.evaluate(() => new Promise((done) => {
+      let last = scrollY, same = 0, n = 0;
+      const step = () => { n++; if (scrollY === last) same++; else { same = 0; last = scrollY; } if (same >= 10 || n > 300) done(scrollY); else requestAnimationFrame(step); };
+      requestAnimationFrame(step);
+    }));
+    const y0 = await still();
     await h.page.keyboard.press(key);
     await wait(h.page, 200);
-    ok((await h.page.evaluate(() => scrollY)) === y0, `early ${key}: the page does not scroll`);
+    const y1 = await still();
+    ok(y1 === y0, `early ${key}: the page does not scroll (${y0} -> ${y1})`);
     const h0 = (await open(h.page)).hist;
     h.release();
     await untilLive(h.page);
@@ -1600,7 +1613,9 @@ for (const scheme of ['dark', 'light']) {
   const c = bb;
   await page.mouse.move(c.x, c.y, { steps: 8 });
   await wait(page, 1400);
-  const far = await page.evaluate(([cx, cy]) => [...document.querySelectorAll('.lw-tile')].map((t) => { const r = t.getBoundingClientRect(); return { label: t.getAttribute('aria-label'), d: Math.hypot(r.left + r.width / 2 - cx, r.top + r.height / 2 - cy) }; }).sort((a, b) => b.d - a.d).slice(0, 3).map((x) => x.label), [c.x, c.y]);
+  // the farthest of the tiles whose face is wholly in the window: a spill tile below the fold cannot be photographed
+  const far = await page.evaluate(([cx, cy]) => [...document.querySelectorAll('.lw-tile')].filter((t) => { const f = t.querySelector('.lw-face').getBoundingClientRect(); return f.width > 0 && f.left >= 0 && f.top >= 0 && f.right <= innerWidth && f.bottom <= innerHeight; }).map((t) => { const r = t.getBoundingClientRect(); return { label: t.getAttribute('aria-label'), d: Math.hypot(r.left + r.width / 2 - cx, r.top + r.height / 2 - cy) }; }).sort((a, b) => b.d - a.d).slice(0, 3).map((x) => x.label), [c.x, c.y]);
+  ok(far.length === 3, `${scheme}: three tiles wholly in the window to read outside the light (${far.length})`);
   const faceBox = (label) => page.evaluate((label) => { const t = [...document.querySelectorAll('.lw-tile')].find((x) => x.getAttribute('aria-label') === label); const r = t.querySelector('.lw-face').getBoundingClientRect(); return { x: r.left, y: r.top, width: r.width, height: r.height }; }, label);
   const sample = async () => { const out = {}; for (const l of far) { const b = await faceBox(l); out[l] = await luma(page, await page.screenshot({ clip: b })); } return out; };
   const on = await sample();
@@ -1685,6 +1700,12 @@ for (const scheme of ['dark', 'light']) {
   const jumps = [];
   const report = [];
   for (const e of rows) {
+    // a still tile (a piece with no miniature: BDL-014, BDL-006) has no canvas and nothing to wake; one of KEEPS must have one
+    if (!(await page.evaluate((id) => !!document.querySelector(`.lw-tile[data-lw-id="${id}"] canvas`), e.id))) {
+      report.push(`${e.id} still`);
+      if (KEEPS.includes(e.id)) jumps.push(`${e.id} (no canvas)`);
+      continue;
+    }
     const c = await center(page, labelOf(e));
     await page.mouse.move(1, 1);
     await wait(page, 1300);
