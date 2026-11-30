@@ -332,6 +332,8 @@ const CHIP_FOOT = 14;
 const CHIP_LINGER_MS = 2500;
 /** The chip's fade-in once its delay is over (css: .lw-chip-show). */
 const CHIP_IN_MS = 300;
+/** A piece opened from the keyboard starts this long after its chip is fully in, ms (no pointer can start it). */
+const KB_PLAY_MS = 1200;
 /** How far the pointer travels after the first move before a piece that is moved (not pressed) has said what it does (px). */
 const CHIP_TRAVEL = 60;
 /** What a visitor does with a piece, from the chip's words: a click or a touch presses it, anything else (move, drag) moves over it. */
@@ -483,7 +485,19 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
     };
     el.addEventListener('click', () => { if (!current) openTile(s); });
     el.addEventListener('keydown', (ev) => {
-      if (!current && (ev.key === 'Enter' || ev.key === ' ')) { ev.preventDefault(); openTile(s); }
+      if (!current && (ev.key === 'Enter' || ev.key === ' ')) {
+        ev.preventDefault();
+        openTile(s);
+        // a keyboard visitor has no pointer to answer the piece with: it starts on its own once its chip has been read
+        // (read `current` through a call: the check above narrows it to null for the compiler)
+        const openNow = (): Tile | null => current;
+        if (openNow() === s) window.setTimeout(function kbPlay(): void {
+          if (openNow() !== s || s.played) return;
+          const wait = chipReadyAt - performance.now();
+          if (wait > 0) { window.setTimeout(kbPlay, wait + KB_PLAY_MS); return; }
+          play();
+        }, KB_PLAY_MS);
+      }
     });
     el.addEventListener('focus', () => { s.focus = true; });
     el.addEventListener('blur', () => { s.focus = false; });
@@ -1267,7 +1281,7 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
   on(window, 'pointercancel', () => { sw = null; }, { passive: true });
 
   // The open piece holds still until the visitor plays it: a move of the pointer over it (a few px from where it was when the piece
-  // came up), a touch or a press on it. A key plays nothing: no piece uses one. The controls and the bar do not count.
+  // came up), a touch or a press on it. No piece uses a key, so a piece opened from the keyboard starts on its own (KB_PLAY_MS). The controls and the bar do not count.
   const overFace = (ev: PointerEvent): boolean => !!current && ev.target instanceof Node && current.face.contains(ev.target);
   on(window, 'pointermove', (ev) => {
     if (!current) return;

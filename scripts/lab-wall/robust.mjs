@@ -463,6 +463,10 @@ await drawn(390, 844, 'light', true);
     await wait(page, 1300);
     st = await state(page);
     ok(st.cur === first, 'Space opens the focused tile');
+    // no pointer can start a piece opened from the keyboard, so it starts on its own once its chip has been read
+    await wait(page, 3500);
+    const kbPlayed = await page.evaluate(() => document.querySelector('[data-lw=door]')?.classList.contains('lw-played') ?? false);
+    ok(kbPlayed, `a piece opened from the keyboard starts on its own (played ${kbPlayed})`);
     await page.keyboard.press('Escape');
     await closed(page, 'space open/close');
   }
