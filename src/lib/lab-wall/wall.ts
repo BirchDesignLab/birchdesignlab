@@ -76,6 +76,8 @@ const CHROME_OUT_STAGGER = 20;
 const CHROME_AT = 0.6;
 /** How long the frozen frame takes to give way to the first open (or rest) frame once the piece has landed, ms. */
 const XFADE_MS = 120;
+/** The words in the open piece's bar wait until the bar has come in, then fade in over this long, ms (so they never cross the title flying to its place). */
+const BAR_WORDS_MS = 140;
 /** With reduced motion every move is a cross-fade of this length, ms. */
 const CALM_MS = 150;
 const EASE_OPEN = [0.2, 0.8, 0.2, 1] as const;
@@ -765,7 +767,8 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
         { transform: b + 'translate(' + off.x + 'px, ' + off.y + 'px)', opacity: 0 },
       ], { duration: CHROME_OUT_MS, delay: i * CHROME_OUT_STAGGER, easing: 'cubic-bezier(0.4, 0, 1, 1)', fill: 'forwards' }));
     });
-    return shown && !calm ? CHROME_OUT_MS + CHROME_OUT_STAGGER : 0;
+    // the face waits until the last of the chrome is gone
+    return shown && !calm ? CHROME_OUT_MS + Math.max(0, els.length - 1) * CHROME_OUT_STAGGER : 0;
   }
 
   // ---- the caption and the title: one shared element ----
@@ -823,12 +826,49 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
     Promise.all([...anims.map((x) => x.finished), ...held]).then(() => { if (ghosts === mine) endGhosts(); }, () => {});
   }
 
+  /** A still copy of a piece's face as it shows now, fixed where it is on screen (the reduced-motion close fades it out). */
+  function snapOf(s: Tile): HTMLElement | null {
+    const r = s.face.getBoundingClientRect();
+    if (r.width < 1 || r.height < 1) return null;
+    const box = document.createElement('div');
+    box.className = 'lw-snap';
+    box.style.cssText = 'position:absolute;overflow:hidden;pointer-events:none;left:' + r.left + 'px;top:' + r.top + 'px;width:' + r.width + 'px;height:' + r.height + 'px;background:' + getComputedStyle(s.face).backgroundColor;
+    const fill = 'position:absolute;inset:0;width:100%;height:100%;display:block;opacity:1;';
+    const c = s.canvas;
+    if (c && s.drawn && c.width > 1 && c.height > 1) {
+      const k = document.createElement('canvas');
+      k.width = c.width;
+      k.height = c.height;
+      k.getContext('2d')?.drawImage(c, 0, 0);
+      k.style.cssText = fill;
+      box.appendChild(k);
+    } else {
+      const img = s.face.querySelector<HTMLImageElement>('img.lw-still, img.lw-poster');
+      if (img) {
+        const i = img.cloneNode() as HTMLImageElement;
+        i.removeAttribute('class');
+        i.alt = '';
+        i.style.cssText = fill + 'object-fit:cover;object-position:' + (img.classList.contains('lw-still') ? 'top center' : 'center');
+        box.appendChild(i);
+      }
+    }
+    return box;
+  }
+
   // ---- stepping: the words change while they are out of sight ----
   const wordEls = (): HTMLElement[] => [D.meta, D.title, D.sum, D.visit.parentElement as HTMLElement];
   let swap: { state: 'out' | 'in'; anims: Animation[] } | null = null;
+  /** The bar's words other than the title: out of sight while the title flies to or from its place, so they never cross it. */
+  const barWords = (): HTMLElement[] => [D.meta, D.sum, D.visit.parentElement as HTMLElement];
+  let barHold: Animation[] = [];
+  function cancelBarHold(): void {
+    for (const a of barHold) a.cancel();
+    barHold = [];
+  }
   function cancelSwap(): void {
     if (swap) for (const a of swap.anims) a.cancel();
     swap = null;
+    cancelBarHold();
   }
   /** Fade the words out, change them to the open piece's at zero opacity, fade them in. A step while they are out changes nothing more: the last step wins. */
   function swapWords(): void {
@@ -854,6 +894,7 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
     for (const s of tiles) endFlight(s);
     endGhosts();
     for (const a of chromeAnims) a.finish();
+    for (const a of barHold) a.finish();
   }
 
   function openTile(s: Tile, entry: Entry = 'push'): void {
@@ -895,6 +936,11 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
       if (cap && cap.r.width > 0 && title.r.width > 0) {
         D.title.style.opacity = '0';
         morph(cap, title, OPEN_MS, 0, EASE_OPEN, bar ? [bar.finished] : []);
+        // the rest of the bar's words show once the bar is in, under a title already in place
+        if (bar) {
+          const at = OPEN_MS * CHROME_AT + CHROME_MS;
+          barHold = barWords().map((el) => el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: BAR_WORDS_MS, delay: at, easing: 'ease-out', fill: 'backwards' }));
+        }
       }
     }
     if (entry === 'push') history.pushState({ lwOpen: s.e.id }, '', hashFor(s.e.id));
@@ -911,7 +957,13 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
     const from = seen(s);
     // the title flies home to the caption only from a bar that is up and settled; otherwise the caption just fades back in
     const title = !calm && !ghosts && !swap && Number(getComputedStyle(D.bar).opacity) > 0.9 ? wordsOf(D.title) : null;
+    // with reduced motion the open piece, as it shows now, fades out over the wall while the tile fades in at home
+    const snap = calm ? snapOf(s) : null;
+    // the bar's other words go at once, from wherever they are, so the bar carries none of them across the title held for the flight home
+    const words = barWords(), shown = words.map((el) => Number(getComputedStyle(el).opacity));
     const wait = chromeOut(calm);
+    cancelBarHold();
+    if (!calm) barHold = words.map((el, i) => el.animate([{ opacity: shown[i] }, { opacity: 0 }], { duration: 80, easing: 'ease-in', fill: 'forwards' }));
     kill(s);
     endGhosts();
     current = null;
@@ -927,8 +979,14 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
     clearInert();
     layout();
     place(s, null);
-    if (calm) s.el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: CALM_MS });
-    else {
+    if (calm) {
+      s.el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: CALM_MS });
+      if (snap) {
+        ghostLayer.appendChild(snap);
+        const gone = (): void => { snap.remove(); };
+        snap.animate([{ opacity: 1 }, { opacity: 0 }], { duration: CALM_MS, fill: 'forwards' }).finished.then(gone, gone);
+      }
+    } else {
       // the caption waits out of sight until the piece is home, then fades in under the title that flew to it
       let back: () => void = () => {};
       const home = new Promise<void>((r) => { back = r; });
