@@ -228,7 +228,11 @@ html[data-lab-view='wall'] .lab-page > .lw-hint { align-self: center; padding-bo
   font-family: var(--font-body); line-height: 1.4;
 }
 .lw-door.lw-on { visibility: visible; transition: none; }
-.lw-door > * { pointer-events: auto; }
+.lw-door > *, .lw-thumb > * { pointer-events: auto; }
+/* Back, the counter, the arrows and the peek: above 719px the wrapper takes no box of its own and each of them sits on the door as it always did;
+   on a phone it is the thumb bar (the phone block below). The peek is the phone's alone. */
+.lw-thumb { display: contents; }
+.lw-peek { display: none; }
 .lw-door button, .lw-door a { -webkit-tap-highlight-color: transparent; }
 .lw-door :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
@@ -331,7 +335,7 @@ a.lw-visit:hover svg { transform: translate(2px, -2px); }
   .lw-sum { max-width: none; font-size: 15px; }
 }
 
-/* ---------- phone: a card under the piece, the arrows in the top row beside Back ---------- */
+/* ---------- phone: the words in a card under the piece, the thumb bar at the foot of the window ---------- */
 @media (max-width: 719px) {
   .lw-wall { min-height: calc(6.525 * (100vw - 18px) + 180px); }
   .lw-tile .lw-cap { height: 24px; padding: 0 8px; }
@@ -339,15 +343,41 @@ a.lw-visit:hover svg { transform: translate(2px, -2px); }
   /* the narrowest phones (360): Cheer and Chatter Social Club is a one-column tile there, so its caption is a little tighter to stay whole */
   @media (max-width: 379px) { .lw-tile .lw-cap { padding: 0 6px; } .lw-t { font-size: 10.5px; } }
   .lw-k, .lw-o { display: none !important; }
-  .lw-back { top: 10px; left: 10px; height: 40px; padding: 0 16px 0 12px; font-size: 14px; }
-  .lw-count { display: none; }
-  .lw-arrow { top: 10px; width: 40px; height: 40px; opacity: 1; }
-  .lw-arrow svg { width: 20px; height: 20px; }
-  .lw-next { left: auto; right: 58px; }
-  .lw-prev { left: auto; right: 106px; }
+  /* The thumb bar: Back, the counter and the arrows in one row, the next piece's peek under it, at the foot of the window and inside the
+     safe area. The words' card floats above it, and the piece above that (wall.ts, measureBar: cardReserve reads the card's top). Every
+     target in it is 44px each way; its height is fixed (a row of 44, a gap of 6, the peek's 52, 8 above and below, a line) so the card knows where to sit. */
+  .lw-door { --lw-thumb-h: calc(119px + env(safe-area-inset-bottom, 0px)); }
+  .lw-thumb {
+    display: grid; position: absolute; left: 0; right: 0; bottom: 0; box-sizing: border-box; height: var(--lw-thumb-h);
+    padding: 8px 10px calc(8px + env(safe-area-inset-bottom, 0px));
+    grid-template-columns: auto minmax(0, 1fr) 44px auto 44px; grid-template-rows: 44px 52px; row-gap: 6px; align-items: center;
+    background: var(--field); border-top: 1px solid var(--line);
+  }
+  .lw-back { position: relative; top: auto; left: auto; grid-area: 1 / 1; height: 44px; padding: 0 18px 0 12px; font-size: 15px; box-shadow: none; }
+  .lw-count {
+    position: static; transform: none; grid-area: 1 / 4; height: 44px; padding: 0 8px; gap: 0; border: 0; border-radius: 0;
+    background: none; backdrop-filter: none; font-size: 15px;
+  }
+  .lw-keys { display: none; }
+  .lw-arrow { position: relative; top: auto; left: auto; right: auto; width: 44px; height: 44px; opacity: 1; box-shadow: none; }
+  .lw-arrow svg { width: 22px; height: 22px; }
+  .lw-prev { grid-area: 1 / 3; }
+  .lw-next { grid-area: 1 / 5; }
   .lw-prev:hover, .lw-next:hover { transform: none; }
+  .lw-peek {
+    grid-area: 2 / 1 / 3 / -1; display: grid; grid-template-columns: 64px minmax(0, 1fr) 20px; align-items: center; column-gap: 12px;
+    box-sizing: border-box; height: 52px; margin: 0; padding: 1px 12px 1px 1px; text-align: left; cursor: pointer;
+    color: var(--mark); background: var(--field-raised); border: 1px solid var(--line); border-radius: 10px; font: inherit;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .lw-peek[hidden] { display: none; }
+  .lw-peek-pic { display: block; width: 64px; height: 48px; border-radius: 9px; overflow: hidden; background: var(--field); }
+  .lw-peek-pic img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: top center; }
+  .lw-peek-pic img:not([src]) { visibility: hidden; }
+  .lw-peek-t { min-width: 0; font-family: var(--font-display); font-size: 15px; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .lw-peek svg { width: 20px; height: 20px; fill: none; stroke: var(--mark-muted); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
   .lw-bar {
-    left: 10px; right: 10px; bottom: 10px; display: block; padding: 14px 16px 16px;
+    left: 10px; right: 10px; bottom: calc(var(--lw-thumb-h) + 10px); display: block; padding: 14px 16px 16px;
     border: 1px solid var(--line); border-radius: 14px;
     background: color-mix(in srgb, var(--field) 90%, transparent); backdrop-filter: blur(14px);
     box-shadow: 0 24px 50px -24px rgb(0 0 0 / 0.5);
@@ -372,6 +402,19 @@ a.lw-visit:hover svg { transform: translate(2px, -2px); }
   html[data-lab-view='wall'] .lab-page > .intro p { font-size: 0.9rem; }
   html[data-lab-view='wall'] .lab-page > .lw-wall { margin-top: var(--space-2); }
   html[data-lab-view='list'] .lab-page > .lw-toggle { margin-bottom: var(--space-2); }
+}
+
+/* The site header on /lab/, under 480px: one line (the wordmark, the four links and the switch) instead of the kit's two-line wordmark
+   and two-by-two links, so the wall starts higher on a phone. It is this page's own rule: this sheet is only on /lab/, and the header
+   component is not touched, so every other page keeps its header byte for byte. The header's own rules are scoped by Astro (an
+   attribute on each selector counts as a class), hence the extra classes here to win. The type scales with the window so it fits at
+   360 (and holds to 320). */
+@media (max-width: 479px) {
+  html[data-zone='lab'] header .wrap.bar { padding-inline: 14px; align-items: center; gap: 8px; }
+  html[data-zone='lab'] header .bar .wordmark { font-size: clamp(11px, 3.5vw, 16px); letter-spacing: 0.02em; white-space: nowrap; }
+  html[data-zone='lab'] header .bar .wordmark .wm-line:first-child { display: inline; }
+  html[data-zone='lab'] header .bar nav { display: flex; flex-wrap: nowrap; gap: 8px; }
+  html[data-zone='lab'] header .bar nav a { font-size: clamp(11px, 3.3vw, 14px); }
 }
 
 /* a short crossfade between the two views */

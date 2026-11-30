@@ -273,6 +273,11 @@ interface Door {
   back: HTMLButtonElement;
   prev: HTMLButtonElement;
   next: HTMLButtonElement;
+  /** The thumb bar's peek of the next piece (a phone's): its button, its small picture and its title. */
+  thumb: HTMLElement;
+  peek: HTMLButtonElement;
+  peekPic: HTMLImageElement;
+  peekTitle: HTMLElement;
   count: HTMLElement;
   bar: HTMLElement;
   meta: HTMLElement;
@@ -325,6 +330,8 @@ const CHIP_TRAVEL = 60;
 export function chipVerb(line: string | null | undefined): 'press' | 'move' {
   return line && /^(click|touch)\b/i.test(line) ? 'press' : 'move';
 }
+/** On a phone: the gap between the foot of the piece and the top of the words' card, px. */
+const PHONE_CARD_GAP = 10;
 /** A control whose lower edge is above this (px from the window's top) is in the top row with Back; the others are beside the piece. */
 const TOP_ROW = 120;
 /**
@@ -362,6 +369,10 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
       back: need<HTMLButtonElement>(el, '[data-lw="back"]'),
       prev: need<HTMLButtonElement>(el, '[data-lw="prev"]'),
       next: need<HTMLButtonElement>(el, '[data-lw="next"]'),
+      thumb: need<HTMLElement>(el, '[data-lw="thumb"]'),
+      peek: need<HTMLButtonElement>(el, '[data-lw="peek"]'),
+      peekPic: need<HTMLImageElement>(el, '[data-lw="peek-pic"]'),
+      peekTitle: need<HTMLElement>(el, '[data-lw="peek-title"]'),
       count: need<HTMLElement>(el, '[data-lw="count"]'),
       bar: need<HTMLElement>(el, '[data-lw="bar"]'),
       meta: need<HTMLElement>(el, '[data-lw="meta"]'),
@@ -529,11 +540,8 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
     dpr = Math.min(window.devicePixelRatio || 1, MAX_DPR);
     // Full-bleed margin, height and layout: measured the same way the first script measured the box before this engine arrived.
     const L = measureWall(wallEl, entries.map((e) => e.id));
-    const wasPhone = isPhone;
     isPhone = L.phone;
     kind = L.kind;
-    // The open piece's words carry the counter on the phone layout only: write them again if the layout changed under it.
-    if (isPhone !== wasPhone && metaOf) writeMeta(metaOf);
     for (const s of tiles) {
       const was = s.wall;
       s.wall = L.rects[s.e.id] ?? s.wall;
@@ -579,6 +587,9 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
   function measureInset(): Inset {
     const dw = D.el.clientWidth;
     let top = 0, left = 0, right = 0;
+    // On a phone Back, the counter, the arrows and the peek are the thumb bar at the foot of the window, below the words and so below
+    // the piece's face (cardReserve): nothing of them is beside the piece or over it, so the room keeps only its gap on every side.
+    if (isPhone) return { top: INSET_GAP, right: INSET_GAP, bottom: INSET_GAP + CHIP_LANE, left: INSET_GAP };
     for (const el of [D.back, countBox, D.prev, D.next]) {
       if (getComputedStyle(el).display === 'none') continue;
       const l = el.offsetLeft, r = l + el.offsetWidth, b = el.offsetTop + el.offsetHeight;
@@ -598,7 +609,8 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
     el.style.setProperty('--lw-in-left', inset.left + 'px');
   }
   function measureBar(): void {
-    cardReserve = D.bar.offsetHeight + (isPhone ? 20 : 0);
+    // The foot of the window the piece leaves: on a phone the words' card and the thumb bar under it (and a gap above the card).
+    cardReserve = isPhone ? Math.max(0, D.el.clientHeight - D.bar.offsetTop) + PHONE_CARD_GAP : D.bar.offsetHeight;
     inset = measureInset();
     writeInset(D.el);
     if (current) { writeInset(current.el); placeChip(); }
@@ -663,24 +675,24 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
     const P = pool();
     return counterLabel(P.indexOf(s) + 1, P.length);
   };
-  /** The tile whose words the door's meta line shows now. */
-  let metaOf: Tile | null = null;
-  /** The meta line: "n of N" first on the phone layout (where the count pill is hidden), then kind and month, and the BDL number last. */
+  /** The meta line: kind and month, and the BDL number last. The counter is the pill's, at every width (on a phone it sits in the thumb bar). */
   function writeMeta(s: Tile): void {
-    metaOf = s;
     D.meta.textContent = '';
-    if (isPhone) {
-      const n = document.createElement('span');
-      n.className = 'lw-num';
-      n.textContent = placeOf(s);
-      D.meta.appendChild(n);
-      D.meta.appendChild(document.createTextNode(' · '));
-    }
     D.meta.appendChild(document.createTextNode(s.e.kindLabel + ' · ' + s.e.month + ' · '));
     const id = document.createElement('span');
     id.className = 'lw-id';
     id.textContent = s.e.designation;
     D.meta.appendChild(id);
+  }
+  /** The thumb bar's peek: the next piece's small picture (its poster, or its still) and its title; a tap on it steps to it. */
+  function fillPeek(s: Tile): void {
+    const n = stepTarget(pool(), s, 1);
+    D.peek.hidden = !n;
+    if (!n) { D.peekPic.removeAttribute('src'); D.peekTitle.textContent = ''; return; }
+    D.peekTitle.textContent = n.e.title;
+    D.peek.setAttribute('aria-label', 'Next piece: ' + n.e.title);
+    const src = POSTER_IDS.includes(n.e.id) ? posterSrc(n.e.id, currentScheme(), 'phone') : n.e.thumb;
+    if (src) { if (D.peekPic.getAttribute('src') !== src) D.peekPic.src = src; } else D.peekPic.removeAttribute('src');
   }
   function fillDoor(s: Tile, chipDelay = 200): void {
     const e = s.e;
@@ -693,6 +705,7 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
     D.soon.hidden = !!link;
     if (link) { D.visit.href = link; D.visitLabel.textContent = 'Visit ' + e.title; } else D.visit.removeAttribute('href');
     D.count.textContent = place;
+    fillPeek(s);
     requestMod(s);
     measureBar();
     fillChip(s, chipDelay);
@@ -700,6 +713,7 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
   D.back.addEventListener('click', () => closeTile());
   D.prev.addEventListener('click', () => step(-1));
   D.next.addEventListener('click', () => step(1));
+  D.peek.addEventListener('click', () => step(1));
 
   /** Everything outside the wall, and every tile but `open`, stops answering to the keyboard, the pointer and screen readers. */
   const inerted: HTMLElement[] = [];
@@ -872,7 +886,8 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
   // ---- the chrome: the open piece's bar, Back, counter and arrows ----
   const countBox = D.count.parentElement as HTMLElement;
   let chromeAnims: Animation[] = [];
-  const chrome = (): HTMLElement[] => [D.bar, D.back, countBox, D.prev, D.next].filter((el) => getComputedStyle(el).display !== 'none');
+  // On a phone Back, the counter, the arrows and the peek are one thumb bar and come in as one; elsewhere each comes in on its own.
+  const chrome = (): HTMLElement[] => (isPhone ? [D.bar, D.thumb] : [D.bar, D.back, countBox, D.prev, D.next]).filter((el) => getComputedStyle(el).display !== 'none');
   const baseOf = (el: HTMLElement): string => { const t = getComputedStyle(el).transform; return t === 'none' ? '' : t + ' '; };
   /** The chrome comes in from the window edges nearest each piece of it, one after another, starting `delay` ms from now. Returns the bar's animation. */
   function chromeIn(calm: boolean, delay: number): Animation | null {
@@ -1154,7 +1169,6 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
     D.scrim.classList.remove('lw-on');
     D.el.classList.remove('lw-on');
     D.el.inert = true;
-    metaOf = null;
     root.classList.remove('lw-locked');
     clearInert();
     layout();
@@ -1258,7 +1272,7 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
     else if (ev.key === 'ArrowLeft') { ev.preventDefault(); step(-1); }
     else if (ev.key === 'Tab') {
       // Focus stays inside the door: wrap from the last control to the first and back.
-      const stops = Array.from(D.el.querySelectorAll<HTMLElement>('button, a[href]')).filter((x) => !x.hidden && !x.closest('[hidden]'));
+      const stops = Array.from(D.el.querySelectorAll<HTMLElement>('button, a[href]')).filter((x) => !x.hidden && !x.closest('[hidden]') && getComputedStyle(x).display !== 'none');
       const first = stops[0], last = stops[stops.length - 1];
       if (!first || !last) return;
       const at = document.activeElement;

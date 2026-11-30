@@ -191,6 +191,28 @@ describe('lab wall layout', () => {
     }
   });
 
+  it('hangs the phone with the lead pieces full width and the rest two to a row between them, in tier order (task 144)', () => {
+    const LEADS = [LEAD, ...SECOND];
+    const cells = MAPS.phone.cells;
+    const cols = MAPS.phone.cols;
+    for (const id of Object.keys(cells)) expect(cells[id]![2], `${id} spans ${LEADS.includes(id) ? 'the width' : 'one column'}`).toBe(LEADS.includes(id) ? cols : 1);
+    for (const id of LEADS) expect(cells[id]![0], `${id} starts at the left edge`).toBe(0);
+    // the rest sit in rows of two: every row that holds a non-lead piece holds exactly two, side by side
+    const byRow = new Map<number, string[]>();
+    for (const [id, c] of Object.entries(cells)) if (!LEADS.includes(id)) byRow.set(c[1], [...(byRow.get(c[1]) ?? []), id]);
+    for (const [row, ids] of byRow) expect(ids.length, `row ${row}`).toBe(2);
+    // tier order down the wall: the Portal first, and a lead (or a pair) between the pairs, never two pairs of mids in a row
+    const down = Object.entries(cells).sort((p, q) => p[1][1] - q[1][1]).map(([id]) => id);
+    expect(down[0]).toBe(LEAD);
+    const spans = down.map((id) => (LEADS.includes(id) ? 'L' : 'p'));
+    expect(spans.join('').replace(/pp/g, 'P')).toBe('LLPLPLP');
+    // first paint and engine take their cells from this one table at every phone width
+    for (const vw of [390, 360]) {
+      const { rects } = layoutWall(IDS, box(vw));
+      for (const id of LEADS) expect(rects[id]!.w, `${id} at ${vw}`).toBeCloseTo(vw - 12, 1);
+    }
+  });
+
   it('keeps every tile wide enough: 180px on the tablet at 768, 820 and 1024 (and 720 and 1099, scrollbar or not), 170px on the phone', () => {
     for (const vw of [720, 768, 820, 1024, 1099]) {
       for (const wall of [vw, vw - 15]) {

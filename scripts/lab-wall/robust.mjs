@@ -374,7 +374,7 @@ await drawn(390, 844, 'light', true);
     await page.setViewportSize({ width: 390, height: 844 });
     await wait(page, 1100);
     d = await door(page);
-    ok(!d.pill && d.metaNum && new RegExp(`^\\d+ of ${N} · `).test(d.meta) && (d.meta.match(/\d+ of \d+/g) || []).length === 1, 'resized to 390: the card shows "n of N" once and the pill is hidden ' + JSON.stringify(d));
+    ok(d.pill && !d.metaNum && new RegExp(`^\\d+ of ${N}$`).test(d.count) && !/\d+ of \d+/.test(d.meta), 'resized to 390: the counter is the pill in the thumb bar, once, and the card does not repeat it ' + JSON.stringify(d));
     let r = await openRect(page);
     // The door is the window less any scrollbar gutter (html keeps a stable gutter on /lab/), and the open tile fills the door.
     ok(r && Math.abs(r.w - r.vw) < 2 && Math.abs(r.h - r.vh) < 2 && r.vw > 390 - 20 && Math.abs(r.vh - 844) < 2, 'open tile resized to the phone window ' + JSON.stringify(r));
@@ -384,7 +384,7 @@ await drawn(390, 844, 'light', true);
     await page.keyboard.press('ArrowRight');
     await wait(page, 1200);
     d = await door(page);
-    ok(!d.pill && d.metaNum && (d.meta.match(/\d+ of \d+/g) || []).length === 1, 'stepped at 390: still once ' + JSON.stringify(d));
+    ok(d.pill && !d.metaNum && new RegExp(`^\\d+ of ${N}$`).test(d.count) && !/\d+ of \d+/.test(d.meta), 'stepped at 390: still once, in the pill ' + JSON.stringify(d));
     await page.setViewportSize({ width: 1440, height: 900 });
     await wait(page, 1100);
     d = await door(page);
@@ -1463,7 +1463,7 @@ for (const path of ['List stored, then Wall', 'Wall, List, Wall']) {
   const faceH = await page.evaluate(() => document.querySelector('.lw-tile.lw-open .lw-face').getBoundingClientRect().height);
   ok(faceH < 844 - 100, 'the picture leaves room for the card ' + faceH);
   const d = await door(page);
-  ok(!d.pill && d.metaNum && (d.meta.match(/\d+ of \d+/g) || []).length === 1, 'the card says "n of N" once ' + JSON.stringify(d));
+  ok(d.pill && !d.metaNum && /^\d+ of \d+$/.test(d.count) && !/\d+ of \d+/.test(d.meta), 'the thumb bar says "n of N" once and the card does not ' + JSON.stringify(d));
   const first = st.cur;
   await touch([[300, 300], [250, 305, 16], [190, 305, 16], [120, 310, 16], [80, 310, 16]]);
   await wait(page, 1200);
@@ -2388,7 +2388,7 @@ for (const id of ['bdl-011', 'bdl-010']) {
       const m = document.querySelector('[data-lw=meta]'), id = m.querySelector('.lw-id'), hint = document.querySelector('[data-lw=hint]');
       return { text: m.textContent, last: m.lastElementChild === id && m.lastChild === id, id: id ? id.textContent : null, color: getComputedStyle(m).color, idColor: id ? getComputedStyle(id).color : null, keys: getComputedStyle(document.querySelector('.lw-keys')).color, hintColor: getComputedStyle(hint).color };
     });
-    ok(meta.text.endsWith(live.designation) && meta.id === live.designation && meta.last && meta.text.startsWith(live.kindLabel + ' · ' + live.month) || (touch && new RegExp(`^\\d+ of \\d+ · ${live.kindLabel} · ${live.month} · ${live.designation}$`).test(meta.text)),
+    ok(meta.text.endsWith(live.designation) && meta.id === live.designation && meta.last && meta.text.startsWith(live.kindLabel + ' · ' + live.month),
       `meta ${w} ${scheme}: the BDL number ends the line, after the kind and the month: ${meta.text}`);
     ok(meta.color === meta.idColor && meta.color === meta.hintColor, `meta ${w} ${scheme}: the whole line, the number included, is in the muted colour (${meta.color} / ${meta.idColor} / ${meta.hintColor})`);
     if (w === 1440 && scheme === 'dark') await shot(page, 'caps-open-1440');
@@ -2409,6 +2409,177 @@ for (const id of ['bdl-011', 'bdl-010']) {
     await wait(page, 1200);
     const nav = await page.evaluate(() => getComputedStyle(document.querySelector('nav.filter')).display);
     ok(nav === 'none', 'head: back on the wall the filter is gone again');
+    await ctx.close();
+  }
+}
+
+// ---------- the phone (task 144) ----------
+// The phone map hangs the lead pieces (the Portal, then the Portal-era 011, 012, 013) full width and the rest two to a row between them,
+// and the first paint (the inline script, reserve.ts) hangs the same boxes the engine does. The open piece's Back, counter and arrows are
+// one thumb bar at the foot of the window with a peek of the next piece under them: every target 44px, inside the window, under the
+// words' card and so under the piece room and the chip; the peek names the next piece and a tap on it steps there. The site header on
+// /lab/ is one line under 480px and every other page's is as it was.
+{
+  const LEADS = ['bdl-010', 'bdl-011', 'bdl-012', 'bdl-013'];
+  const hitsBox = (a, b) => a.l < b.r && b.l < a.r && a.t < b.b && b.t < a.b;
+  const tileBoxes = (page, sel) => page.evaluate((sel) => Object.fromEntries([...document.querySelectorAll(sel)].map((t) => [t.getAttribute('data-lw-id') || t.getAttribute('aria-label'), [t.offsetLeft, t.offsetTop, t.offsetWidth, t.offsetHeight]])), sel);
+
+  for (const [w, h] of [[390, 844], [360, 780]]) {
+    { // the first paint equals the mounted wall, and the hang is the lead pieces full width with the rest two-up
+      const own = [];
+      const ctx = await context({ w, h, scheme: 'dark', touch: true });
+      const page = await ctx.newPage();
+      watch(page, `phone hang ${w}`, own);
+      let release;
+      const gate = new Promise((r) => (release = r));
+      await page.route(ALL_JS, async (route) => { await gate; await route.continue(); });
+      await page.goto(URL, { waitUntil: 'commit' });
+      await page.waitForSelector('.lw-tile[data-lw-id]', { state: 'attached' });
+      await wait(page, 700);
+      const reserved = await tileBoxes(page, '.lw-tile[data-lw-id]');
+      const wallH0 = await page.evaluate(() => document.querySelector('[data-lw=wall]').offsetHeight);
+      release();
+      await untilLive(page);
+      await wait(page, 1500);
+      const mounted = await tileBoxes(page, '.lw-tile');
+      const wallH1 = await page.evaluate(() => document.querySelector('[data-lw=wall]').offsetHeight);
+      const rows = await data(page);
+      // both are keyed differently (the first by id, the engine's by caption), so match through the data
+      const titleOf = Object.fromEntries(rows.map((e) => [e.id, 'Open ' + e.title]));
+      let worst = 0;
+      for (const e of rows) {
+        const a = reserved[e.id], b = mounted[e.id] || mounted[titleOf[e.id]];
+        if (!a || !b) { worst = Infinity; continue; }
+        for (let i = 0; i < 4; i++) worst = Math.max(worst, Math.abs(a[i] - b[i]));
+      }
+      ok(Object.keys(reserved).length === rows.length && worst <= 1 && Math.abs(wallH0 - wallH1) <= 1, `phone ${w}: the first paint's tiles are where the engine puts them (worst ${worst}px over ${rows.length} tiles; the wall ${wallH0} to ${wallH1})`);
+      const wallW = await page.evaluate(() => document.querySelector('[data-lw=wall]').offsetWidth);
+      const why = [];
+      for (const e of rows) {
+        const b = mounted[e.id] || mounted[titleOf[e.id]];
+        const full = Math.abs(b[2] - (wallW - 12)) <= 1;
+        if (LEADS.includes(e.id) && !full) why.push(`${e.id} (a lead) is ${b[2]}px of ${wallW}`);
+        if (!LEADS.includes(e.id) && b[2] > wallW / 2) why.push(`${e.id} (not a lead) is ${b[2]}px of ${wallW}`);
+      }
+      ok(why.length === 0, `phone ${w}: the lead pieces (Portal, Field Guide, Data Map, Drawing Set) are full width and every other piece is half a row${why.length ? ': ' + why.join('; ') : ''}`);
+      ok(own.length === 0 || own.every((x) => !/pageerror/.test(x)), `phone ${w}: no page error while the engine arrives`);
+      await ctx.close();
+    }
+
+    { // the thumb bar, on every piece: inside the window, 44px, under the card, the peek names the next piece, a tap on it steps there
+      const ctx = await context({ w, h, scheme: 'dark', touch: true });
+      const page = await ctx.newPage();
+      watch(page, `thumb ${w}`);
+      await settle(page);
+      const rows = await data(page);
+      const read = () => page.evaluate(() => {
+        const box = (el) => { const b = el.getBoundingClientRect(); return { l: b.left, t: b.top, r: b.right, b: b.bottom, w: b.width, h: b.height }; };
+        const door = document.querySelector('.lw-door');
+        const tile = document.querySelector('.lw-tile.lw-open');
+        if (!tile) return null;
+        const px = (n) => parseFloat(door.style.getPropertyValue(n));
+        const face = box(tile.querySelector('.lw-face'));
+        const peek = document.querySelector('[data-lw=peek]');
+        const pic = document.querySelector('[data-lw=peek-pic]');
+        const ctl = {};
+        for (const k of ['back', 'prev', 'next', 'peek']) ctl[k] = box(document.querySelector(`[data-lw=${k}]`));
+        ctl.count = box(document.querySelector('.lw-count'));
+        return {
+          ctl, thumb: box(document.querySelector('[data-lw=thumb]')), bar: box(document.querySelector('[data-lw=bar]')), chip: box(document.querySelector('[data-lw=chip]')), face,
+          content: { l: px('--lw-in-left'), t: face.t + px('--lw-in-top'), r: door.clientWidth - px('--lw-in-right'), b: face.b - px('--lw-in-bottom') },
+          vw: innerWidth, vh: innerHeight, now: tile.getAttribute('aria-label'), counter: document.querySelector('[data-lw=count]').textContent,
+          peekTitle: document.querySelector('[data-lw=peek-title]').textContent, peekLabel: peek.getAttribute('aria-label'), peekVisible: getComputedStyle(peek).display !== 'none',
+          pic: { h: pic.getBoundingClientRect().height, loaded: pic.complete && pic.naturalWidth > 0, src: pic.getAttribute('src') },
+          pe: getComputedStyle(peek).pointerEvents,
+        };
+      });
+      const c0 = await center(page, labelOf(rows[0]));
+      await page.touchscreen.tap(c0.x, c0.y);
+      await wait(page, 2200);
+      const bad = [];
+      for (let i = 0; i < rows.length; i++) {
+        const st = await read();
+        if (!st) { bad.push(`step ${i}: nothing open`); break; }
+        const e = rows[i];
+        const next = rows[(i + 1) % rows.length];
+        if (st.now !== labelOf(e)) bad.push(`step ${i}: open is ${st.now}, wanted ${labelOf(e)}`);
+        const why = [];
+        for (const [k, r] of Object.entries(st.ctl)) {
+          if (r.l < -0.5 || r.t < -0.5 || r.r > st.vw + 0.5 || r.b > st.vh + 0.5) why.push(`${k} outside the window`);
+          if (r.h < 44 - 0.5) why.push(`${k} ${r.h.toFixed(1)}px tall`);
+          if ((k === 'prev' || k === 'next' || k === 'back') && r.w < 44 - 0.5) why.push(`${k} ${r.w.toFixed(1)}px wide`);
+          if (hitsBox(r, st.content) || hitsBox(r, st.chip) || hitsBox(r, st.bar)) why.push(`${k} over the room, the chip or the card`);
+          if (r.t < st.bar.b - 0.5) why.push(`${k} is not under the card`);
+        }
+        if (st.bar.t < st.face.b - 0.5 || st.face.b > st.thumb.t) why.push('the card or the bar reaches into the piece');
+        if (!st.peekVisible || st.peekTitle !== next.title) why.push(`peek says "${st.peekTitle}", the next is "${next.title}"`);
+        if (!st.peekLabel || !st.peekLabel.endsWith(next.title)) why.push(`peek label "${st.peekLabel}"`);
+        if (st.pic.h < 48 - 0.5 || !st.pic.src) why.push(`peek picture ${st.pic.h}px tall, src ${st.pic.src}`);
+        if (!/^\d+ of \d+$/.test(st.counter)) why.push(`counter "${st.counter}"`);
+        if (why.length) bad.push(`${e.id}: ${why.join(', ')}`);
+        if (i === 0 || e.id === 'bdl-006' || e.id === 'bdl-012') await shot(page, `thumb-${w}-${e.id}`);
+        if (i < rows.length - 1) {
+          // a tap on the peek steps to the piece it names (the last step, from the end of the list, goes the other way round, checked below)
+          const p = st.ctl.peek;
+          await page.touchscreen.tap((p.l + p.r) / 2, (p.t + p.b) / 2);
+          await wait(page, 1500);
+        }
+      }
+      ok(bad.length === 0, `thumb bar ${w}x${h}: on all ${rows.length} pieces the controls are in the window, 44px, under the words' card (clear of the room and the chip), and a tap on the peek steps to the piece it names${bad.length ? ': ' + bad.join('; ') : ''}`);
+      { // the peek of the last piece is the first, and a tap wraps; the arrows and Back still work from the bar
+        const last = await read();
+        const p = last.ctl.peek;
+        await page.touchscreen.tap((p.l + p.r) / 2, (p.t + p.b) / 2);
+        await wait(page, 1500);
+        let st = await read();
+        ok(st.now === labelOf(rows[0]) && st.counter === `1 of ${rows.length}`, `thumb bar ${w}: the peek of the last piece is the first, and a tap wraps (${st.now} ${st.counter})`);
+        const n = st.ctl.next;
+        await page.touchscreen.tap((n.l + n.r) / 2, (n.t + n.b) / 2);
+        await wait(page, 1500);
+        st = await read();
+        ok(st.now === labelOf(rows[1]), `thumb bar ${w}: the next arrow steps (${st.now})`);
+        const pv = st.ctl.prev;
+        await page.touchscreen.tap((pv.l + pv.r) / 2, (pv.t + pv.b) / 2);
+        await wait(page, 1500);
+        st = await read();
+        ok(st.now === labelOf(rows[0]), `thumb bar ${w}: the previous arrow steps back (${st.now})`);
+        const b = st.ctl.back;
+        await page.touchscreen.tap((b.l + b.r) / 2, (b.t + b.b) / 2);
+        await wait(page, 1500);
+        const s2 = await state(page);
+        ok(s2.cur === null && !s2.locked, `thumb bar ${w}: Back in the bar closes the piece (${s2.cur})`);
+      }
+      await ctx.close();
+    }
+  }
+
+  { // the header: one line on /lab/ under 480px, every other page's header as it was
+    for (const [w, h] of [[390, 844], [360, 780], [479, 800]]) {
+      const ctx = await context({ w, h, scheme: 'dark', touch: true });
+      const page = await ctx.newPage();
+      watch(page, `header ${w}`);
+      await page.goto(URL);
+      await wait(page, 1800);
+      const r = await page.evaluate(() => {
+        const bx = (e) => { const b = e.getBoundingClientRect(); return { l: b.left, t: b.top, r: b.right, b: b.bottom }; };
+        const parts = [document.querySelector('header .wordmark'), ...document.querySelectorAll('header nav a'), document.getElementById('theme-toggle')].map(bx);
+        const mid = (p) => (p.t + p.b) / 2;
+        return { parts, spread: Math.max(...parts.map(mid)) - Math.min(...parts.map(mid)), maxH: Math.max(...parts.map((p) => p.b - p.t)), right: Math.max(...parts.map((p) => p.r)), hh: document.querySelector('header').getBoundingClientRect().height, sx: document.documentElement.scrollWidth - document.documentElement.clientWidth };
+      });
+      ok(r.spread < 6 && r.maxH < 40 && r.right <= w && r.sx <= 0, `header /lab/ ${w}: the wordmark, the four links and the switch are on one line, inside the window (spread ${r.spread.toFixed(1)}px, tallest ${r.maxH.toFixed(0)}px, right edge ${r.right.toFixed(0)}, header ${r.hh.toFixed(0)}px)`);
+      if (w !== 479) await shot(page, `header-lab-${w}`);
+      await ctx.close();
+    }
+    const ctx = await context({ w: 390, h: 844, scheme: 'dark', touch: true });
+    const page = await ctx.newPage();
+    watch(page, 'header other pages');
+    const seen = [];
+    for (const path of ['/', '/about/', '/lab/experiments/']) {
+      await page.goto(BASE + path);
+      await wait(page, 1200);
+      seen.push(await page.evaluate((path) => ({ path, hh: Math.round(document.querySelector('header').getBoundingClientRect().height), first: getComputedStyle(document.querySelector('header .wordmark .wm-line')).display, nav: getComputedStyle(document.querySelector('header nav')).display, sheet: [...document.styleSheets].some((s) => { try { return [...s.cssRules].some((r) => /data-zone="lab"\] header|data-zone=lab\] header/.test(r.cssText)); } catch (e) { return false; } }) }), path));
+    }
+    ok(seen.every((x) => x.first === 'block' && x.nav === 'grid' && x.hh > 90 && !x.sheet), `header other pages at 390: still the two-line wordmark and the two-by-two links, and the one-line rule is not on them ${JSON.stringify(seen)}`);
     await ctx.close();
   }
 }

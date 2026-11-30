@@ -281,4 +281,31 @@ describe('an open piece holds still, says try me, and keeps clear of its control
     expect(css).toMatch(/\.lw-wall\.lw-seen \.lw-tile \{ animation: none; \}/);
     expect(page).toMatch(/classList\.add\('lw-seen'\)/);
   });
+
+  it('puts Back, the counter, the arrows and a peek of the next piece in one thumb bar on a phone, every target 44px, inside the safe area (task 144)', () => {
+    const thumb = page.slice(page.indexOf('<div class="lw-thumb"'), page.indexOf('<div class="lw-bar"'));
+    for (const hook of ['data-lw="back"', 'data-lw="count"', 'data-lw="prev"', 'data-lw="next"', 'data-lw="peek"', 'data-lw="peek-pic"', 'data-lw="peek-title"']) expect(thumb, hook).toContain(hook);
+    // above 719px the wrapper takes no box of its own, so each control keeps its place on the door
+    expect(css).toMatch(/\.lw-thumb \{ display: contents; \}/);
+    const phone = css.slice(css.indexOf('@media (max-width: 719px) {'));
+    expect(phone).toMatch(/\.lw-thumb \{[^}]*position: absolute;[^}]*bottom: 0;[^}]*env\(safe-area-inset-bottom/);
+    expect(phone).toMatch(/\.lw-arrow \{[^}]*width: 44px; height: 44px/);
+    expect(phone).toMatch(/\.lw-back \{[^}]*height: 44px/);
+    expect(phone).toMatch(/\.lw-count \{[^}]*height: 44px/);
+    expect(phone).toMatch(/\.lw-peek-pic \{[^}]*height: 48px/);
+    // the words' card sits above the bar, and the piece above the card
+    expect(phone).toMatch(/\.lw-bar \{[^}]*bottom: calc\(var\(--lw-thumb-h\) \+ 10px\)/);
+    expect(engine).toMatch(/D\.el\.clientHeight - D\.bar\.offsetTop/);
+    // the counter is the pill's at every width: the meta line does not carry it
+    expect(engine).not.toMatch(/lw-num/);
+    // the peek is the next piece in the pool, and a tap on it steps
+    expect(engine).toMatch(/stepTarget\(pool\(\), s, 1\)/);
+    expect(engine).toMatch(/D\.peek\.addEventListener\('click', \(\) => step\(1\)\)/);
+  });
+  it('keeps the site header on one line on /lab/ under 480px, from the lab sheet and keyed on the lab zone, and edits no header component (task 144)', () => {
+    const block = css.slice(css.indexOf('@media (max-width: 479px)'));
+    expect(block).toMatch(/html\[data-zone='lab'\] header \.bar nav \{ display: flex; flex-wrap: nowrap;/);
+    expect(block).toMatch(/\.wm-line:first-child \{ display: inline; \}/);
+    expect(block).toMatch(/white-space: nowrap/);
+  });
 });
