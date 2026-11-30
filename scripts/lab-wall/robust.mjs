@@ -7,7 +7,7 @@
 // http://localhost:4400. It drives real GPU Chromium (--use-angle=d3d11 --enable-gpu) the way a careless hand
 // would: opening and closing pieces by the button, Esc and Back, a second click while the first is still
 // opening, spamming the arrows, resizing and switching the scheme with a piece open, Wall/List/Wall at speed,
-// links to a piece, the lamp, a finger on a phone, a hidden tab, a slow connection, an engine that will not load.
+// links to a piece, a finger on a phone, a hidden tab, a slow connection, an engine that will not load.
 // One line per check, "ok" or "FAIL"; the browser's console errors are printed at the end; exit code 1 on any FAIL.
 // Takes a few minutes. Needs the repo's own playwright (npm install; npx playwright install chromium).
 import { chromium } from 'playwright';
@@ -414,9 +414,9 @@ await drawn(390, 844, 'light', true);
     }
     const got = new Set(seen.filter((s) => s.startsWith('Open ')));
     ok(rows.every((e) => got.has(labelOf(e))), `Tab reaches every tile (${got.size} of ${rows.length})`);
-    // keyboard focus is one ring (the tile's ::after, the same accent ring as hover), never a second outline, in both schemes with the lamp off
+    // keyboard focus is one ring (the tile's ::after, the same accent ring as hover), never a second outline, in both schemes
     for (const scheme of ['dark', 'light']) {
-      await page.evaluate((sc) => { document.documentElement.setAttribute('data-scheme', sc); document.documentElement.setAttribute('data-lab-lamp', 'off'); }, scheme);
+      await page.evaluate((sc) => { document.documentElement.setAttribute('data-scheme', sc); }, scheme);
       await page.mouse.move(1, 1);
       await page.evaluate(() => document.activeElement?.blur());
       for (let i = 0; i < 40 && !(await page.evaluate(() => document.activeElement?.classList.contains('lw-tile'))); i++) await page.keyboard.press('Tab');
@@ -443,7 +443,6 @@ await drawn(390, 844, 'light', true);
       const lead = await page.evaluate(() => { const a = document.activeElement; const hot = [...document.querySelectorAll('.lw-tile.lw-hot')]; return { focus: a?.getAttribute('aria-label'), hot: hot.map((t) => t.getAttribute('aria-label')) }; });
       ok(lead.hot.length === 1 && lead.hot[0] === lead.focus, 'keyboard focus leads a pointer resting on another tile: one awake tile, the focused one ' + JSON.stringify(lead));
     }
-    await page.evaluate(() => { document.documentElement.removeAttribute('data-lab-lamp'); });
     await page.evaluate(() => document.querySelector('.lw-tile').focus());
     await page.keyboard.press('Enter');
     await wait(page, 1400);
@@ -726,88 +725,57 @@ await drawn(390, 844, 'light', true);
     await page.keyboard.press('Escape');
     await wait(page, 1200);
   }
-  { // the lamp: the bulb in the header, stored across a reload; none in the List
-    const bulb = () => page.evaluate(() => {
-      const b = document.querySelector('[data-lw=bulb]');
-      const cs = getComputedStyle(b);
-      return { shows: cs.display !== 'none', pressed: b.getAttribute('aria-pressed'), attr: document.documentElement.getAttribute('data-lab-lamp'), stored: localStorage.getItem('lab-lamp'), lamps: document.querySelectorAll('.lw-lamp').length, casts: document.querySelectorAll('.lw-cast').length, lifts: document.querySelectorAll('.lw-lift').length, rims: document.querySelectorAll('.lw-rim').length };
-    });
-    await page.evaluate(() => { try { localStorage.removeItem('lab-lamp'); } catch (e) { /* none */ } });
+  { // no lamp (binned 11-30-26, #340): no bulb in the header, no stored choice, no lamp layer, no shadows, no lifts, in the Wall and the List
+    const probe = () => page.evaluate(() => ({
+      bulbs: document.querySelectorAll('[data-lw=bulb], .lw-bulb').length,
+      attr: document.documentElement.getAttribute('data-lab-lamp'),
+      layers: document.querySelectorAll('.lw-lamp, .lw-pool, .lw-glide, .lw-cast, .lw-lift').length,
+      lamped: document.querySelectorAll('.lw-lamped').length,
+      tiles: document.querySelectorAll('.lw-tile').length,
+    }));
+    const none = (b) => b.bulbs === 0 && b.attr === null && b.layers === 0 && b.lamped === 0;
     await page.goto(URL);
     await wait(page, 2200);
-    let b = await bulb();
-    ok(b.shows && b.attr === 'on' && b.pressed === 'true' && b.lamps === 1 && b.casts === rows.length && b.lifts === rows.length && b.rims === 0, 'the lamp is on at first (a shadow and a lift on every tile, no rim), the bulb shows ' + JSON.stringify(b));
-    const place = await page.evaluate(() => {
-      const bl = document.querySelector('[data-lw=bulb]').getBoundingClientRect();
-      const sw = document.querySelector('#theme-toggle').getBoundingClientRect();
-      return { gap: sw.left - bl.right, sameRow: Math.abs((bl.top + bl.height / 2) - (sw.top + sw.height / 2)) < 3 };
-    });
-    ok(place.sameRow && place.gap >= 0 && place.gap < 24, 'the bulb sits right beside the light/dark switch ' + JSON.stringify(place));
-    await page.click('[data-lw=bulb]');
-    await wait(page, 120);
-    b = await bulb();
-    ok(b.attr === 'off' && b.pressed === 'false' && b.stored === 'off' && b.lamps === 1, 'bulb off: stored at once, and the layer is still there fading out (no hard cut) ' + JSON.stringify(b));
-    await wait(page, 900);
-    b = await bulb();
-    ok(b.attr === 'off' && b.lamps === 0 && b.casts === 0 && b.lifts === 0, 'bulb off: once faded, no lamp layer, no shadows, no lifts ' + JSON.stringify(b));
-    await page.reload();
-    await wait(page, 2200);
-    b = await bulb();
-    ok(b.attr === 'off' && b.pressed === 'false' && b.lamps === 0 && b.shows, 'off stays off across a reload ' + JSON.stringify(b));
-    await page.click('[data-lw=bulb]');
-    await wait(page, 900);
-    b = await bulb();
-    ok(b.attr === 'on' && b.stored === 'on' && b.lamps === 1 && b.casts === rows.length, 'bulb on again ' + JSON.stringify(b));
-    await page.reload();
-    await wait(page, 2200);
-    b = await bulb();
-    ok(b.attr === 'on' && b.lamps === 1, 'on stays on across a reload');
+    let b = await probe();
+    ok(none(b) && b.tiles === rows.length, 'the Wall has no bulb, no lamp layer, no shadow and no lift ' + JSON.stringify(b));
     await page.click('[data-lw-view=list]');
     await wait(page, 700);
-    b = await bulb();
-    ok(!b.shows && b.lamps === 0, 'no bulb and no lamp in the List ' + JSON.stringify(b));
+    b = await probe();
+    ok(none(b), 'and the List has none either ' + JSON.stringify(b));
     await page.click('[data-lw-view=wall]');
     await wait(page, 1200);
-    b = await bulb();
-    ok(b.shows && b.lamps === 1, 'the bulb and the lamp are back on the Wall');
+    b = await probe();
+    ok(none(b) && b.tiles === rows.length, 'and back on the Wall there is still none ' + JSON.stringify(b));
+    await page.reload();
+    await wait(page, 2200);
+    b = await probe();
+    ok(none(b) && b.tiles === rows.length, 'and none after a reload ' + JSON.stringify(b));
   }
   await ctx.close();
 }
 
-// ---------- the bulb on a phone, in both schemes ----------
-{
-  const ctx = await context({ w: 390, h: 844, scheme: 'light', touch: true });
+// ---------- the header on a phone has no bulb, in both schemes ----------
+for (const scheme of ['light', 'dark']) {
+  const ctx = await context({ w: 390, h: 844, scheme, touch: true });
   const page = await ctx.newPage();
-  watch(page, 'phone light');
+  watch(page, `phone ${scheme}`);
   await page.goto(URL);
   await wait(page, 2200);
-  const b = await page.evaluate(() => ({ shows: getComputedStyle(document.querySelector('[data-lw=bulb]')).display !== 'none', lamps: document.querySelectorAll('.lw-lamp').length }));
-  ok(b.shows && b.lamps === 1, 'the bulb and the lamp run on a 390 light touch viewport (the lamp no longer darkens) ' + JSON.stringify(b));
+  const b = await page.evaluate(() => ({ bulbs: document.querySelectorAll('[data-lw=bulb], .lw-bulb').length, lamps: document.querySelectorAll('.lw-lamp').length, sw: document.querySelector('#theme-toggle').getBoundingClientRect().width > 0 }));
+  ok(b.bulbs === 0 && b.lamps === 0 && b.sw, `no bulb and no lamp on a 390 ${scheme} touch viewport, the light/dark switch still in the header ` + JSON.stringify(b));
   await ctx.close();
-  const ctx2 = await context({ w: 390, h: 844, scheme: 'dark', touch: true });
-  const p2 = await ctx2.newPage();
-  watch(p2, 'phone dark');
-  await p2.goto(URL);
-  await wait(p2, 2200);
-  const d = await p2.evaluate(() => ({ shows: getComputedStyle(document.querySelector('[data-lw=bulb]')).display !== 'none', lamps: document.querySelectorAll('.lw-lamp').length }));
-  ok(d.shows && d.lamps === 1, 'the bulb and the lamp run on a 390 dark touch viewport ' + JSON.stringify(d));
-  await ctx2.close();
 }
 
-// ---------- the bulb never takes a tap meant for the nav ----------
-// On a phone the header's gaps close up and the bulb's touch area (a 44 tall square-ish pad around the 24px drawn one)
-// must stop where the nav does: no pixel of a nav link answers with the bulb, nor any pixel of the light/dark switch,
-// and the pad is still tall and wide enough to hit.
+// ---------- the nav on a phone: a tap on the edge of "Contact" goes to Contact ----------
+// With no bulb the header's gaps are the site's own again: the nav links answer their own taps, to the last pixel.
 for (const w of [390, 360]) {
   const ctx = await context({ w, h: 844, scheme: 'dark', touch: true });
   const page = await ctx.newPage();
-  watch(page, `bulb hit ${w}`);
+  watch(page, `nav tap ${w}`);
   await page.goto(URL);
   await wait(page, 1800);
   const r = await page.evaluate(() => {
-    const isBulb = (e) => !!(e && e.closest('[data-lw=bulb]'));
-    const bulb = document.querySelector('[data-lw=bulb]');
-    const out = { links: 0, samples: 0, bulb: 0, stray: 0, sw: 0, swSamples: 0 };
+    const out = { links: 0, samples: 0, stray: 0, sw: 0, swSamples: 0 };
     // every point, half a pixel apart, across the whole box of each nav link and of the switch
     const sweep = (el, f) => {
       const b = el.getBoundingClientRect();
@@ -815,38 +783,17 @@ for (const w of [390, 360]) {
     };
     for (const a of document.querySelectorAll('header nav a')) {
       out.links++;
-      sweep(a, (e) => { out.samples++; if (isBulb(e)) out.bulb++; else if (!a.contains(e)) out.stray++; });
+      sweep(a, (e) => { out.samples++; if (!a.contains(e)) out.stray++; });
     }
-    sweep(document.querySelector('#theme-toggle'), (e) => { out.swSamples++; if (isBulb(e)) out.sw++; });
-    const bl = bulb.getBoundingClientRect();
-    const sw = document.querySelector('#theme-toggle').getBoundingClientRect();
-    // the pad, found by walking a row and a column through the bulb's centre
-    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
-    for (let x = bl.left - 30; x < sw.right; x += 0.25) if (isBulb(document.elementFromPoint(x, bl.top + bl.height / 2))) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); }
-    for (let y = bl.top - 30; y < bl.bottom + 30; y += 0.25) if (isBulb(document.elementFromPoint(bl.left + bl.width / 2, y))) { y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
-    return { ...out, pad: { x0, x1, y0, y1, w: x1 - x0 + 0.25, h: y1 - y0 + 0.25 }, drawn: [bl.width, bl.height], gap: sw.left - bl.right };
+    const t = document.querySelector('#theme-toggle');
+    sweep(t, (e) => { out.swSamples++; if (!(e && t.contains(e))) out.sw++; });
+    return out;
   });
-  ok(r.links === 4 && r.samples > 400 && r.bulb === 0 && r.stray === 0, `bulb hit ${w}: no point of any nav link answers with the bulb (${r.samples} points over ${r.links} links; bulb ${r.bulb}, other ${r.stray})`);
-  ok(r.sw === 0 && r.swSamples > 100, `bulb hit ${w}: no point of the light/dark switch answers with the bulb (${r.swSamples} points)`);
-  // The pad is laid out 40 by 44 around the 24px square; hit-testing hands the last pixel before the switch to the switch, so it reads about 39 wide.
-  ok(r.pad.h >= 43.5 && r.pad.w >= 38.5, `bulb hit ${w}: the touch pad is still at least 44 tall and about 40 wide (${r.pad.w} by ${r.pad.h}); the drawn box is ${r.drawn.join(' by ')}, 8px from the switch (${r.gap})`);
-  // a tap on the bulb's centre, and just inside each corner of the pad, flips the lamp each time
-  const flips = [];
-  const at = async (x, y) => {
-    const before = await page.evaluate(() => document.documentElement.getAttribute('data-lab-lamp'));
-    await page.touchscreen.tap(x, y);
-    await wait(page, 150);
-    const after = await page.evaluate(() => document.documentElement.getAttribute('data-lab-lamp'));
-    flips.push(before !== after);
-  };
-  const cy = (r.pad.y0 + r.pad.y1) / 2;
-  await at((r.pad.x0 + r.pad.x1) / 2, cy);
-  for (const [x, y] of [[r.pad.x0 + 1, r.pad.y0 + 1], [r.pad.x1 - 1, r.pad.y0 + 1], [r.pad.x0 + 1, r.pad.y1 - 1], [r.pad.x1 - 1, r.pad.y1 - 1]]) await at(x, y);
-  ok(flips.length === 5 && flips.every(Boolean), `bulb hit ${w}: a tap on the bulb's centre and just inside each corner of its pad flips the lamp (${flips.join(', ')})`);
-  // and a tap on the right edge of "Contact" goes to Contact
+  ok(r.links === 4 && r.samples > 400 && r.stray === 0, `nav ${w}: every point of every nav link answers with that link (${r.samples} points over ${r.links} links; other ${r.stray})`);
+  ok(r.sw === 0 && r.swSamples > 100, `nav ${w}: every point of the light/dark switch answers with the switch (${r.swSamples} points; other ${r.sw})`);
   const edge = await page.evaluate(() => { const a = [...document.querySelectorAll('header nav a')].find((x) => x.textContent.trim() === 'Contact'); const b = a.getBoundingClientRect(); return { x: b.right - 0.5, y: b.top + b.height / 2 }; });
   await Promise.all([page.waitForURL(/\/contact\/?$/, { timeout: 8000 }).catch(() => {}), page.touchscreen.tap(edge.x, edge.y)]);
-  ok(/\/contact\/?$/.test(page.url()), `bulb hit ${w}: a tap on the right edge of "Contact" goes to Contact (${page.url()})`);
+  ok(/\/contact\/?$/.test(page.url()), `nav ${w}: a tap on the right edge of "Contact" goes to Contact (${page.url()})`);
   await ctx.close();
 }
 
@@ -1571,121 +1518,50 @@ for (const scheme of ['dark', 'light']) {
   await settle(page);
   await wait(page, 1200);
   const still = await repaints(page, 3000);
-  ok(busy(still).length === 0, `${scheme}: at rest with the lamp parked off the wall, no tile repaints in 3s${busy(still).length ? ': ' + busy(still).join(' ') : ''}`);
+  ok(busy(still).length === 0, `${scheme}: at rest, no tile repaints in 3s${busy(still).length ? ': ' + busy(still).join(' ') : ''}`);
   const rows = await data(page);
   const lit = rows.find((e) => e.id === 'bdl-012') || rows[0];
   const c = await center(page, labelOf(lit));
   await page.mouse.move(c.x, c.y, { steps: 8 });
   await wait(page, 300);
   const woke = await repaints(page, 1000);
-  ok(woke[lit.id] >= 20, `${scheme}: the tile under the mouse and the lamp wakes and repaints (${lit.id}: ${woke[lit.id]} frames in 1s)`);
+  ok(woke[lit.id] >= 20, `${scheme}: the tile under the mouse wakes and repaints (${lit.id}: ${woke[lit.id]} frames in 1s)`);
   await page.mouse.move(1, 1, { steps: 4 });
   await wait(page, 1500);
   const again = await repaints(page, 2000);
-  ok(busy(again).length === 0, `${scheme}: the light gone, it settles back to rest and stops drawing${busy(again).length ? ': ' + busy(again).join(' ') : ''}`);
+  ok(busy(again).length === 0, `${scheme}: the pointer gone, it settles back to rest and stops drawing${busy(again).length ? ': ' + busy(again).join(' ') : ''}`);
   if (scheme === 'dark') {
-    // no pointer: the lamp lingers on one tile at a time, starting with the lead piece
+    // no pointer: nothing wanders in to wake a tile, so the wall stays at rest
     await page.evaluate(() => document.documentElement.dispatchEvent(new PointerEvent('pointerleave')));
     await wait(page, 4500);
     const one = await repaints(page, 2000);
     const awake = busy(one);
-    ok(awake.length === 1 && one['bdl-010'] > 20, `${scheme}: with no pointer the lamp lingers on one tile, the lead first (${awake.join(' ')})`);
+    ok(awake.length === 0, `${scheme}: with no pointer every tile stays at rest and none repaints (${awake.join(' ')})`);
   }
   await ctx.close();
 }
-// ---------- the lamp lights and never darkens ----------
-/** The mean luminance (0..255) of a PNG clip, read back through a canvas in the page. */
-const luma = (page, buf) => page.evaluate(async (b64) => {
-  const im = new Image();
-  await new Promise((r) => { im.onload = r; im.src = 'data:image/png;base64,' + b64; });
-  const c = document.createElement('canvas'); c.width = im.width; c.height = im.height;
-  const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(im, 0, 0);
-  const d = g.getImageData(0, 0, c.width, c.height).data; let t = 0;
-  for (let i = 0; i < d.length; i += 4) t += 0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2];
-  return t / (d.length / 4);
-}, buf.toString('base64'));
+// ---------- nothing darkens, and there is no lamp layer (the lamp was binned 11-30-26, #340) ----------
 for (const scheme of ['dark', 'light']) {
   const ctx = await context({ scheme });
   const page = await ctx.newPage();
-  watch(page, `lamp lights ${scheme}`);
+  watch(page, `no lamp ${scheme}`);
   await settle(page);
   await wait(page, 1200);
-  const rows = await data(page);
-  // the pointer on the bulb (no tile is hovered, so no neighbour is dimmed by a hover): the lamp follows it to the top right;
-  // the three tiles farthest from it are outside the light
-  const bb = await page.evaluate(() => { const r = document.querySelector('[data-lw=bulb]').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
-  const c = bb;
-  await page.mouse.move(c.x, c.y, { steps: 8 });
-  await wait(page, 1400);
-  // the farthest of the tiles whose face is wholly in the window: a spill tile below the fold cannot be photographed
-  const far = await page.evaluate(([cx, cy]) => [...document.querySelectorAll('.lw-tile')].filter((t) => { const f = t.querySelector('.lw-face').getBoundingClientRect(); return f.width > 0 && f.left >= 0 && f.top >= 0 && f.right <= innerWidth && f.bottom <= innerHeight; }).map((t) => { const r = t.getBoundingClientRect(); return { label: t.getAttribute('aria-label'), d: Math.hypot(r.left + r.width / 2 - cx, r.top + r.height / 2 - cy) }; }).sort((a, b) => b.d - a.d).slice(0, 3).map((x) => x.label), [c.x, c.y]);
-  ok(far.length === 3, `${scheme}: three tiles wholly in the window to read outside the light (${far.length})`);
-  const faceBox = (label) => page.evaluate((label) => { const t = [...document.querySelectorAll('.lw-tile')].find((x) => x.getAttribute('aria-label') === label); const r = t.querySelector('.lw-face').getBoundingClientRect(); return { x: r.left, y: r.top, width: r.width, height: r.height }; }, label);
-  const sample = async () => { const out = {}; for (const l of far) { const b = await faceBox(l); out[l] = await luma(page, await page.screenshot({ clip: b })); } return out; };
-  const on = await sample();
-  const filters = await page.evaluate(() => [...document.querySelectorAll('.lw-tile, .lw-tile *')].filter((e) => !e.matches('.lw-cast') && getComputedStyle(e).filter !== 'none').map((e) => e.className || e.tagName));
-  ok(filters.length === 0, `${scheme}: with the lamp on, no tile and nothing in a tile has a filter (nothing darkens; the shadows' blur is their own) ${filters.slice(0, 4).join(' ')}`);
-  const noDusk = await page.evaluate(() => ({ dusk: document.querySelectorAll('.lw-dusk').length, blends: [...document.querySelectorAll('.lw-wall, .lw-wall *')].filter((e) => getComputedStyle(e).mixBlendMode !== 'normal').length, lampFirst: document.querySelector('.lw-wall').firstElementChild?.classList.contains('lw-lamp') }));
-  ok(noDusk.dusk === 0 && noDusk.blends === 0 && noDusk.lampFirst, `${scheme}: no dusk layer, no blend mode, and the lamp's layer lies under every tile ${JSON.stringify(noDusk)}`);
-  await page.click('[data-lw=bulb]');
-  await wait(page, 1000);
-  const off = await sample();
-  const off2 = await page.evaluate(() => [...document.querySelectorAll('.lw-tile, .lw-tile *')].filter((e) => getComputedStyle(e).filter !== 'none').length);
-  ok(off2 === 0, `${scheme}: with the lamp off, no tile has a filter either`);
-  const worse = far.filter((l) => on[l] < off[l] - 0.35);
-  ok(worse.length === 0, `${scheme}: three tiles outside the light are no darker with the lamp on than off (${far.map((l) => l.replace('Open ', '') + ' ' + on[l].toFixed(1) + ' vs ' + off[l].toFixed(1)).join(', ')})`);
-  // and the whole wall: on never darker than off over the three tiles' faces, nor over the lead's, once the lamp is on again
-  await page.click('[data-lw=bulb]');
-  await wait(page, 1000);
-  const backOn = await page.evaluate(() => ({ lamps: document.querySelectorAll('.lw-lamp').length, glide: getComputedStyle(document.querySelector('.lw-glide')).opacity }));
-  ok(backOn.lamps === 1 && Number(backOn.glide) > 0.98, `${scheme}: on again, the pool is fully up ${JSON.stringify(backOn)}`);
-  // the caption strip under the lamp: the lift lies UNDER the caption's text and is never darker or browner than the strip without it.
-  // The pointer holds one tile (its lift is full); the strip is sampled with the lamp on, then with the attribute set off (the pointer stays).
-  {
-    const capBox = (label) => page.evaluate((label) => { const t = [...document.querySelectorAll('.lw-tile')].find((x) => x.getAttribute('aria-label') === label); const r = t.querySelector('.lw-cap').getBoundingClientRect(); return { x: r.left, y: r.top, width: r.width, height: r.height, cx: r.left + r.width / 2, cy: r.top - 40 }; }, label);
-    const lead = rows.find((e) => e.id === 'bdl-010') || rows[0];
-    const lab = labelOf(lead);
-    await page.evaluate((l) => [...document.querySelectorAll('.lw-tile')].find((x) => x.getAttribute('aria-label') === l).scrollIntoView({ block: 'center' }), lab);
-    await wait(page, 300);
-    const b0 = await capBox(lab);
-    await page.mouse.move(b0.cx, b0.cy, { steps: 6 });
-    await wait(page, 1500);
-    const b1 = await capBox(lab);
-    const capOn = await luma(page, await page.screenshot({ clip: { x: b1.x, y: b1.y, width: b1.width, height: b1.height } }));
-    const z = await page.evaluate((l) => { const t = [...document.querySelectorAll('.lw-tile')].find((x) => x.getAttribute('aria-label') === l); const lift = t.querySelector('.lw-lift'); const cap = t.querySelector('.lw-cap'); return { lift: lift ? Number(getComputedStyle(lift).opacity) : -1, z: lift ? getComputedStyle(lift).zIndex : '', iso: getComputedStyle(cap).isolation, hot: t.classList.contains('lw-hot') }; }, lab);
-    await page.evaluate(() => document.documentElement.setAttribute('data-lab-lamp', 'off'));
-    await wait(page, 1200);
-    const capOff = await luma(page, await page.screenshot({ clip: { x: b1.x, y: b1.y, width: b1.width, height: b1.height } }));
-    await page.evaluate(() => document.documentElement.setAttribute('data-lab-lamp', 'on'));
-    await wait(page, 600);
-    ok(z.hot && z.lift > 0.5 && z.z === '-1' && z.iso === 'isolate', `${scheme}: the lamp's tile has its lift up, under the caption's text (${JSON.stringify(z)})`);
-    ok(capOn >= capOff - 0.35, `${scheme}: the caption strip under the lamp is no darker than without it (${capOn.toFixed(1)} on vs ${capOff.toFixed(1)} off)`);
-  }
-  await ctx.close();
-}
-{ // the toggle is a fade of about 400ms, never a cut: the pool's opacity, every animation frame, off then on
-  const ctx = await context({ scheme: 'dark' });
-  const page = await ctx.newPage();
-  watch(page, 'lamp toggle fade');
-  await settle(page);
-  await wait(page, 1200);
-  const run = async () => {
-    await page.evaluate(() => {
-      window.__f = []; const t0 = performance.now();
-      const step = () => { const g = document.querySelector('.lw-glide'); const casts = [...document.querySelectorAll('.lw-cast')]; window.__f.push({ t: performance.now() - t0, pool: g ? Number(getComputedStyle(g).opacity) : -1, cast: Math.max(0, ...casts.map((c) => Number(getComputedStyle(c).opacity))) }); if (performance.now() - t0 < 1300) requestAnimationFrame(step); };
-      requestAnimationFrame(step);
-    });
-    await page.click('[data-lw=bulb]');
-    await wait(page, 1500);
-    return page.evaluate(() => window.__f);
-  };
-  for (const [name, fr] of [['off', await run()], ['on', await run()]]) {
-    const vals = fr.map((x) => x.pool).filter((v) => v >= 0);
-    let worst = 0; for (let i = 1; i < vals.length; i++) worst = Math.max(worst, Math.abs(vals[i] - vals[i - 1]));
-    const t = (pred) => { const x = fr.find(pred); return x ? x.t : null; };
-    const span = name === 'off' ? [t((x) => x.pool < 0.9), t((x) => x.pool < 0.05 && x.pool >= 0) ?? t((x) => x.pool < 0)] : [t((x) => x.pool > 0.1), t((x) => x.pool > 0.95)];
-    ok(worst < 0.4 && span[0] !== null && span[1] !== null && span[1] - span[0] > 150 && span[1] - span[0] < 600, `the bulb ${name}: the pool ${name === 'off' ? 'fades out' : 'warms up'} over about 400ms in many steps, not in one (${vals.length} frames, largest step ${worst.toFixed(2)}, mid ${span.map((x) => x && Math.round(x)).join('..')}ms)`);
-  }
+  // the pointer where the bulb used to be: nothing answers there, and no tile is hovered
+  await page.mouse.move(1380, 40, { steps: 8 });
+  await wait(page, 800);
+  const filters = await page.evaluate(() => [...document.querySelectorAll('.lw-tile, .lw-tile *')].filter((e) => getComputedStyle(e).filter !== 'none').map((e) => e.className || e.tagName));
+  ok(filters.length === 0, `${scheme}: no tile and nothing in a tile has a filter (nothing darkens) ${filters.slice(0, 4).join(' ')}`);
+  const st = await page.evaluate(() => ({
+    dusk: document.querySelectorAll('.lw-dusk').length,
+    blends: [...document.querySelectorAll('.lw-wall, .lw-wall *')].filter((e) => getComputedStyle(e).mixBlendMode !== 'normal').length,
+    layers: document.querySelectorAll('.lw-lamp, .lw-pool, .lw-glide, .lw-cast, .lw-lift').length,
+    bulb: document.querySelectorAll('[data-lw=bulb]').length,
+    hot: document.querySelectorAll('.lw-tile.lw-hot').length,
+    glow: getComputedStyle(document.documentElement).getPropertyValue('--lw-glow').trim(),
+  }));
+  ok(st.dusk === 0 && st.blends === 0 && st.layers === 0 && st.bulb === 0 && st.hot === 0, `${scheme}: no dusk layer, no blend mode, no lamp layer, no bulb, nothing hot ${JSON.stringify(st)}`);
+  ok(st.glow === '255 222 160', `${scheme}: --lw-glow is still defined for the List's lit Portal card (${st.glow})`);
   await ctx.close();
 }
 { // waking from rest: a hovered tile plays on from its rest frame, it never wipes it in one frame (a replay leaves through its own fade)
@@ -1838,19 +1714,20 @@ for (const id of ['bdl-011', 'bdl-010']) {
   await ctx.close();
 }
 
-{ // a tablet with a mouse: the lamp starts in the window and stays in it, though the wall is taller than the window
+{ // a tablet with a mouse: the wall is taller than the window, and with no pointer on it every tile stays at rest
   for (const [w, h] of [[1024, 768], [820, 1180]]) {
     const ctx = await context({ w, h, scheme: 'dark' });
+    await countRepaints(ctx);
     const page = await ctx.newPage();
-    watch(page, `tablet lamp ${w}`);
+    watch(page, `tablet ${w}`);
     await settle(page);
-    const where = () => page.evaluate(() => { const l = document.querySelector('.lw-lamp'); const r = document.querySelector('.lw-wall').getBoundingClientRect(); return l ? { y: parseFloat(l.style.getPropertyValue('--ly')) + r.top, h: innerHeight, tall: r.height > innerHeight } : null; });
-    const a = await where();
-    ok(a && a.tall && a.y > 0 && a.y < a.h, `tablet ${w}x${h}: the wall is taller than the window, and the lamp starts in the window (y ${a && a.y.toFixed(0)} of ${a && a.h})`);
+    await wait(page, 1200);
+    const a = await page.evaluate(() => ({ tall: document.querySelector('.lw-wall').getBoundingClientRect().height > innerHeight, layers: document.querySelectorAll('.lw-lamp, .lw-cast, .lw-lift').length, bulb: document.querySelectorAll('[data-lw=bulb]').length }));
+    ok(a.tall && a.layers === 0 && a.bulb === 0, `tablet ${w}x${h}: the wall is taller than the window, with no lamp layer and no bulb ${JSON.stringify(a)}`);
     await page.evaluate(() => document.documentElement.dispatchEvent(new PointerEvent('pointerleave')));
-    const seen = [];
-    for (let i = 0; i < 3; i++) { await wait(page, 5200); seen.push(await where()); }
-    ok(seen.every((p) => p && p.y > 0 && p.y < p.h), `tablet ${w}x${h}: lingering by itself, the lamp stays in the window (${seen.map((p) => p && p.y.toFixed(0)).join(', ')} of ${a && a.h})`);
+    await wait(page, 5200);
+    const still = await repaints(page, 3000);
+    ok(busy(still).length === 0, `tablet ${w}x${h}: with no pointer on it no tile repaints in 3s${busy(still).length ? ': ' + busy(still).join(' ') : ''}`);
     await ctx.close();
   }
 }
@@ -1860,8 +1737,8 @@ for (const id of ['bdl-011', 'bdl-010']) {
     const page = await ctx.newPage();
     watch(page, `edge ${w}`);
     await settle(page);
-    const m = await page.evaluate(() => { const wl = document.querySelector('.lw-wall'); const r = wl.getBoundingClientRect(); return { bg: getComputedStyle(wl, '::before').maskImage, lamp: getComputedStyle(document.querySelector('.lw-lamp')).maskImage, l: r.left, w: r.width }; });
-    ok(want ? m.bg.includes('linear-gradient') && m.lamp.includes('linear-gradient') && m.l > 100 : m.bg === 'none' && m.lamp === 'none', `${w}: the wall's colour and the lamp's pool ${want ? 'fade out at the capped wall edges' : 'have no mask when the wall fills the window'} (wall ${m.l.toFixed(0)}..${(m.l + m.w).toFixed(0)}, mask ${m.bg.slice(0, 24)})`);
+    const m = await page.evaluate(() => { const wl = document.querySelector('.lw-wall'); const r = wl.getBoundingClientRect(); return { bg: getComputedStyle(wl, '::before').maskImage, l: r.left, w: r.width }; });
+    ok(want ? m.bg.includes('linear-gradient') && m.l > 100 : m.bg === 'none', `${w}: the wall's colour ${want ? 'fade out at the capped wall edges' : 'have no mask when the wall fills the window'} (wall ${m.l.toFixed(0)}..${(m.l + m.w).toFixed(0)}, mask ${m.bg.slice(0, 24)})`);
     await ctx.close();
   }
 }

@@ -2,9 +2,7 @@
  * The wall engine: every listed piece as a live tile in one mosaic, and the
  * open piece (the "door") that fills the window. A typed port of the
  * mockup's app.js, with the flying thumbnails and the mockup's own list left
- * out (the catalog's own list is the List view; a piece now flies open from its own tile). The lamp (a light that
- * follows the pointer, and a glowing rim on the tiles near it) is in here too:
- * see the lamp section of mountWall, and lamp.ts for its rules.
+ * out (the catalog's own list is the List view; a piece now flies open from its own tile).
  *
  * One requestAnimationFrame loop owns all of it. What keeps it steady:
  *  - a tile is laid out once where it is going; opening, closing and stepping move it there by transform on the
@@ -13,8 +11,8 @@
  *  - a canvas is resized only when its box (or the pixel ratio) changes;
  *  - the loop sleeps when the tab is hidden, the List shows, or the wall is
  *    scrolled out of view;
- *  - a tile rests on its rest frame and costs no drawing until it wakes: lit
- *    by the lamp, hovered, focused, open and played, or the middle tile on a phone. An open piece holds still on its open frame
+ *  - a tile rests on its rest frame and costs no drawing until it wakes: hovered,
+ *    focused, open and played, or the middle tile on a phone. An open piece holds still on its open frame
  *    until the visitor's first input (a move over it, a touch, a press). Once
  *    nothing keeps it awake it eases back to that frame over REST_MS and stops.
  *
@@ -22,12 +20,9 @@
  */
 import { clamp, readTheme, T } from './draw';
 import { currentScheme } from '../scheme';
-import {
-  AWAY_MS, LAMP_ATTR, LAMP_FADE_MS, LAMP_INNER, LINGER_MS, LIT_SLEEP, LIT_WAKE, castAt, lampLift, lampRuns, lampStart, lingerRound, litCover, revealSteps,
-} from './lamp';
 import type { Rect, WallKind } from './layout';
 import { ARROW_SVG, LIVE_ATTR, POSTER_IDS, TILE_ATTR, TILE_CAP, aboveWall, measureWall, posterSrc, sizeClass } from './reserve';
-import { DESK_GAP, TABLET_GAP, wallKind } from './layout';
+import { DESK_GAP, TABLET_GAP, revealStart, revealSteps, wallKind } from './layout';
 import { hasMini, loadMini } from './minis';
 import type { LoadedMini } from './minis';
 import { counterLabel, hashFor, inFilter, readFilter, stepTarget, tryLine } from './model';
@@ -205,7 +200,7 @@ export function edgeOffset(r: { left: number; top: number; right: number; bottom
 }
 
 interface Written {
-  x: number; y: number; w: number; h: number; fh: number; cf: number; r: number; dim: number; lit: number; cast: number; ct: string; cw: number; chh: number; tf: string;
+  x: number; y: number; w: number; h: number; fh: number; cf: number; r: number; dim: number; tf: string;
 }
 
 interface Tile {
@@ -215,10 +210,6 @@ interface Tile {
   face: HTMLElement;
   cap: HTMLElement;
   veil: HTMLElement;
-  /** The shadow the tile casts on the wall, raked away from the lamp: in the lamp's layer, under every tile; there only while the lamp runs. */
-  cast: HTMLElement | null;
-  /** The lamp's lift on the tile's frame and caption; there only while the lamp runs. */
-  lift: HTMLElement | null;
   canvas: HTMLCanvasElement | null;
   /** The miniature has drawn its first frame (its canvas fades in then). */
   drawn: boolean;
@@ -248,13 +239,7 @@ interface Tile {
   W: number;
   H: number;
   dpr: number;
-  /** How strongly the lamp lifts the tile's frame and caption, eased (0..1). */
-  lit: number;
-  /** How strongly the tile's shadow shows, eased (0..1). */
-  cs: number;
-  /** The lamp's pool covers the tile (LIT_WAKE in, LIT_SLEEP out): it wakes. */
-  lamped: boolean;
-  /** Something keeps the tile awake this frame: lit, hovered, focused, open and played, or flying. */
+  /** Something keeps the tile awake this frame: hovered, focused, open and played, or flying. */
   awake: boolean;
   /** The pointer is playing it (a mouse over it, or a finger held on it). */
   driven: boolean;
@@ -450,7 +435,7 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
     el.tabIndex = 0;
     el.setAttribute('role', 'button');
     el.setAttribute('aria-label', 'Open ' + e.title);
-    // A tile the page hung already carries its place in the load reveal (reserve.ts, by distance from the lamp): changing it now would restart its fade.
+    // A tile the page hung already carries its place in the load reveal (reserve.ts, by distance from the reveal's start): changing it now would restart its fade.
     if (!adopted) el.style.setProperty('--i', String(idx));
     if (adopted) {
       // Its frame and caption are already on the wall; the picture's canvas goes in under the veil and fades in once drawn.
@@ -472,16 +457,16 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
     if (!animated) stillFor(face, veil, e);
     const canvas = el.querySelector<HTMLCanvasElement>('canvas');
     const s: Tile = {
-      e, idx, el, face, veil, cast: null, lift: null, cap: need<HTMLElement>(el, '.lw-cap'),
+      e, idx, el, face, veil, cap: need<HTMLElement>(el, '.lw-cap'),
       canvas, drawn: false, ctx: canvas ? canvas.getContext('2d') : null,
       mod: null, mini: null, loading: false, broken: false, err: false,
       wall: { x: 0, y: 0, w: 10, h: 10 }, cur: null,
       open: false, leave: false, flight: null, shot: null, hot: false, focus: false, vis: false, intent: false, need: true,
-      cf: 1, oa: 0, W: 0, H: 0, dpr: 0, lit: 0, cs: 0,
-      lamped: false, awake: false, driven: false, played: false, atRest: true, clock: 0, mixA: 0, fade: null,
+      cf: 1, oa: 0, W: 0, H: 0, dpr: 0,
+      awake: false, driven: false, played: false, atRest: true, clock: 0, mixA: 0, fade: null,
       p: restPointer(),
       v: { sc: 1, dim: 0 },
-      w: { x: NaN, y: NaN, w: NaN, h: NaN, fh: NaN, cf: -1, r: -1, dim: -1, lit: -1, cast: -1, ct: '', cw: NaN, chh: NaN, tf: '' },
+      w: { x: NaN, y: NaN, w: NaN, h: NaN, fh: NaN, cf: -1, r: -1, dim: -1, tf: '' },
     };
     el.addEventListener('click', () => { if (!current) openTile(s); });
     el.addEventListener('keydown', (ev) => {
@@ -558,16 +543,12 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
       if (!s.cur) s.cur = { ...s.wall };
       s.need = true;
     }
-    linger.round = lingerRound(tiles.map((s) => ({ id: s.e.id, area: s.wall.w * s.wall.h })));
     if (current) measureBar();
   }
 
   // ---- pointer ----
-  // gone: when the pointer last left the window (or the finger lifted); the page starts as if it had just left.
   // kb: when a key last moved focus; a tile focused from the keyboard leads the pointer until the pointer moves again.
-  const ptr = { x: -1, y: -1, in: false, type: 'mouse', down: false, last: 0, kb: -1, gone: performance.now() };
-  /** The lamp's own round when no pointer leads it: the tile it lingers on and since when. */
-  const linger: { round: string[]; i: number; id: string | null; since: number } = { round: [], i: -1, id: null, since: 0 };
+  const ptr = { x: -1, y: -1, in: false, type: 'mouse', down: false, last: 0, kb: -1 };
   const track = (ev: PointerEvent): void => {
     ptr.x = ev.clientX; ptr.y = ev.clientY; ptr.type = ev.pointerType || 'mouse'; ptr.in = true; ptr.last = performance.now();
   };
@@ -576,12 +557,12 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
   on(window, 'pointerdown', (ev) => { track(ev); ptr.down = true; }, { passive: true });
   const release = (ev: PointerEvent): void => {
     ptr.down = false;
-    if (ev.pointerType === 'touch') { ptr.in = false; ptr.gone = performance.now(); }
+    if (ev.pointerType === 'touch') ptr.in = false;
     touchHold = null;
   };
   on(window, 'pointerup', release, { passive: true });
   on(window, 'pointercancel', release, { passive: true });
-  const onLeave = (): void => { if (ptr.in) ptr.gone = performance.now(); ptr.in = false; };
+  const onLeave = (): void => { ptr.in = false; };
   root.addEventListener('pointerleave', onLeave);
   disposers.push(() => root.removeEventListener('pointerleave', onLeave));
   on(window, 'blur', onLeave);
@@ -1327,76 +1308,6 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
   schemeObs.observe(root, { attributes: true, attributeFilter: ['data-scheme'] });
   disposers.push(() => schemeObs.disconnect());
 
-  // ---- the lamp ----
-  // The visitor's choice (the bulb in the header) decides whether there is a
-  // lamp at all. It lights and darkens nothing: a warm pool on the wall's
-  // background under the tiles, a lift on each tile's frame and caption, and
-  // a shadow each tile casts away from it. With no lamp there is no layer,
-  // no lift, no shadows and no per-frame work: everything below is built when
-  // the lamp starts and taken down once it has faded out (LAMP_FADE_MS).
-  const lamp = { x: 0, y: 0, init: false, wx: '', wy: '', want: false, k: 0, wk: -1 };
-  let lampEl: HTMLElement | null = null;
-  let glideEl: HTMLElement | null = null;
-  const lampWanted = (): boolean => view === 'wall' && lampRuns({ on: root.getAttribute(LAMP_ATTR) !== 'off' });
-  /** Take the lamp's layer, lifts and shadows down at once. */
-  function dropLamp(): void {
-    lampEl?.remove();
-    lampEl = null;
-    glideEl = null;
-    lamp.k = 0;
-    wallEl.classList.remove('lw-lamped');
-    for (const s of tiles) { s.cast = null; s.lift?.remove(); s.lift = null; }
-  }
-  function applyLamp(): void {
-    const want = lampWanted();
-    lamp.want = want;
-    wallEl.classList.toggle('lw-lamped', want);
-    if (want) {
-      if (lampEl) return; // it was fading out: it warms up again from where it is
-      const el = document.createElement('div');
-      el.className = 'lw-lamp';
-      el.setAttribute('aria-hidden', 'true');
-      // two pools, one a scheme, that cross-fade on the page's own timing; one glide moves them
-      el.innerHTML = '<div class="lw-glide"><div class="lw-pool lw-pool-d"></div><div class="lw-pool lw-pool-l"></div></div><div class="lw-casts"></div>';
-      // first in the wall: it lies on the wall's background, under every tile
-      wallEl.insertBefore(el, wallEl.firstChild);
-      lampEl = el;
-      glideEl = el.firstElementChild as HTMLElement;
-      glideEl.style.opacity = '0';
-      const casts = el.lastElementChild as HTMLElement;
-      lamp.init = false;
-      lamp.k = 0;
-      lamp.wk = 0;
-      lamp.wx = lamp.wy = '';
-      for (const s of tiles) {
-        // a shadow lies on the wall, so it is in the lamp's layer, under every tile: a tile's shadow never falls on another tile's picture
-        const cast = document.createElement('div');
-        cast.className = 'lw-cast';
-        casts.appendChild(cast);
-        s.cast = cast;
-        const lift = document.createElement('div');
-        lift.className = 'lw-lift';
-        s.cap.appendChild(lift);
-        s.lift = lift;
-        s.lit = 0;
-        s.cs = 0;
-        s.w.lit = -1;
-        s.w.cast = -1;
-        s.w.ct = '';
-        s.w.cw = s.w.chh = NaN;
-      }
-    } else if (lampEl && (view !== 'wall' || !raf)) {
-      // nothing is running that could fade it out
-      dropLamp();
-    }
-    // else the loop fades it out and takes it down (tick)
-  }
-  const lampObs = new MutationObserver(applyLamp);
-  lampObs.observe(root, { attributes: true, attributeFilter: [LAMP_ATTR] });
-  disposers.push(() => lampObs.disconnect());
-  disposers.push(dropLamp);
-  applyLamp();
-
   // ---- miniatures ----
   function requestMod(s: Tile): void {
     if (s.mod || s.loading || s.broken || !hasMini(s.e.id)) return;
@@ -1541,26 +1452,6 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
     return best;
   }
 
-  // ---- the lamp's own round, when no pointer leads it ----
-  /** The part of the wall in the window, y in wall px (the lamp never lingers on a piece nobody can see: a tablet's wall is taller than its window). */
-  const band = { lo: -Infinity, hi: Infinity };
-  const lingerTile = (id: string): Tile | undefined => {
-    const t = tileFor(id);
-    if (!t || !matches(t)) return undefined;
-    const y = t.wall.y + t.wall.h / 2;
-    return y >= band.lo && y <= band.hi ? t : undefined;
-  };
-  /** The next tile in the round that the filter shows, not the one it is on now. */
-  function nextLinger(now: number): void {
-    const round = linger.round;
-    for (let k = 0; k < round.length; k++) {
-      linger.i = (linger.i + 1) % round.length;
-      const id = round[linger.i]!;
-      if (id !== linger.id && lingerTile(id)) { linger.id = id; linger.since = now; return; }
-    }
-    linger.id = null;
-  }
-
   // ---- the loop ----
   function tick(now: number): void {
     raf = 0;
@@ -1573,21 +1464,9 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
     const qx = ptr.x - cr.left, qy = ptr.y - cr.top;
     const mouse = ptr.in && ptr.type !== 'touch';
     const inWall = mouse && qx >= 0 && qx <= cw && qy >= 0 && qy <= ch;
-    band.lo = -cr.top + 24; band.hi = -cr.top + vh - 24;
-
-    // the lamp warms up and fades out over LAMP_FADE_MS (the bulb); once it is out, it is taken down
-    if (lampEl) {
-      const goal = lamp.want ? 1 : 0, step = (dt * 1000) / LAMP_FADE_MS;
-      if (lamp.k !== goal) lamp.k = goal > lamp.k ? Math.min(goal, lamp.k + step) : Math.max(goal, lamp.k - step);
-      if (lamp.k <= 0 && !lamp.want) dropLamp();
-    }
-    const lampOn = lampEl !== null && lamp.want;
-    /** The pool's and the shadows' strength: the bulb's fade, eased. */
-    const ek = lampEl ? easeInOut(lamp.k) : 0;
-    if (glideEl && sig(ek) !== lamp.wk) { glideEl.style.opacity = String(sig(ek)); lamp.wk = sig(ek); }
 
     // who is awake: the tile under the mouse; on the phone the tile at the middle of the screen (scroll-wake), and on a touch
-    // screen with no lamp to wake things the same; a focused tile when no pointer says otherwise
+    // screen the same; a focused tile when no pointer says otherwise
     let hov: Tile | null = null;
     if (!current) {
       // one awake tile at a time: a tile focused from the keyboard wins until the pointer moves again
@@ -1595,51 +1474,11 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
       if (kbTile) hov = kbTile;
       else if (touchHold) hov = touchHold;
       else if (mouse) hov = inWall ? hitTile(qx, qy) : null;
-      else if (isPhone || (coarse && !lampOn)) hov = midTile(cr.top, cw, vh);
+      else if (isPhone || coarse) hov = midTile(cr.top, cw, vh);
       if (!hov && !mouse) { const f = tiles.find((s) => s.focus && matches(s)); if (f) hov = f; }
       if (!hov && mouse) { const f = tiles.find((s) => s.focus && matches(s)); if (f && !inWall && !ptr.down) hov = f; }
     }
     const fx = !current;
-
-
-    // the lamp: it follows the mouse anywhere in the window (off the wall it lights nothing), or a finger that is down; on the
-    // phone it sits on the tile at the middle of the screen; with no pointer (a touch screen, or the mouse gone from the window
-    // for a while) it lingers on one tile at a time; in between it holds still
-    /** While the lamp lingers by itself, the one tile it lingers on: only that one wakes, so the wall shows one piece at a time. */
-    let lingerOn: Tile | null = null, lingering = false;
-    if (lampEl && fx) {
-      const box = { cw, ch, top: cr.top, vh };
-      if (!lamp.init) { const at = lampStart(box, isPhone); lamp.x = at.x; lamp.y = at.y; lamp.init = true; lamp.wx = lamp.wy = ''; }
-      let aim: { x: number; y: number } = { x: lamp.x, y: lamp.y };
-      let rate = 2.4;
-      const away = coarse || (!ptr.in && now - ptr.gone >= AWAY_MS);
-      // a pointer that leads the lamp ends its round: the next round starts again at the lead piece
-      if (ptr.type === 'touch' && ptr.down) { aim = { x: qx, y: qy }; rate = 7; linger.id = null; linger.i = -1; }
-      else if (isPhone) {
-        const m = hov ?? midTile(cr.top, cw, vh);
-        if (m) aim = { x: m.wall.x + m.wall.w / 2, y: clamp(m.wall.y + m.wall.h / 2, -cr.top + 60, -cr.top + vh - 60) };
-      } else if (mouse) {
-        const out = LAMP_INNER * 1.6;
-        aim = { x: clamp(qx, -out, cw + out), y: clamp(qy, -out, ch + out) };
-        rate = 7;
-        linger.id = null;
-        linger.i = -1;
-      } else if (away) {
-        if (!linger.id || now - linger.since >= LINGER_MS || !lingerTile(linger.id)) nextLinger(now);
-        const t = linger.id ? lingerTile(linger.id) : undefined;
-        if (t) aim = { x: t.wall.x + t.wall.w / 2, y: t.wall.y + t.wall.h / 2 };
-        rate = 1.6;
-        lingering = true;
-        lingerOn = t ?? null;
-      }
-      const kl = 1 - Math.exp(-dt * rate);
-      lamp.x += (aim.x - lamp.x) * kl;
-      lamp.y += (aim.y - lamp.y) * kl;
-      const lx = lamp.x.toFixed(1), ly = lamp.y.toFixed(1);
-      // the pool glides on the compositor: its position is two custom properties that its transform reads
-      if (lx !== lamp.wx) { lampEl.style.setProperty('--lx', lx + 'px'); lamp.wx = lx; }
-      if (ly !== lamp.wy) { lampEl.style.setProperty('--ly', ly + 'px'); lamp.wy = ly; }
-    }
 
     const moving = current !== null || tiles.some((s) => s.leave);
     const full = moving ? fullRect() : null;
@@ -1678,38 +1517,12 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
       const isHot = hov === s && !current;
       if (isHot !== s.hot) { s.hot = isHot; s.el.classList.toggle('lw-hot', isHot); }
 
-      // ---- the lamp on the tile: a lift on its frame and caption, and the shadow it casts away from the lamp ----
-      // (never a cast over the picture: the picture is the same with the lamp on and off)
-      if (s.cast && s.lift) {
-        const live = lamp.init && fx && !s.open && !s.flight && matches(s);
-        const ck = castAt(s.wall, lamp.x, lamp.y);
-        const lg = live ? lampLift(s.wall, lamp.x, lamp.y) : 0, cg = live ? ck.strength : 0;
-        s.lit += (lg - s.lit) * kv;
-        if (Math.abs(lg - s.lit) < 0.004) s.lit = lg;
-        s.cs += (cg - s.cs) * kv;
-        if (Math.abs(cg - s.cs) < 0.004) s.cs = cg;
-        const lo = sig(s.lit * ek), co = sig(s.cs * ek);
-        if (lo !== w.lit) { s.lift.style.opacity = String(lo); w.lit = lo; }
-        if (co !== w.cast) { s.cast.style.opacity = String(co); w.cast = co; }
-        if (co > 0) {
-          // where the tile hangs on the wall, and where its shadow falls from there
-          const ct = 'translate3d(' + (Math.round((s.wall.x + ck.dx) * 4) / 4) + 'px,' + (Math.round((s.wall.y + ck.dy) * 4) / 4) + 'px,0)';
-          if (ct !== w.ct) { s.cast.style.transform = ct; w.ct = ct; }
-          const bw = Math.max(1, sig(s.wall.w - 12)), bh = Math.max(1, sig(s.wall.h - 8));
-          if (bw !== w.cw) { s.cast.style.width = bw + 'px'; w.cw = bw; }
-          if (bh !== w.chh) { s.cast.style.height = bh + 'px'; w.chh = bh; }
-        }
-      }
-      // ---- the lamp wakes what its pool covers (on the phone the middle tile wakes instead) ----
-      const cover = lampOn && fx && !isPhone && matches(s) && (!lingering || s === lingerOn) ? litCover(s.wall, lamp.x, lamp.y) : 0;
-      s.lamped = s.lamped ? cover >= LIT_SLEEP : cover >= LIT_WAKE;
-
       // ---- the miniature: it rests on its rest frame and draws only while awake, or while it eases back to rest ----
       const top = cr.top + c.y;
       const onScreen = top < vh + 140 && top + c.h > -140 && c.x < vw + 40 && c.x + c.w > -40;
       s.vis = onScreen && (!current || s.open || !!s.flight);
       // an open piece holds still on its open frame until the visitor's first input (play)
-      const awake = s.vis && (hov === s || (s.open ? s.played : !!s.flight) || (s.focus && !current) || s.lamped);
+      const awake = s.vis && (hov === s || (s.open ? s.played : !!s.flight) || (s.focus && !current));
       s.awake = awake;
       // in flight the picture holds the frame it had: no drawing, no resizing until it lands
       if (s.flight?.freeze) continue;
@@ -1853,12 +1666,12 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
   }
 
   layout();
-  // Tiles this engine made itself (the page hung none: it opened on the List) fade in by distance from the lamp's starting point too.
+  // Tiles this engine made itself (the page hung none: it opened on the List) fade in by distance from the reveal's start too.
   {
     const made = tiles.filter((s) => !framed.has(s.e.id));
     if (made.length) {
       const cr = wallEl.getBoundingClientRect();
-      const steps = revealSteps(Object.fromEntries(made.map((s) => [s.e.id, s.wall])), lampStart({ cw: cr.width, ch: cr.height, top: cr.top, vh: window.innerHeight }, isPhone));
+      const steps = revealSteps(Object.fromEntries(made.map((s) => [s.e.id, s.wall])), revealStart({ cw: cr.width, ch: cr.height, top: cr.top, vh: window.innerHeight }, isPhone));
       for (const s of made) s.el.style.setProperty('--i', String(steps[s.e.id] ?? s.idx));
     }
   }
@@ -1885,7 +1698,6 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
     setView(next: View): void {
       if (next === view) return;
       view = next;
-      applyLamp();
       if (view === 'wall') { layout(); start(); } else { if (current) closeTile(); endAll(); stop(); }
     },
     destroy(): void {

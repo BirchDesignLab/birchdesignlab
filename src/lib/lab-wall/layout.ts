@@ -206,3 +206,36 @@ export function layoutWall(ids: string[], box: WallBox): WallLayout {
   const height = base + spillBands * sp.rows * (cellH + gap);
   return { kind, phone, height, fill: kind === 'desk' && spill.length === 0, rects };
 }
+
+/** The wall's size and place in the window, as the load reveal needs them. */
+export interface RevealBox {
+  /** Wall width and height, CSS px. */
+  cw: number;
+  ch: number;
+  /** The wall's top edge relative to the window's. */
+  top: number;
+  /** Window height. */
+  vh: number;
+}
+
+/**
+ * The part of the wall the reveal starts in, y in wall px: from a fifth to seven tenths of the way down the window. A wall
+ * taller than the window (the tablet map) puts the same fractions of the wall far below the fold; this keeps the start where
+ * the visitor can see it. A wall that fits the window (the desktop map) is not moved.
+ */
+export function inView(y: number, box: RevealBox): number {
+  return Math.min(Math.max(y, -box.top + box.vh * 0.2), -box.top + box.vh * 0.7);
+}
+
+/** Where the load reveal starts: the tiles fade in outward from here (reserve.ts repeats this arithmetic inline). */
+export function revealStart(box: RevealBox, phone: boolean): { x: number; y: number } {
+  return { x: box.cw * 0.64, y: phone ? box.vh * 0.45 - box.top : inView(box.ch * 0.36, box) };
+}
+
+/** The order tiles fade in on load: by distance of their centres from the reveal's start, nearest first. Returns each id's step. */
+export function revealSteps(rects: Record<string, Rect>, at: { x: number; y: number }): Record<string, number> {
+  const ids = Object.keys(rects);
+  const d = (id: string) => { const r = rects[id]!; return Math.hypot(r.x + r.w / 2 - at.x, r.y + r.h / 2 - at.y); };
+  const order = [...ids].sort((a, b) => d(a) - d(b) || (a < b ? -1 : 1));
+  return Object.fromEntries(order.map((id, i) => [id, i]));
+}
