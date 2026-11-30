@@ -151,10 +151,12 @@ html[data-lab-view='wall'] .lab-page .lw-h1 {
   box-shadow: 0 0 0 2px var(--accent); opacity: 0; transition: opacity 0.18s var(--ease-weighted);
 }
 @keyframes lw-rise { from { opacity: 0; } to { opacity: 1; } }
-.lw-face { position: absolute; left: 0; top: 0; width: 100%; overflow: hidden; border-radius: var(--r, 10px); background: var(--field-raised); }
+.lw-face { position: absolute; left: 0; top: 0; width: 100%; overflow: hidden; border-radius: var(--r, 10px); background: var(--field-raised); transform-origin: 0 0; }
 /* A picture fades in over the frame and caption that are already there: the miniature when its first frame is down, a still when it has arrived. */
 .lw-face canvas { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: block; opacity: 0; transition: opacity 0.7s var(--ease-weighted); }
 .lw-face canvas.lw-drawn { opacity: 1; }
+/* The frozen frame a landed piece fades out of (wall.ts, settle): on top of the new canvas, already drawn. */
+.lw-face canvas.lw-shot { opacity: 1; transition: none; transform-origin: 0 0; pointer-events: none; }
 /* A miniature's rest frame as a picture, under its canvas, from the first paint until the canvas has drawn (no tile is ever blank). */
 .lw-poster { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: center; display: block; pointer-events: none; }
 .lw-still { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: top center; display: block; opacity: 0; transition: opacity 0.7s var(--ease-weighted); }
@@ -190,6 +192,11 @@ html[data-lab-view='wall'] .lab-page .lw-h1 {
 .lw-tile.lw-out { cursor: default; pointer-events: none; box-shadow: none; }
 .lw-hot { z-index: 10; }
 .lw-flying { z-index: 38; }
+/* In flight (wall.ts, fly): the tile, its face and each picture in it move by transforms from their top left corners; a
+   picture is stretched to the box its transform gives it (which keeps its own aspect), and the ring is not drawn. */
+.lw-tile.lw-fly, .lw-tile.lw-fly .lw-face > * { transform-origin: 0 0; }
+.lw-tile.lw-fly .lw-poster, .lw-tile.lw-fly .lw-still { object-fit: fill; }
+.lw-wall .lw-tile.lw-fly::after { opacity: 0; transition: none; }
 .lw-open { z-index: 40; }
 
 /* The tablet map's height follows the width: 26 row units of 0.45 of a column (a sixth of the width), plus the gaps. */
@@ -205,12 +212,14 @@ html[data-lab-view='wall'] .lab-page .lw-h1 {
 }
 :root[data-scheme='light'] .lw-scrim { --lw-scrim: rgb(217 209 190 / 0.97); }
 .lw-scrim.lw-on { opacity: 1; pointer-events: auto; }
+@media (prefers-reduced-motion: reduce) { .lw-scrim { transition-duration: 0.15s; } }
 .lw-door {
   position: fixed; inset: 0; z-index: 50; pointer-events: none; touch-action: none;
-  opacity: 0; visibility: hidden; transition: opacity 0.3s, visibility 0s 0.3s;
+  /* its chrome comes in and goes out on its own (wall.ts, chromeIn and chromeOut); the door stays up long enough for it to go */
+  visibility: hidden; transition: visibility 0s 0.25s;
   font-family: var(--font-body); line-height: 1.4;
 }
-.lw-door.lw-on { opacity: 1; visibility: visible; transition: opacity 0.45s 0.3s; }
+.lw-door.lw-on { visibility: visible; transition: none; }
 .lw-door > * { pointer-events: auto; }
 .lw-door button, .lw-door a { -webkit-tap-highlight-color: transparent; }
 .lw-door :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -253,9 +262,7 @@ html[data-lab-view='wall'] .lab-page .lw-h1 {
   background: var(--field); border-top: 1px solid var(--line); color: var(--mark);
   display: grid; grid-template-columns: max-content minmax(0, 1fr) max-content;
   grid-template-areas: 'meta sum acts' 'title sum acts'; column-gap: 36px; align-items: center;
-  transition: opacity 0.25s, transform 0.35s var(--ease-weighted);
 }
-.lw-bar.lw-swap { opacity: 0; transform: translateY(8px); }
 .lw-meta { grid-area: meta; align-self: end; color: var(--mark-muted); }
 .lw-title { grid-area: title; margin: 2px 0 0; font-size: clamp(24px, 2.4vw, 32px); align-self: start; white-space: nowrap; }
 .lw-sum { grid-area: sum; max-width: 62ch; font-size: 16px; line-height: 1.45; margin: 0; }
@@ -414,3 +421,7 @@ html[data-lab-view='wall'] .lw-bulb { display: grid; }
      square (40 wide), still 44 tall, and short of the switch on the right by nothing it could take a tap from. */
   .lw-bulb::before { left: -8px; width: 40px; }
 }
+
+/* ---------- the flight's shared words: the caption and the title, copied over everything while one becomes the other (wall.ts, morph) ---------- */
+.lw-ghosts { position: fixed; inset: 0; z-index: 55; pointer-events: none; overflow: hidden; }
+.lw-ghost { position: absolute; margin: 0; padding: 0; overflow: hidden; transform-origin: 0 0; pointer-events: none; will-change: transform, opacity; }

@@ -2,12 +2,13 @@
  * The wall engine: every listed piece as a live tile in one mosaic, and the
  * open piece (the "door") that fills the window. A typed port of the
  * mockup's app.js, with the flying thumbnails and the mockup's own list left
- * out (the catalog's own list is the List view). The lamp (a light that
+ * out (the catalog's own list is the List view; a piece now flies open from its own tile). The lamp (a light that
  * follows the pointer, and a glowing rim on the tiles near it) is in here too:
  * see the lamp section of mountWall, and lamp.ts for its rules.
  *
  * One requestAnimationFrame loop owns all of it. What keeps it steady:
- *  - geometry is eased toward a target every frame, never jumped;
+ *  - a tile is laid out once where it is going; opening, closing and stepping move it there by transform on the
+ *    compositor (the flight section), and its picture neither draws nor resizes until it lands;
  *  - a style is written only when its rounded value changes;
  *  - a canvas is resized only when its box (or the pixel ratio) changes;
  *  - the loop sleeps when the tab is hidden, the List shows, or the wall is
@@ -61,6 +62,123 @@ const restPointer = (): Pointer => ({ x: 0.5, y: 0.5, tx: 0.5, ty: 0.5, a: 0 });
 const HOVER_SCALE = 1.035;
 const easeInOut = (u: number): number => u * u * (3 - 2 * u);
 
+// ---- the flight: a piece opening, closing or stepping moves by transform on the compositor (FLIP), never by layout ----
+/** How long a piece takes to open, to close and to step aside, ms. */
+const OPEN_MS = 480;
+const CLOSE_MS = 320;
+const STEP_MS = 420;
+/** The open piece's bar, Back, counter and arrows: how long each takes to come in, how far apart they start, and how long they take to leave, ms. */
+const CHROME_MS = 320;
+const CHROME_STAGGER = 40;
+const CHROME_OUT_MS = 140;
+const CHROME_OUT_STAGGER = 20;
+/** The chrome starts coming in at this share of the open flight. */
+const CHROME_AT = 0.6;
+/** How long the frozen frame takes to give way to the first open (or rest) frame once the piece has landed, ms. */
+const XFADE_MS = 120;
+/** With reduced motion every move is a cross-fade of this length, ms. */
+const CALM_MS = 150;
+const EASE_OPEN = [0.2, 0.8, 0.2, 1] as const;
+const EASE_CLOSE = [0.4, 0, 0.2, 1] as const;
+const css = (b: readonly number[]): string => 'cubic-bezier(' + b.join(', ') + ')';
+
+/** A box on screen, px. */
+export interface Box { x: number; y: number; w: number; h: number }
+/** A transform with its origin at the element's top left: translate, then scale. */
+export interface Xf { tx: number; ty: number; sx: number; sy: number }
+
+/** cubic-bezier(x1, y1, x2, y2) as a function of the time share 0..1, as CSS reads it. */
+export function bezier(x1: number, y1: number, x2: number, y2: number): (u: number) => number {
+  const cx = 3 * x1, bx = 3 * (x2 - x1) - cx, ax = 1 - cx - bx;
+  const cy = 3 * y1, by = 3 * (y2 - y1) - cy, ay = 1 - cy - by;
+  const X = (t: number): number => ((ax * t + bx) * t + cx) * t;
+  const Y = (t: number): number => ((ay * t + by) * t + cy) * t;
+  const dX = (t: number): number => (3 * ax * t + 2 * bx) * t + cx;
+  return (u: number): number => {
+    if (u <= 0) return 0;
+    if (u >= 1) return 1;
+    let t = u;
+    for (let i = 0; i < 8; i++) {
+      const e = X(t) - u, d = dX(t);
+      if (Math.abs(e) < 1e-6) return Y(t);
+      if (Math.abs(d) < 1e-6) break;
+      t -= e / d;
+    }
+    let lo = 0, hi = 1;
+    t = u;
+    for (let i = 0; i < 40; i++) {
+      const v = X(t);
+      if (Math.abs(v - u) < 1e-6) break;
+      if (v < u) lo = t; else hi = t;
+      t = (lo + hi) / 2;
+    }
+    return Y(t);
+  };
+}
+
+const lerp = (a: number, b: number, e: number): number => a + (b - a) * e;
+const lerpBox = (a: Box, b: Box, e: number): Box => ({ x: lerp(a.x, b.x, e), y: lerp(a.y, b.y, e), w: lerp(a.w, b.w, e), h: lerp(a.h, b.h, e) });
+
+/** The box a picture of aspect `ar` takes to cover `clip` (cropped, never stretched), centred, or on the clip's top edge when `top`. */
+export function coverBox(ar: number, clip: Box, top: boolean): Box {
+  const w = Math.max(clip.w, clip.h * ar), h = w / ar;
+  return { x: clip.x + (clip.w - w) / 2, y: top ? clip.y : clip.y + (clip.h - h) / 2, w, h };
+}
+
+/**
+ * The transform a child needs so that it shows at `childShown` while its parent, laid out at `parentLaid`, shows at
+ * `parentShown`. Every box is on screen as laid out with no transform; every transform has its origin at the top left.
+ */
+export function relXf(parentLaid: Box, parentShown: Box, childLaid: Box, childShown: Box): Xf {
+  const psx = parentShown.w / parentLaid.w, psy = parentShown.h / parentLaid.h;
+  return {
+    tx: (childShown.x - parentShown.x) / psx - (childLaid.x - parentLaid.x),
+    ty: (childShown.y - parentShown.y) / psy - (childLaid.y - parentLaid.y),
+    sx: childShown.w / (childLaid.w * psx),
+    sy: childShown.h / (childLaid.h * psy),
+  };
+}
+export const xfCss = (x: Xf): string => 'translate(' + x.tx.toFixed(2) + 'px, ' + x.ty.toFixed(2) + 'px) scale(' + x.sx.toFixed(5) + ', ' + x.sy.toFixed(5) + ')';
+
+/** What a tile's face holds: a picture of aspect `ar` (0 for one with none yet: it fills the face), pinned to the top or centred; or `plain` words that keep their own size. */
+export type FaceContent = { ar: number; top: boolean } | 'plain';
+
+/**
+ * The keyframes of one flight, every `1/n` of the time with the easing baked in: the tile goes from the box it shows
+ * now (`from`, its face `fromFaceH` tall) to `end` while it is laid out at `laid` (its face `faceH` tall, at its top);
+ * the face follows its own height, and each picture in the face covers the face at its own aspect, never stretched.
+ */
+export function planFlight(o: { from: Box; fromFaceH: number; end: Box; laid: Box; faceH: number; contents: readonly FaceContent[]; n: number; ease: (u: number) => number }): { tile: Xf[]; face: Xf[]; content: Xf[][] } {
+  const id: Box = { x: 0, y: 0, w: 1, h: 1 };
+  const faceLaid: Box = { x: o.laid.x, y: o.laid.y, w: o.laid.w, h: o.faceH };
+  const out = { tile: [] as Xf[], face: [] as Xf[], content: o.contents.map(() => [] as Xf[]) };
+  for (let i = 0; i <= o.n; i++) {
+    const e = o.ease(i / o.n);
+    const S = lerpBox(o.from, o.end, e);
+    const F: Box = { x: S.x, y: S.y, w: S.w, h: lerp(o.fromFaceH, o.faceH, e) };
+    out.tile.push(relXf(id, id, o.laid, S));
+    out.face.push(relXf(o.laid, S, faceLaid, F));
+    o.contents.forEach((c, k) => {
+      const shown = c === 'plain'
+        ? { x: F.x + (F.w - faceLaid.w) / 2, y: F.y + (F.h - faceLaid.h) / 2, w: faceLaid.w, h: faceLaid.h }
+        : c.ar > 0 ? coverBox(c.ar, F, c.top) : F;
+      out.content[k]!.push(relXf(faceLaid, F, faceLaid, shown));
+    });
+  }
+  return out;
+}
+
+/** Where an element starts (or ends) when it comes in from (or leaves by) the window edge nearest it: just past that edge. */
+export function edgeOffset(r: { left: number; top: number; right: number; bottom: number }, vw: number, vh: number): { x: number; y: number } {
+  const gaps = [r.top, vh - r.bottom, r.left, vw - r.right];
+  let k = 0;
+  for (let i = 1; i < 4; i++) if (gaps[i]! < gaps[k]! - 0.5) k = i;
+  if (k === 0) return { x: 0, y: -(r.bottom + 12) };
+  if (k === 1) return { x: 0, y: vh - r.top + 12 };
+  if (k === 2) return { x: -(r.right + 12), y: 0 };
+  return { x: vw - r.left + 12, y: 0 };
+}
+
 interface Written {
   x: number; y: number; w: number; h: number; fh: number; cf: number; r: number; dim: number; lit: number; cast: number; ct: string; cw: number; chh: number; tf: string;
 }
@@ -88,9 +206,12 @@ interface Tile {
   wall: Rect;
   cur: Rect | null;
   open: boolean;
-  /** -1 or 1 while it flies out sideways after a step; 0 otherwise. */
-  exit: number;
-  flying: boolean;
+  /** It steps aside out of the window after a step: laid out where the open piece is until it is gone, then back on the wall. */
+  leave: boolean;
+  /** The flight under way, if any. */
+  flight: Flight | null;
+  /** The frozen frame giving way to the landed one, while it fades (XFADE_MS). */
+  shot: HTMLCanvasElement | null;
   hot: boolean;
   focus: boolean;
   vis: boolean;
@@ -108,7 +229,7 @@ interface Tile {
   cs: number;
   /** The lamp's pool covers the tile (LIT_WAKE in, LIT_SLEEP out): it wakes. */
   lamped: boolean;
-  /** Something keeps the tile awake this frame: lit, hovered, focused, open or flying open or shut. */
+  /** Something keeps the tile awake this frame: lit, hovered, focused, open, or flying. */
   awake: boolean;
   /** The pointer is playing it (a mouse over it, or a finger held on it). */
   driven: boolean;
@@ -123,6 +244,15 @@ interface Tile {
   p: Pointer;
   v: { sc: number; dim: number };
   w: Written;
+}
+
+/** One flight: its animations, and whether the picture is frozen (no drawing, no resizing) until it lands. */
+interface Flight {
+  anims: Animation[];
+  freeze: boolean;
+  /** The frozen canvas's transform at the end of the flight: the frame it lands on, which then fades into the first landed frame. */
+  shot: string | null;
+  then: (() => void) | null;
 }
 
 interface Door {
@@ -196,7 +326,6 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
   let pushed = false;
   let backPending = false;
   let backTimer = 0;
-  let swapTimer = 0;
   let touchHold: Tile | null = null;
   let raf = 0;
   let lastNow = performance.now();
@@ -272,7 +401,7 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
       canvas, drawn: false, ctx: canvas ? canvas.getContext('2d') : null,
       mod: null, mini: null, loading: false, broken: false, err: false,
       wall: { x: 0, y: 0, w: 10, h: 10 }, cur: null,
-      open: false, exit: 0, flying: false, hot: false, focus: false, vis: false, intent: false, need: true,
+      open: false, leave: false, flight: null, shot: null, hot: false, focus: false, vis: false, intent: false, need: true,
       cf: 1, oa: 0, W: 0, H: 0, dpr: 0, lit: 0, cs: 0,
       lamped: false, awake: false, driven: false, atRest: true, clock: 0, mixA: 0, fade: null,
       p: restPointer(),
@@ -332,7 +461,10 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
     // The open piece's words carry the counter on the phone layout only: write them again if the layout changed under it.
     if (isPhone !== wasPhone && metaOf) writeMeta(metaOf);
     for (const s of tiles) {
+      const was = s.wall;
       s.wall = L.rects[s.e.id] ?? s.wall;
+      // a tile flying home to a place that has just moved lands at once, where it now hangs
+      if (s.flight && !s.open && !s.leave && Math.abs(was.x - s.wall.x) + Math.abs(was.y - s.wall.y) + Math.abs(was.w - s.wall.w) + Math.abs(was.h - s.wall.h) > 1) endFlight(s);
       const size = sizeClass(s.wall.w);
       s.el.classList.toggle('lw-xs', size.xs);
       s.el.classList.toggle('lw-sm', size.sm);
@@ -430,7 +562,7 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
     let n: HTMLElement = wallEl;
     while (n.parentElement && n !== document.body) {
       for (const sib of Array.from(n.parentElement.children)) {
-        if (sib === n || sib === D.el || sib === D.scrim || !(sib instanceof HTMLElement)) continue;
+        if (sib === n || sib === D.el || sib === D.scrim || sib === ghostLayer || !(sib instanceof HTMLElement)) continue;
         if (sib.tagName === 'SCRIPT' || sib.tagName === 'STYLE') continue;
         markInert(sib);
       }
@@ -444,11 +576,299 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
     for (const t of tiles) t.el.inert = !matches(t);
   }
 
+  // ---- the flight ----
+  // A piece opening, closing or stepping is laid out where it ends, once, and moves there by transform (FLIP, on the
+  // Web Animations API, so the compositor runs it): the tile from the box it shows now, its face to its own height,
+  // and each picture in the face at its own aspect. The picture does not draw or resize in flight: it flies as the
+  // frame it had, then sizes once to its new box and draws, the frozen frame fading out over it (XFADE_MS).
+  const reduced = (): boolean => matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const easeOpen = bezier(...EASE_OPEN), easeClose = bezier(...EASE_CLOSE);
+  /** The face's height in the box the tile is laid out at. */
+  const faceHeight = (s: Tile): number => Math.max(1, (s.cur ?? s.wall).h - TILE_CAP * s.cf - cardReserve * s.oa);
+  /** Lay the tile out where its state puts it (the open piece's place, or where it hangs), and write only what changed. */
+  function place(s: Tile, full: Rect | null): void {
+    const big = s.open || s.leave;
+    const tg = big ? (full ?? fullRect()) : s.wall;
+    const c = s.cur ?? (s.cur = { ...tg });
+    c.x = tg.x; c.y = tg.y; c.w = tg.w; c.h = tg.h;
+    s.cf = big ? 0 : 1;
+    s.oa = big ? 1 : 0;
+    const faceH = faceHeight(s);
+    // square corners in flight: a rounded corner scaled with the piece would swell and shrink
+    const rad = big || s.flight ? 0 : 10;
+    const st = s.el.style, w = s.w;
+    if (sig(c.x) !== w.x) { st.left = sig(c.x) + 'px'; w.x = sig(c.x); }
+    if (sig(c.y) !== w.y) { st.top = sig(c.y) + 'px'; w.y = sig(c.y); }
+    if (sig(c.w) !== w.w) { st.width = sig(c.w) + 'px'; w.w = sig(c.w); }
+    if (sig(c.h) !== w.h) { st.height = sig(c.h) + 'px'; w.h = sig(c.h); }
+    if (sig(faceH) !== w.fh) { s.face.style.height = sig(faceH) + 'px'; w.fh = sig(faceH); }
+    if (s.cf !== w.cf) { s.cap.style.opacity = String(s.cf); s.cap.style.transform = 'translateY(' + (1 - s.cf) * 10 + 'px)'; w.cf = s.cf; }
+    if (rad !== w.r) { st.setProperty('--r', rad + 'px'); w.r = rad; }
+  }
+  /** The box the tile is laid out at, on screen. */
+  function laidOf(s: Tile): Box {
+    const wr = wallEl.getBoundingClientRect();
+    const c = s.cur ?? s.wall;
+    return { x: wr.left + c.x, y: wr.top + c.y, w: c.w, h: c.h };
+  }
+  /** What the tile shows now, flight and swell included: its box and its face's height. */
+  function seen(s: Tile): { tile: Box; faceH: number } {
+    const r = s.el.getBoundingClientRect();
+    return { tile: { x: r.left, y: r.top, w: r.width, h: r.height }, faceH: s.face.getBoundingClientRect().height };
+  }
+  const shift = (b: Box, dx: number): Box => ({ ...b, x: b.x + dx });
+  /** The pictures in a tile's face, and how each covers the face. */
+  function contents(s: Tile): Array<{ el: HTMLElement; c: FaceContent }> {
+    const out: Array<{ el: HTMLElement; c: FaceContent }> = [];
+    for (const el of Array.from(s.face.children)) {
+      if (!(el instanceof HTMLElement) || el === s.veil || el.classList.contains('lw-shot')) continue;
+      if (el instanceof HTMLCanvasElement) out.push({ el, c: { ar: el.width && el.height ? el.width / el.height : 0, top: false } });
+      else if (el instanceof HTMLImageElement) out.push({ el, c: { ar: el.naturalWidth && el.naturalHeight ? el.naturalWidth / el.naturalHeight : 0, top: el.classList.contains('lw-still') } });
+      else if (el.classList.contains('lw-plain')) out.push({ el, c: 'plain' });
+    }
+    return out;
+  }
+  /** Stop a tile's flight where it is, without landing it (a new move takes over from what it shows now). */
+  function kill(s: Tile): void {
+    const f = s.flight;
+    s.flight = null;
+    if (f) for (const a of f.anims) a.cancel();
+    s.el.classList.remove('lw-fly', 'lw-flying');
+    s.shot?.remove();
+    s.shot = null;
+  }
+  /**
+   * Fly the tile from what it shows now (`from`) to `end` (its laid-out box, or that box beside the window when it
+   * steps aside). A move that keeps its size is a plain slide and the picture goes on drawing, unless `freeze`.
+   */
+  function fly(s: Tile, from: { tile: Box; faceH: number }, end: Box, dur: number, delay: number, ease: readonly number[], freeze = false, then: (() => void) | null = null): void {
+    const laid = laidOf(s);
+    const faceH = faceHeight(s);
+    const near = (a: Box): boolean => Math.abs(a.w - laid.w) < 0.5 && Math.abs(a.h - laid.h) < 0.5;
+    const slide = near(from.tile) && near(end) && Math.abs(from.faceH - faceH) < 0.5;
+    const f: Flight = { anims: [], freeze: freeze || !slide, shot: null, then };
+    s.flight = f;
+    s.el.classList.add('lw-flying');
+    place(s, null);
+    // each part holds its last frame until the tile lands (a task of its own, after the flight's last frame is painted)
+    const opts: KeyframeAnimationOptions = { duration: dur, delay, fill: 'both', easing: 'linear' };
+    if (slide) {
+      f.anims.push(s.el.animate([
+        { transform: 'translate(' + (from.tile.x - laid.x) + 'px, ' + (from.tile.y - laid.y) + 'px)' },
+        { transform: 'translate(' + (end.x - laid.x) + 'px, ' + (end.y - laid.y) + 'px)' },
+      ], { ...opts, easing: css(ease) }));
+    } else {
+      s.el.classList.add('lw-fly');
+      const parts = contents(s);
+      const plan = planFlight({ from: from.tile, fromFaceH: from.faceH, end, laid, faceH, contents: parts.map((p) => p.c), n: Math.max(2, Math.ceil(dur / 16)), ease: bezier(ease[0]!, ease[1]!, ease[2]!, ease[3]!) });
+      f.anims.push(s.el.animate(plan.tile.map((x) => ({ transform: xfCss(x) })), opts));
+      f.anims.push(s.face.animate(plan.face.map((x) => ({ transform: xfCss(x) })), opts));
+      parts.forEach((p, k) => {
+        const keys = plan.content[k]!;
+        f.anims.push(p.el.animate(keys.map((x) => ({ transform: xfCss(x) })), opts));
+        if (p.el === s.canvas) f.shot = xfCss(keys[keys.length - 1]!);
+      });
+    }
+    f.anims[0]!.addEventListener('finish', () => { setTimeout(() => land(s, f), 0); });
+  }
+  /** A flight ends: the tile is where it is laid out (or back on the wall, after stepping aside), and its picture sizes to it once. */
+  function land(s: Tile, f: Flight | null): void {
+    if (!f || s.flight !== f) return;
+    s.flight = null;
+    for (const a of f.anims) a.cancel();
+    s.el.classList.remove('lw-fly', 'lw-flying');
+    const left = s.leave;
+    if (left) s.leave = false;
+    place(s, null);
+    if (f.freeze && !left) settle(s, f.shot);
+    s.need = true;
+    f.then?.();
+  }
+  /** Land a flight now, wherever it is. */
+  function endFlight(s: Tile): void {
+    if (s.flight) land(s, s.flight);
+  }
+  /** The picture sizes to the box the tile landed in and draws its first frame there (live when open, its rest frame on the wall), the frozen frame fading out over it. */
+  function settle(s: Tile, shot: string | null): void {
+    const c = s.canvas;
+    if (!c || !s.mini || !s.ctx) return;
+    const W = Math.round((s.cur ?? s.wall).w), H = Math.round(faceHeight(s));
+    if (W === s.W && H === s.H && s.dpr === dpr && c.width === Math.round(W * dpr)) return;
+    let ghost: HTMLCanvasElement | null = null;
+    if (shot && c.width > 1 && c.height > 1 && s.drawn) {
+      ghost = document.createElement('canvas');
+      ghost.className = 'lw-shot';
+      ghost.setAttribute('aria-hidden', 'true');
+      ghost.width = c.width;
+      ghost.height = c.height;
+      ghost.getContext('2d')?.drawImage(c, 0, 0);
+      ghost.style.transform = shot;
+      c.parentNode?.insertBefore(ghost, c.nextSibling);
+    }
+    s.W = W; s.H = H; s.dpr = dpr;
+    c.width = Math.round(W * dpr);
+    c.height = Math.round(H * dpr);
+    if (s.open) refresh(s, true);
+    else build(s);
+    if (ghost) {
+      const g = ghost;
+      s.shot?.remove();
+      s.shot = g;
+      const done = (): void => { g.remove(); if (s.shot === g) s.shot = null; };
+      g.animate([{ opacity: 1 }, { opacity: 0 }], { duration: XFADE_MS, easing: 'ease-out' }).finished.then(done, done);
+    }
+  }
+
+  // ---- the chrome: the open piece's bar, Back, counter and arrows ----
+  const countBox = D.count.parentElement as HTMLElement;
+  let chromeAnims: Animation[] = [];
+  const chrome = (): HTMLElement[] => [D.bar, D.back, countBox, D.prev, D.next].filter((el) => getComputedStyle(el).display !== 'none');
+  const baseOf = (el: HTMLElement): string => { const t = getComputedStyle(el).transform; return t === 'none' ? '' : t + ' '; };
+  /** The chrome comes in from the window edges nearest each piece of it, one after another, starting `delay` ms from now. Returns the bar's animation. */
+  function chromeIn(calm: boolean, delay: number): Animation | null {
+    for (const a of chromeAnims) a.cancel();
+    chromeAnims = [];
+    const vw = D.el.clientWidth, vh = D.el.clientHeight;
+    let bar: Animation | null = null;
+    const els = chrome();
+    for (let i = 0; i < els.length; i++) {
+      const el = els[i]!;
+      let a: Animation;
+      if (calm) a = el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: CALM_MS, fill: 'backwards' });
+      else {
+        const b = baseOf(el), off = edgeOffset(el.getBoundingClientRect(), vw, vh);
+        a = el.animate([
+          { transform: b + 'translate(' + off.x + 'px, ' + off.y + 'px)', opacity: 0 },
+          { transform: b + 'translate(0px, 0px)', opacity: 1 },
+        ], { duration: CHROME_MS, delay: delay + i * CHROME_STAGGER, easing: css(EASE_OPEN), fill: 'backwards' });
+      }
+      if (el === D.bar) bar = a;
+      chromeAnims.push(a);
+    }
+    return bar;
+  }
+  /** The chrome leaves by the same edges, from wherever it is. Returns how long to wait before the face flies (none when nothing showed). */
+  function chromeOut(calm: boolean): number {
+    const els = chrome();
+    const now = els.map((el) => { const cs = getComputedStyle(el); return { o: Number(cs.opacity), t: cs.transform }; });
+    for (const a of chromeAnims) a.cancel();
+    chromeAnims = [];
+    const vw = D.el.clientWidth, vh = D.el.clientHeight;
+    let shown = false;
+    els.forEach((el, i) => {
+      const cur = now[i]!;
+      if (cur.o > 0.05) shown = true;
+      if (calm) { chromeAnims.push(el.animate([{ opacity: cur.o }, { opacity: 0 }], { duration: CALM_MS, fill: 'forwards' })); return; }
+      const b = baseOf(el), off = edgeOffset(el.getBoundingClientRect(), vw, vh);
+      chromeAnims.push(el.animate([
+        { transform: cur.t, opacity: cur.o },
+        { transform: b + 'translate(' + off.x + 'px, ' + off.y + 'px)', opacity: 0 },
+      ], { duration: CHROME_OUT_MS, delay: i * CHROME_OUT_STAGGER, easing: 'cubic-bezier(0.4, 0, 1, 1)', fill: 'forwards' }));
+    });
+    return shown && !calm ? CHROME_OUT_MS + CHROME_OUT_STAGGER : 0;
+  }
+
+  // ---- the caption and the title: one shared element ----
+  // The tile's caption becomes the open piece's title (and back): a copy of each, over everything, moves and scales from
+  // one to the other while the two cross-fade; the real ones stay hidden until it is done.
+  const ghostLayer = document.createElement('div');
+  ghostLayer.className = 'lw-ghosts';
+  ghostLayer.setAttribute('aria-hidden', 'true');
+  document.body.appendChild(ghostLayer);
+  disposers.push(() => ghostLayer.remove());
+  let ghosts: { els: HTMLElement[]; anims: Animation[] } | null = null;
+  interface Words { el: HTMLElement; r: DOMRect; fs: number; lh: number }
+  const capWords = (s: Tile): HTMLElement => need<HTMLElement>(s.el, '.lw-t');
+  function wordsOf(el: HTMLElement): Words {
+    const cs = getComputedStyle(el), fs = parseFloat(cs.fontSize) || 16;
+    return { el, r: el.getBoundingClientRect(), fs, lh: parseFloat(cs.lineHeight) || fs * 1.2 };
+  }
+  function copyOf(w: Words): HTMLElement {
+    const g = document.createElement('div');
+    g.className = 'lw-ghost';
+    g.textContent = w.el.textContent ?? '';
+    const cs = getComputedStyle(w.el);
+    for (const p of ['font-family', 'font-size', 'font-weight', 'font-style', 'font-variant', 'letter-spacing', 'line-height', 'color', 'text-transform', 'white-space', 'text-overflow', 'text-align']) g.style.setProperty(p, cs.getPropertyValue(p));
+    g.style.left = w.r.left + 'px';
+    g.style.top = w.r.top + 'px';
+    g.style.width = w.r.width + 'px';
+    g.style.height = w.r.height + 'px';
+    return g;
+  }
+  /** The transform that puts words laid out like `a` where `b` is: the left edges and the first lines' middles together, scaled by type size. */
+  function onto(a: Words, b: Words): string {
+    const k = b.fs / a.fs;
+    return 'translate(' + (b.r.left - a.r.left).toFixed(2) + 'px, ' + (b.r.top + b.lh / 2 - (a.r.top + (k * a.lh) / 2)).toFixed(2) + 'px) scale(' + k.toFixed(4) + ')';
+  }
+  function endGhosts(): void {
+    if (!ghosts) return;
+    for (const a of ghosts.anims) a.cancel();
+    for (const el of ghosts.els) el.remove();
+    ghosts = null;
+    D.title.style.opacity = '';
+  }
+  /** Morph the words `a` into `b` over a flight; `held` (more animations) must end too before the real words show. */
+  function morph(a: Words, b: Words, dur: number, delay: number, ease: readonly number[], held: Array<Promise<unknown>>): void {
+    endGhosts();
+    const ga = copyOf(a), gb = copyOf(b);
+    ghostLayer.appendChild(ga);
+    ghostLayer.appendChild(gb);
+    const opts: KeyframeAnimationOptions = { duration: dur, delay, easing: css(ease), fill: 'both' };
+    const anims = [
+      ga.animate([{ transform: 'none', opacity: 1 }, { opacity: 0, offset: 0.5 }, { transform: onto(a, b), opacity: 0 }], opts),
+      gb.animate([{ transform: onto(b, a), opacity: 0 }, { opacity: 1, offset: 0.5 }, { transform: 'none', opacity: 1 }], opts),
+    ];
+    const mine = { els: [ga, gb], anims };
+    ghosts = mine;
+    Promise.all([...anims.map((x) => x.finished), ...held]).then(() => { if (ghosts === mine) endGhosts(); }, () => {});
+  }
+
+  // ---- stepping: the words change while they are out of sight ----
+  const wordEls = (): HTMLElement[] => [D.meta, D.title, D.sum, D.visit.parentElement as HTMLElement];
+  let swap: { state: 'out' | 'in'; anims: Animation[] } | null = null;
+  function cancelSwap(): void {
+    if (swap) for (const a of swap.anims) a.cancel();
+    swap = null;
+  }
+  /** Fade the words out, change them to the open piece's at zero opacity, fade them in. A step while they are out changes nothing more: the last step wins. */
+  function swapWords(): void {
+    if (swap?.state === 'out') return;
+    const els = wordEls();
+    const from = els.map((el) => Number(getComputedStyle(el).opacity));
+    cancelSwap();
+    const out = els.map((el, i) => el.animate([{ opacity: from[i] }, { opacity: 0 }], { duration: Math.max(1, 140 * from[i]!), easing: 'ease-in', fill: 'forwards' }));
+    const mine: { state: 'out' | 'in'; anims: Animation[] } = { state: 'out', anims: out };
+    swap = mine;
+    out[0]!.finished.then(() => {
+      if (swap !== mine || !current) return;
+      fillDoor(current);
+      for (const a of out) a.cancel();
+      mine.state = 'in';
+      mine.anims = els.map((el) => el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 220, easing: 'ease-out' }));
+      mine.anims[0]!.finished.then(() => { if (swap === mine) swap = null; }, () => {});
+    }, () => {});
+  }
+
+  /** Every move ends where it is headed, now (the window resized, the List shown, the wall taken down). */
+  function endAll(): void {
+    for (const s of tiles) endFlight(s);
+    endGhosts();
+    for (const a of chromeAnims) a.finish();
+  }
+
   function openTile(s: Tile, entry: Entry = 'push'): void {
     if (current || backPending || view !== 'wall' || !matches(s)) return;
+    const calm = reduced();
+    const from = seen(s);
+    // a tile caught in flight has no caption showing to turn into the title
+    const cap = calm || s.flight ? null : wordsOf(capWords(s));
+    kill(s);
+    endGhosts();
+    cancelSwap();
     current = s;
     s.open = true;
-    s.exit = 0;
+    s.leave = false;
+    s.v = { sc: 1, dim: 0 };
     hintEl?.classList.add('lw-gone');
     root.classList.add('lw-locked');
     layout();
@@ -458,8 +878,25 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
     s.el.removeAttribute('tabindex');
     s.el.removeAttribute('role');
     fillDoor(s);
+    // the chrome as it was left (out of sight) goes, so the title is read where it sits
+    for (const a of chromeAnims) a.cancel();
+    chromeAnims = [];
     D.el.inert = false;
     D.el.classList.add('lw-on');
+    place(s, null);
+    if (calm) {
+      // reduced motion: the piece is there at once and fades in, as does its chrome
+      s.el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: CALM_MS });
+      chromeIn(true, 0);
+    } else {
+      fly(s, from, laidOf(s), OPEN_MS, 0, EASE_OPEN);
+      const title = wordsOf(D.title);
+      const bar = chromeIn(false, OPEN_MS * CHROME_AT);
+      if (cap && cap.r.width > 0 && title.r.width > 0) {
+        D.title.style.opacity = '0';
+        morph(cap, title, OPEN_MS, 0, EASE_OPEN, bar ? [bar.finished] : []);
+      }
+    }
     if (entry === 'push') history.pushState({ lwOpen: s.e.id }, '', hashFor(s.e.id));
     // Riding an entry that holds another piece (a click before the engine arrived, on a page reloaded onto a piece): the entry now holds this one.
     else if (entry === 'existing' && (history.state as { lwOpen?: string } | null)?.lwOpen !== s.e.id) history.replaceState({ lwOpen: s.e.id }, '', hashFor(s.e.id));
@@ -470,6 +907,13 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
   function closeTile(fromPop = false): void {
     const s = current;
     if (!s) return;
+    const calm = reduced();
+    const from = seen(s);
+    // the title flies home to the caption only from a bar that is up and settled; otherwise the caption just fades back in
+    const title = !calm && !ghosts && !swap && Number(getComputedStyle(D.bar).opacity) > 0.9 ? wordsOf(D.title) : null;
+    const wait = chromeOut(calm);
+    kill(s);
+    endGhosts();
     current = null;
     s.open = false;
     s.el.classList.remove('lw-open');
@@ -479,11 +923,28 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
     D.el.classList.remove('lw-on');
     D.el.inert = true;
     metaOf = null;
-    clearTimeout(swapTimer);
-    D.bar.classList.remove('lw-swap');
     root.classList.remove('lw-locked');
     clearInert();
     layout();
+    place(s, null);
+    if (calm) s.el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: CALM_MS });
+    else {
+      // the caption waits out of sight until the piece is home, then fades in under the title that flew to it
+      let back: () => void = () => {};
+      const home = new Promise<void>((r) => { back = r; });
+      const capIn = (): void => {
+        s.cap.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 140, easing: 'ease-out' }).finished.then(back, back);
+      };
+      // where the caption's words sit once home (read before the flight's transform applies)
+      const cap = title ? wordsOf(capWords(s)) : null;
+      fly(s, from, laidOf(s), CLOSE_MS, wait, EASE_CLOSE, false, capIn);
+      s.flight?.anims.push(s.cap.animate([{ opacity: 0 }, { opacity: 0 }], { duration: wait + CLOSE_MS, fill: 'forwards' }));
+      if (title && cap && title.r.width > 0 && cap.r.width > 0) {
+        D.title.style.opacity = '0';
+        // the caption's copy stays until the caption itself is back
+        morph(title, cap, CLOSE_MS, wait, EASE_CLOSE, [home]);
+      }
+    }
     if (pushed) {
       pushed = false;
       if (!fromPop) {
@@ -501,35 +962,42 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
     if (!old) return;
     const n = stepTarget(pool(), old, dir);
     if (!n || n === old) return;
-    const f = fullRect();
+    const calm = reduced();
+    const full = fullRect();
+    const fromOld = seen(old);
+    const fromNew = n.flight ? seen(n) : null;
+    kill(old);
+    kill(n);
+    endGhosts();
     old.open = false;
-    old.exit = -dir;
+    old.leave = !calm;
     old.el.classList.remove('lw-open');
     old.el.tabIndex = 0;
     old.el.setAttribute('role', 'button');
     n.open = true;
-    n.exit = 0;
-    n.cur = { x: f.x + dir * f.w, y: f.y, w: f.w, h: f.h };
-    n.cf = 0;
-    n.oa = 1;
+    n.leave = false;
     n.v = { sc: 1, dim: 0 };
     n.el.classList.add('lw-open');
     n.el.removeAttribute('tabindex');
     n.el.removeAttribute('role');
     current = n;
     for (const t of tiles) t.el.inert = t !== n;
-    // The words change under a short fade; the last step wins.
-    clearTimeout(swapTimer);
-    D.bar.classList.add('lw-swap');
-    swapTimer = window.setTimeout(() => {
-      if (current) fillDoor(current);
-      D.bar.classList.remove('lw-swap');
-    }, 180);
+    place(old, full);
+    place(n, full);
+    if (calm) n.el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: CALM_MS });
+    else {
+      // the old piece slides out of the window on one side as the new one slides in from the other
+      const lo = laidOf(n), w = lo.w;
+      fly(old, fromOld, shift(lo, -dir * w), STEP_MS, 0, EASE_OPEN, true);
+      fly(n, fromNew ?? { tile: shift(lo, dir * w), faceH: faceHeight(n) }, lo, STEP_MS, 0, EASE_OPEN);
+    }
+    swapWords();
     D.count.textContent = counterLabel(pool().indexOf(n) + 1, pool().length);
     if (pushed) history.replaceState({ lwOpen: n.e.id }, '', hashFor(n.e.id));
     D.back.focus({ preventScroll: true });
     requestMod(n);
   }
+
 
   on(window, 'keydown', (ev) => {
     if (!current) return;
@@ -913,41 +1381,17 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
       if (ly !== lamp.wy) { lampEl.style.setProperty('--ly', ly + 'px'); lamp.wy = ly; }
     }
 
-    const moving = current !== null || tiles.some((s) => s.exit !== 0);
+    const moving = current !== null || tiles.some((s) => s.leave);
     const full = moving ? fullRect() : null;
     const dark = T.dark;
-    const kg = 1 - Math.exp(-dt * 9), kv = 1 - Math.exp(-dt * 8), ko = 1 - Math.exp(-dt * 7), kh = 1 - Math.exp(-dt * 16);
+    const kv = 1 - Math.exp(-dt * 8), kh = 1 - Math.exp(-dt * 16);
     for (const s of tiles) {
-      const c = s.cur ?? (s.cur = { ...s.wall });
-      // ---- geometry ----
-      let tg: Rect = s.wall;
-      if (s.open) tg = full ?? fullRect();
-      else if (s.exit) { const f = full ?? fullRect(); tg = { x: f.x + s.exit * f.w, y: f.y, w: f.w, h: f.h }; }
-      c.x += (tg.x - c.x) * kg; c.y += (tg.y - c.y) * kg; c.w += (tg.w - c.w) * kg; c.h += (tg.h - c.h) * kg;
-      const gap = Math.abs(tg.x - c.x) + Math.abs(tg.y - c.y) + Math.abs(tg.w - c.w) + Math.abs(tg.h - c.h);
-      if (gap < 0.8) {
-        c.x = tg.x; c.y = tg.y; c.w = tg.w; c.h = tg.h;
-        if (s.exit) { s.exit = 0; Object.assign(c, s.wall); }
-      }
-      const fly = !s.open && (s.exit !== 0 || gap > 1.5);
-      if (fly !== s.flying) { s.flying = fly; s.el.classList.toggle('lw-flying', fly); }
-      const capGoal = s.open ? 0 : 1;
-      s.cf += (capGoal - s.cf) * ko;
-      if (Math.abs(s.cf - capGoal) < 0.004) s.cf = capGoal;
-      const openGoal = s.open ? 1 : 0;
-      s.oa += (openGoal - s.oa) * ko;
-      if (Math.abs(s.oa - openGoal) < 0.004) s.oa = openGoal;
-      const faceH = Math.max(1, c.h - TILE_CAP * s.cf - cardReserve * s.oa);
-      const rad = 10 * (1 - s.oa);
+      // ---- geometry: laid out where its state puts it, once (a move between places is a flight, on the compositor) ----
+      place(s, full);
+      const c = s.cur!;
+      const faceH = faceHeight(s);
       const st = s.el.style;
       const w = s.w;
-      if (sig(c.x) !== w.x) { st.left = sig(c.x) + 'px'; w.x = sig(c.x); }
-      if (sig(c.y) !== w.y) { st.top = sig(c.y) + 'px'; w.y = sig(c.y); }
-      if (sig(c.w) !== w.w) { st.width = sig(c.w) + 'px'; w.w = sig(c.w); }
-      if (sig(c.h) !== w.h) { st.height = sig(c.h) + 'px'; w.h = sig(c.h); }
-      if (sig(faceH) !== w.fh) { s.face.style.height = sig(faceH) + 'px'; w.fh = sig(faceH); }
-      if (sig(s.cf) !== w.cf) { s.cap.style.opacity = String(sig(s.cf)); s.cap.style.transform = 'translateY(' + sig((1 - s.cf) * 10) + 'px)'; w.cf = sig(s.cf); }
-      if (sig(rad) !== w.r) { st.setProperty('--r', sig(rad) + 'px'); w.r = sig(rad); }
 
       // ---- the hovered tile comes forward (nothing bobs at rest) ----
       // One hover signal: the tile swells a touch, and nothing else moves (no lean, no tilting or dimming of the neighbours).
@@ -961,12 +1405,13 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
       }
       // A piece the filter has let go sinks into the wall where it hangs.
       if (fx && !matches(s)) { sc = 0.97; dim = dark ? 0.8 : 0.84; }
-      if (s.open) { sc = 1; dim = 0; }
+      // open or in flight it is its own size: the flight measures from it and lands on it
+      if (s.open || s.flight) { sc = 1; dim = 0; }
       const v = s.v;
       // the swell eases in and out in about 180ms (95% there); the filter's sink keeps the slower ease of its veil
       v.sc += (sc - v.sc) * (fx && !matches(s) ? kv : kh); v.dim += (dim - v.dim) * kv;
       if (Math.abs(sc - v.sc) < 0.0002) v.sc = sc;
-      if (s.open) v.sc = 1;
+      if (s.open || s.flight) v.sc = 1;
       const tf = 'scale(' + v.sc.toFixed(4) + ')';
       if (tf !== w.tf) { st.transform = tf; w.tf = tf; }
       if (sig(v.dim) !== w.dim) { s.veil.style.opacity = String(sig(v.dim)); w.dim = sig(v.dim); }
@@ -976,7 +1421,7 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
       // ---- the lamp on the tile: a lift on its frame and caption, and the shadow it casts away from the lamp ----
       // (never a cast over the picture: the picture is the same with the lamp on and off)
       if (s.cast && s.lift) {
-        const live = lamp.init && fx && !s.open && matches(s);
+        const live = lamp.init && fx && !s.open && !s.flight && matches(s);
         const ck = castAt(s.wall, lamp.x, lamp.y);
         const lg = live ? lampLift(s.wall, lamp.x, lamp.y) : 0, cg = live ? ck.strength : 0;
         s.lit += (lg - s.lit) * kv;
@@ -1002,9 +1447,11 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
       // ---- the miniature: it rests on its rest frame and draws only while awake, or while it eases back to rest ----
       const top = cr.top + c.y;
       const onScreen = top < vh + 140 && top + c.h > -140 && c.x < vw + 40 && c.x + c.w > -40;
-      s.vis = onScreen && (!current || s.open || s.flying);
-      const awake = s.vis && (hov === s || s.open || s.oa > 0 || s.exit !== 0 || (s.focus && !current) || s.lamped);
+      s.vis = onScreen && (!current || s.open || !!s.flight);
+      const awake = s.vis && (hov === s || s.open || !!s.flight || (s.focus && !current) || s.lamped);
       s.awake = awake;
+      // in flight the picture holds the frame it had: no drawing, no resizing until it lands
+      if (s.flight?.freeze) continue;
       const W = Math.round(c.w), H = Math.round(faceH);
       if (W !== s.W || H !== s.H || (s.canvas && s.mini && s.dpr !== dpr)) {
         s.W = W; s.H = H;
@@ -1108,7 +1555,7 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
   disposers.push(() => document.removeEventListener('visibilitychange', onVisibility));
 
   // ---- size ----
-  on(window, 'resize', () => { layout(); });
+  on(window, 'resize', () => { endAll(); layout(); });
   let lastWidth = 0;
   // The wall's own width, and the height of everything above it: a web font landing after mount reflows the words over
   // the wall and moves its top. The box follows by itself (it is the row the page leaves it, lab-wall.css); this places the
@@ -1129,7 +1576,7 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
     for (const s of tiles) {
       s.need = true;
       // a face that landed changes how the type fits: size and draw again, at rest or live
-      if (s.mini && s.W) refresh(s, s.awake);
+      if (s.mini && s.W && !s.flight?.freeze) refresh(s, s.awake);
     }
   };
   if (document.fonts) {
@@ -1178,11 +1625,12 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
       if (next === view) return;
       view = next;
       applyLamp();
-      if (view === 'wall') { layout(); start(); } else { if (current) closeTile(); stop(); }
+      if (view === 'wall') { layout(); start(); } else { if (current) closeTile(); endAll(); stop(); }
     },
     destroy(): void {
       stop();
       if (current) closeTile();
+      endAll();
       for (const d of disposers) d();
       for (const s of tiles) s.el.remove();
     },
