@@ -1284,7 +1284,9 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
     }
     const s = tileFor(id);
     if (!s || s === current) return;
-    if (!current) { openFromLink(id, 'existing'); return; }
+    // Nothing open: a hash alone (an edit, or Back onto a link's entry) opens the piece but does not take the entry over, so closing it leaves the entry and the page where they are.
+    // An entry this page wrote for a piece was already opened by popstate, so it never gets here.
+    if (!current) { openFromLink(id, 'none'); return; }
     if (!matches(s)) showAll();
     const dir: 1 | -1 = tiles.indexOf(s) > tiles.indexOf(current) ? 1 : -1;
     // On the entry the visitor is now on: it holds the piece, if this page wrote it there (Back or Forward), or the hash alone (an edit).

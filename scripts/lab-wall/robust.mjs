@@ -2278,6 +2278,31 @@ for (const id of ['bdl-011', 'bdl-010']) {
     ok(s.cur === null && s.hash === '' && !s.locked, `hash kept: and Esc closes it, the hash gone ${JSON.stringify(s)}`);
     await ctx.close();
   }
+
+  // Back onto a link's own entry (after an edit and a close) reopens the piece, but Esc must close it on /lab/, never leave the page
+  for (const edit of ['bdl-012', 'nope']) {
+    const ctx = await context({ w: 1440, h: 900, scheme: 'dark' });
+    const page = await ctx.newPage();
+    watch(page, 'hash kept back');
+    const away = BASE + '/about/';
+    await page.goto(away);
+    await wait(page, 600);
+    await page.goto(`${URL}#bdl-010`);
+    await wait(page, 2600);
+    await page.evaluate((h) => { location.hash = h; }, edit);
+    await wait(page, 1800);
+    await page.keyboard.press('Escape');
+    await wait(page, 1500);
+    await page.goBack();
+    await wait(page, 2200);
+    let s = await page.evaluate(() => ({ path: location.pathname, hash: location.hash, cur: document.querySelector('.lw-tile.lw-open')?.getAttribute('aria-label') ?? null }));
+    ok(s.path === '/lab/' && s.hash === '#bdl-010' && s.cur !== null, `hash kept: link, edit to #${edit}, Esc, Back reopens the linked piece on /lab/ ${JSON.stringify(s)}`);
+    await page.keyboard.press('Escape');
+    await wait(page, 1500);
+    s = await page.evaluate(() => ({ path: location.pathname, hash: location.hash, cur: document.querySelector('.lw-tile.lw-open')?.getAttribute('aria-label') ?? null }));
+    ok(s.path === '/lab/' && s.hash === '' && s.cur === null, `hash kept: and Esc closes it on /lab/, the page is not left (edit #${edit}) ${JSON.stringify(s)}`);
+    await ctx.close();
+  }
 }
 
 if (errs.length) {
