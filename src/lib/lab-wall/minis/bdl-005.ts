@@ -1,11 +1,12 @@
 /** BDL-005 Cheer and Chatter. Ported from the mockup's spec-a.js. */
 import { TAU, clamp, ease, easeOut, mulberry32, rr } from '../draw';
-import type { Mini, MiniEnv, MiniFactory } from '../types';
+import { NO_INSET } from '../types';
+import type { Inset, Mini, MiniEnv, MiniFactory } from '../types';
 
 export const hint = 'Touch to replay';
 
 const factory: MiniFactory = (env: MiniEnv): Mini => {
-  let W = 0, H = 0, tc = -6.5;
+  let W = 0, H = 0, I: Inset = NO_INSET, tc = -6.5;
   const qr = mulberry32(5), cells = Array.from({ length: 81 }, () => qr() > 0.5);
   for (const [r, k] of [[0, 0], [0, 6], [6, 0]] as const) for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) cells[(r + i) * 9 + k + j] = true;
   const coral = '#e58f7b', ink = '#3a2a26';
@@ -13,7 +14,7 @@ const factory: MiniFactory = (env: MiniEnv): Mini => {
   const arrive = (cyc: number, d: number) => { const a = easeOut(clamp((cyc - d) / 0.8)); const o = 1 - ease(clamp((cyc - 11.6) / 0.9)); return { a: a * o, y: (1 - a) * 26 }; };
   return {
     t0: 0,
-    resize(w, h) { W = w; H = h; },
+    resize(w, h, _dpr, inset = NO_INSET) { W = w; H = h; I = inset; },
     // rest: mid-cycle, every card that fits the box has arrived and none has left (t 0 is 6.5s into the 13s cycle), at every size
     rest() { return 0; },
     // a touch replays: from a frame where every card is up (the rest frame among them) the cards leave through their own fade first,
@@ -33,14 +34,16 @@ const factory: MiniFactory = (env: MiniEnv): Mini => {
       const cyc = (t - tc) % 13;
       // One type unit for the box (9px at the least) sizes every card, so what shows is readable and nothing is wider than the box:
       // the ticket card hangs bottom right, the score toast top left, and the venue TV tile takes the bottom left only where there is room for all three.
+      // Open, the cards keep to the room the controls leave (the inset): the ticket card clears the arrow beside it, the toast hangs under Back and the counter.
       const u = clamp(Math.min(H * 0.07, W * 0.045), 9, 30), m = Math.max(8, Math.min(W, H) * 0.05);
-      const roomy = W >= u * 27 + m * 3 && H >= u * 16 + m * 2;
+      const mL = Math.max(m, I.left), mR = Math.max(m, I.right), mT = Math.max(m, I.top), mB = Math.max(m, I.bottom);
+      const roomy = W >= u * 27 + mL + mR + m && H >= u * 16 + mT + mB;
       // the card and the toast, at rest: the toast shows only where it clears the card (to its left or above it), as the TV tile does with roomy
-      const cardW = Math.min(u * 16.5, W - m * 2), cardH = u * 9.2, cardX = W - cardW - m, cardY = H - cardH - m;
-      const toastH = u * 2.4, toastY = Math.max(m, H * 0.07);
+      const cardW = Math.min(u * 16.5, W - mL - mR), cardH = u * 9.2, cardX = W - cardW - mR, cardY = H - cardH - mB;
+      const toastH = u * 2.4, toastY = Math.max(mT, H * 0.07);
       c.font = `${u}px Spectral, serif`;
-      const toastW = Math.min(toastH * 0.85 + c.measureText('Round 3: Team Fern leads').width + toastH * 0.55, W - m * 2);
-      const toastClear = m + toastW <= cardX - 4 || toastY + toastH <= cardY - 4;
+      const toastW = Math.min(toastH * 0.85 + c.measureText('Round 3: Team Fern leads').width + toastH * 0.55, W - mL - mR);
+      const toastClear = mL + toastW <= cardX - 4 || toastY + toastH <= cardY - 4;
       // A: ticket card
       let q = arrive(cyc, 0.5);
       if (q.a > 0.01) {
@@ -60,7 +63,7 @@ const factory: MiniFactory = (env: MiniEnv): Mini => {
       // B: score toast
       q = arrive(cyc, 2.6);
       if (q.a > 0.01 && toastClear) {
-        const h = toastH, w = toastW, x = m, y = toastY - q.y;
+        const h = toastH, w = toastW, x = mL, y = toastY - q.y;
         c.save(); c.globalAlpha = q.a;
         shadowed(c, () => { rr(c, x, y, w, h, h / 2); c.fillStyle = ink; c.fill(); });
         c.fillStyle = '#8fd19b'; c.beginPath(); c.arc(x + h * 0.5, y + h / 2, h * 0.16, 0, TAU); c.fill();
@@ -70,7 +73,7 @@ const factory: MiniFactory = (env: MiniEnv): Mini => {
       // C: venue TV tile with join code
       q = arrive(cyc, 4.4);
       if (q.a > 0.01 && roomy) {
-        const w = u * 8.4, h = u * 11.2, x = m - q.y, y = H - h - m;
+        const w = u * 8.4, h = u * 11.2, x = mL - q.y, y = H - h - mB;
         c.save(); c.globalAlpha = q.a;
         shadowed(c, () => { rr(c, x, y, w, h, u); c.fillStyle = '#2c2220'; c.fill(); });
         const cell = w * 0.078, qx = x + (w - cell * 9) / 2, qy = y + h * 0.1;

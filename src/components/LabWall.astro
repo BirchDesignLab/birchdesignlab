@@ -88,15 +88,22 @@ const ARROW = 'M7 17 17 7M8 7h9v9';
     <div class="lw-acts">
       <a class="lw-visit" data-lw="visit"><span data-lw="visit-label"></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d={ARROW}/></svg></a>
       <span class="lw-visit lw-soon" data-lw="soon" hidden>Coming soon</span>
-      <span class="lw-try" data-lw="try"></span>
     </div>
   </div>
+  {/* The open piece's "try it" chip: inside the piece, where the engine puts it (wall.ts, placeChip). It takes no touch or click. */}
+  <div class="lw-chip" data-lw="chip" aria-hidden="true"><span class="lw-chip-dot"></span><span data-lw="chip-text"></span></div>
 </div>
 
 <script>
   import { bootLabWall } from '../lib/lab-wall/boot';
 
   bootLabWall();
+
+  // The tiles' entrance plays once: after the List has shown, the wall comes back with its tiles already there (lab-wall.css, .lw-seen).
+  const wall = document.querySelector('[data-lw="wall"]');
+  new MutationObserver(() => {
+    if (document.documentElement.dataset.labView === 'list') wall?.classList.add('lw-seen');
+  }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-lab-view'] });
 </script>
 
 {/* The engine, fetched with the first script instead of after it: this script imports it up front and hands it to

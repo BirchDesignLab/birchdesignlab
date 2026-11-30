@@ -1,7 +1,7 @@
 /** BDL-011 Field Guide: six schools as slices. Ported from the mockup's spec-c.js. */
 import { T, clamp, lerp, rr } from '../draw';
 import type { Mini, MiniFactory } from '../types';
-import { SCHOOLS } from './shared';
+import { SCHOOLS, framed } from './shared';
 
 export const hint = 'Move to widen';
 
@@ -45,4 +45,5 @@ const factory: MiniFactory = (): Mini => {
   };
 };
 
-export default factory;
+// open, the slices run in the room the controls leave them (framed)
+export default framed(factory);
