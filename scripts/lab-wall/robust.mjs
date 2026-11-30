@@ -325,7 +325,7 @@ await drawn(390, 844, 'light', true);
         return { tag: x.tagName, href: x.getAttribute('href'), hidden: x.hidden, text: x.textContent.trim(), soon: document.querySelector('[data-lw=soon]').hidden, tryl: document.querySelector('[data-lw=chip-text]').textContent, meta: document.querySelector('[data-lw=meta]').textContent };
       });
       ok(v.tag === 'A' && v.href === live.href && !v.hidden && v.soon && v.text === 'Visit ' + live.title, 'visit link ' + JSON.stringify(v));
-      ok(v.meta.includes(live.designation + ' · ' + live.kindLabel + ' · ' + live.month), 'meta line has the number, kind and month: ' + v.meta);
+      ok(v.meta.includes(live.kindLabel + ' · ' + live.month + ' · ' + live.designation) && v.meta.endsWith(live.designation), 'meta line has the kind, the month and, last, the number: ' + v.meta);
       await page.keyboard.press('Escape');
       await closed(page, 'after visit check', yOpen);
       await page.mouse.move(1, 1);
@@ -538,9 +538,33 @@ await drawn(390, 844, 'light', true);
       cur: document.querySelector('.lw-tile.lw-open')?.getAttribute('aria-label') ?? null,
     }));
     if (nS > 0 && nE > 0) {
-      await page.click('nav.filter [data-set=study]');
+      { // task 142: the wall has no filter on it: not drawn, no box, nothing in the Tab order
+        const wf = await page.evaluate(() => {
+          const nav = document.querySelector('nav.filter');
+          const cs = getComputedStyle(nav);
+          const r = nav.getBoundingClientRect();
+          return { view: document.documentElement.dataset.labView, display: cs.display, w: r.width, h: r.height, shown: [...nav.querySelectorAll('a')].some((a) => a.getClientRects().length > 0) };
+        });
+        ok(wf.view === 'wall' && wf.display === 'none' && wf.w === 0 && wf.h === 0 && !wf.shown, 'wall: the filter is not on the wall: not drawn, no box ' + JSON.stringify(wf));
+        await page.evaluate(() => document.activeElement.blur());
+        const tabs = [];
+        for (let i = 0; i < rows.length + 30; i++) { await page.keyboard.press('Tab'); tabs.push(await page.evaluate(() => { const a = document.activeElement; return a && a.closest && a.closest('nav.filter') ? 'filter:' + a.textContent.trim() : ''; })); }
+        ok(tabs.every((x) => x === ''), 'wall: Tab never lands in the filter ' + tabs.filter(Boolean).join(','));
+        await page.evaluate(() => document.activeElement.blur());
+      }
+      // The filter is the List's: pick Studies there, and the wall (which has no filter of its own) keeps it.
+      await page.click('[data-lw-view=list]');
       await wait(page, 900);
       let s = await fl();
+      const lf = await page.evaluate(() => { const nav = document.querySelector('nav.filter'); const a = [...nav.querySelectorAll('a')]; return { display: getComputedStyle(nav).display, shown: a.every((x) => x.getClientRects().length > 0), h: Math.min(...a.map((x) => x.getBoundingClientRect().height)) }; });
+      ok(lf.display !== 'none' && lf.shown && lf.h >= 44, 'list: the filter shows, three links, each at least 44px tall ' + JSON.stringify(lf));
+      await page.click('nav.filter [data-set=study]');
+      await wait(page, 600);
+      s = await fl();
+      ok(s.cards === nS, `list: Studies shows ${nS} cards ` + JSON.stringify(s));
+      await page.click('[data-lw-view=wall]');
+      await wait(page, 1500);
+      s = await fl();
       ok(s.out === nE && s.inert === nE, `wall: Studies leaves ${nE} out and inert ` + JSON.stringify(s));
       await shot(page, 'filter-studies');
       const now = await rects(page);
@@ -579,7 +603,7 @@ await drawn(390, 844, 'light', true);
       await page.click('[data-lw-view=list]');
       await wait(page, 900);
       s = await fl();
-      ok(s.cards === nS, `list: Studies shows ${nS} cards ` + JSON.stringify(s));
+      ok(s.cards === nS, `list: Studies still shows ${nS} cards ` + JSON.stringify(s));
       await page.click('nav.filter [data-set=experiment]');
       await wait(page, 600);
       s = await fl();
@@ -588,8 +612,14 @@ await drawn(390, 844, 'light', true);
       await wait(page, 1500);
       s = await fl();
       ok(s.out === nS && s.inert === nS, 'the wall keeps the filter after List: ' + JSON.stringify(s));
+      await page.click('[data-lw-view=list]');
+      await wait(page, 900);
       await page.click('nav.filter [data-set=all]');
-      await wait(page, 1000);
+      await wait(page, 600);
+      s = await fl();
+      ok(s.cards === rows.length, `list: All brings back all ${rows.length} cards ` + s.cards);
+      await page.click('[data-lw-view=wall]');
+      await wait(page, 1500);
       s = await fl();
       ok(s.out === 0 && s.inert === 0, 'All brings everything back ' + JSON.stringify(s));
       const st = await state(page);
@@ -1374,7 +1404,10 @@ for (const w of [1440, 1280]) {
     await wait(page, 600);
     return { heldLive };
   } });
-  ok(!a.seen.heldLive && lateOk(a), `late font ${w}: fonts landed while the engine was held, then it mounted; the top moved and the lower edge held at every read (${lateWhy(a)})`);
+  // Since task 142 the head (headline, sentence, the view row) takes the same lines in the fallback face and in the web face, so the
+  // top has nothing to move when the fonts land at these widths: this case asks only that the lower edge held at every read. The cases
+  // below that still ask for a top that moves are the waived ones (#338).
+  ok(!a.seen.heldLive && a.samples > 0 && a.live && a.span <= 1, `late font ${w}: fonts landed while the engine was held, then it mounted; the lower edge held at every read (${lateWhy(a)})`);
 
   // the engine first, then the fonts: the box follows its top without anyone measuring again
   const b = await lateRuns(LATE_RUNS, `late font engine-first ${w}`, (tag) => lateLoad({ w, tag, run: async (page, g) => {
@@ -1612,7 +1645,10 @@ for (const scheme of ['dark', 'light']) {
     await wait(page, 600);
     const r = await page.evaluate(() => { window.__wake.run = false; return window.__wake; });
     report.push(`${e.id} ${(r.worst * 100).toFixed(1)}%`);
-    if (KEEPS.includes(e.id) && (r.frames < 10 || r.worst > 0.06)) jumps.push(`${e.id} (${(r.worst * 100).toFixed(1)}% of the tile in one frame, ${r.frames} frames)`);
+    // The share is of the tile's own pixels, and a piece's hover answer is one size whatever the tile is: the Bark Engine's reads 5.5% on
+    // a 116px tile and 7.8% on a 101px one (the head's headline, task 142, took the wall's top from 164 to 245px at 1440 by 900). A wipe
+    // is most of the tile in one frame, so the line stays well under that.
+    if (KEEPS.includes(e.id) && (r.frames < 10 || r.worst > 0.1)) jumps.push(`${e.id} (${(r.worst * 100).toFixed(1)}% of the tile in one frame, ${r.frames} frames)`);
   }
   ok(jumps.length === 0, `a hovered tile plays on from its rest frame with no jump: ${KEEPS.join(' ')} (worst frame, every tile: ${report.join(', ')})${jumps.length ? ': ' + jumps.join(' ') : ''}`);
   await ctx.close();
@@ -2301,6 +2337,102 @@ for (const id of ['bdl-011', 'bdl-010']) {
     await wait(page, 1500);
     s = await page.evaluate(() => ({ path: location.pathname, hash: location.hash, cur: document.querySelector('.lw-tile.lw-open')?.getAttribute('aria-label') ?? null }));
     ok(s.path === '/lab/' && s.hash === '' && s.cur === null, `hash kept: and Esc closes it on /lab/, the page is not left (edit #${edit}) ${JSON.stringify(s)}`);
+    await ctx.close();
+  }
+}
+
+// ---------- head and controls (task 142) ----------
+// The wall has a visible headline ("The Lab") and its sentence, one quiet text row for Wall / List beside the hint, no filter on the
+// wall, and no tracked capitals in the wall's words or the open piece's. The open piece's meta line ends with the BDL number.
+{
+  const words = (page) => page.evaluate(() => {
+    const cs = (el) => (el ? getComputedStyle(el) : null);
+    const sty = (sel, found) => { const el = found || document.querySelector(sel); if (!el) return null; const s = cs(el); return { sel, tt: s.textTransform, ls: s.letterSpacing, ff: s.fontFamily.split(',')[0].replace(/['"]/g, '').trim(), fs: parseFloat(s.fontSize) }; };
+    return [
+      sty('.lw-tile .lw-k'), sty('.lw-tile .lw-d'), sty('.lw-tile .lw-o'), sty('.lw-meta'), sty('.lw-count'), sty('.lw-back'), sty('.lw-chip'),
+      sty('.lw-visit'), sty('.lw-talk'), ...[...document.querySelectorAll('.lw-toggle button')].map((b) => sty('.lw-toggle button ' + b.textContent.trim(), b)),
+    ].filter(Boolean);
+  });
+  const tracked = (rows) => rows.filter((r) => r.tt === 'uppercase' || r.tt === 'capitalize' || !(r.ls === 'normal' || parseFloat(r.ls) === 0) || !/^Spectral/.test(r.ff)).map((r) => `${r.sel} ${r.tt} ${r.ls} ${r.ff}`);
+
+  for (const [w, h, touch, scheme] of [[1440, 900, false, 'dark'], [1440, 900, false, 'light'], [900, 700, false, 'dark'], [390, 844, true, 'dark']]) {
+    const ctx = await context({ w, h, scheme, touch });
+    const page = await ctx.newPage();
+    watch(page, `head ${w} ${scheme}`);
+    await settle(page);
+    const hd = await page.evaluate(() => {
+      const h1 = document.querySelector('.lw-h1'), p = document.querySelector('.lab-page > .intro p'), hint = document.querySelector('[data-lw=hint]');
+      const tog = document.querySelector('.lw-toggle'), wall = document.querySelector('[data-lw=wall]');
+      const box = (el) => { const r = el.getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom, w: r.width, h: r.height }; };
+      const hs = getComputedStyle(h1);
+      const bs = [...tog.querySelectorAll('button')].map((b) => { const s = getComputedStyle(b); return { t: b.textContent.trim(), pressed: b.getAttribute('aria-pressed'), bg: s.backgroundColor, bw: s.borderTopWidth, ls: s.letterSpacing, tt: s.textTransform, deco: s.textDecorationLine, h: b.getBoundingClientRect().height, w: b.getBoundingClientRect().width }; });
+      const intro = document.querySelector('.lab-page > .intro');
+      return {
+        view: document.documentElement.dataset.labView, h1: { text: h1.textContent.trim(), fs: parseFloat(hs.fontSize), box: box(h1), clip: hs.clipPath, pos: hs.position }, p: p.textContent.trim(), pb: box(p),
+        introDigits: /\d/.test(intro.textContent), hint: box(hint), tog: box(tog), role: tog.getAttribute('role'), bs, wall: box(wall), sx: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      };
+    });
+    const why = [];
+    if (hd.view !== 'wall') why.push('view ' + hd.view);
+    if (hd.h1.text !== 'The Lab' || hd.h1.box.w < 80 || hd.h1.box.h < 30 || hd.h1.clip !== 'none' || hd.h1.pos === 'absolute') why.push('headline not shown ' + JSON.stringify(hd.h1));
+    if (hd.h1.fs < 32) why.push(`headline only ${hd.h1.fs}px`);
+    if (hd.p !== 'Websites and software, designed and built on the Mississippi Gulf Coast.' || hd.pb.t < hd.h1.box.b - 1) why.push('the sentence is not under the headline');
+    if (hd.introDigits) why.push('a count in the head');
+    if (hd.role !== 'group' || hd.bs.map((b) => b.t + ':' + b.pressed).join(' ') !== 'Wall:true List:false') why.push('view row ' + JSON.stringify(hd.bs));
+    for (const b of hd.bs) {
+      if (b.bg !== 'rgba(0, 0, 0, 0)') why.push(`${b.t} filled (${b.bg})`);
+      if (b.bw !== '0px') why.push(`${b.t} bordered`);
+      if (!(b.ls === 'normal' || parseFloat(b.ls) === 0) || b.tt !== 'none') why.push(`${b.t} tracked or capitals (${b.ls} ${b.tt})`);
+      if (b.h < 44 - 0.5 || b.w < 44 - 0.5) why.push(`${b.t} hit area ${b.w}x${b.h}`);
+      if ((b.deco.includes('underline')) !== (b.pressed === 'true')) why.push(`${b.t}: the current one is not the only one marked (${b.deco})`);
+    }
+    // the row sits with the hint: one line, the hint beside the switch, the wall right under both
+    const rowMid = (hd.tog.t + hd.tog.b) / 2, hintMid = (hd.hint.t + hd.hint.b) / 2;
+    if (Math.abs(rowMid - hintMid) > 14) why.push(`the hint is not on the switch's line (${rowMid.toFixed(0)} vs ${hintMid.toFixed(0)})`);
+    if (hd.wall.t < Math.max(hd.tog.b, hd.hint.b) - 1 || hd.wall.t - Math.max(hd.tog.b, hd.hint.b) > 40) why.push(`the wall is not right under the row (${hd.wall.t.toFixed(0)} vs ${Math.max(hd.tog.b, hd.hint.b).toFixed(0)})`);
+    if (hd.sx > 0) why.push('sideways scroll ' + hd.sx);
+    ok(why.length === 0, `head ${w}x${h} ${scheme}: headline and sentence shown, the view row quiet and beside the hint${why.length ? ': ' + why.join('; ') : ''}`);
+    if (scheme === 'dark' || w === 1440) await shot(page, `head-${w}-${scheme}`);
+
+    // tile captions: sentence case in the body face, no tracking
+    const cap = tracked((await words(page)).filter((r) => /lw-(k|d|o)\b|toggle/.test(r.sel)));
+    ok(cap.length === 0, `caps ${w} ${scheme}: tile captions and the view row are sentence case in Spectral, untracked${cap.length ? ': ' + cap.join('; ') : ''}`);
+
+    // the open piece: the bar, the count pill, Back, the chip, Visit and Talk
+    const rows = await data(page);
+    const live = rows.find((r) => r.id === 'bdl-010' && r.live) ?? rows.find((r) => r.live);
+    const c = await center(page, labelOf(live));
+    if (touch) await page.touchscreen.tap(c.x, c.y);
+    else { await page.mouse.move(c.x, c.y, { steps: 5 }); await page.mouse.click(c.x, c.y); }
+    await wait(page, 2400);
+    const dws = await words(page);
+    const bad = tracked(dws.filter((r) => /^\.lw-(meta|count|back|chip|visit|talk)$/.test(r.sel)));
+    ok(bad.length === 0 && dws.filter((r) => /^\.lw-(meta|count|back|chip|visit|talk)$/.test(r.sel)).length === 6, `caps ${w} ${scheme}: the open bar's meta line, the count pill, Back, the chip, Visit and Talk are sentence case in Spectral, untracked${bad.length ? ': ' + bad.join('; ') : ''}`);
+    const meta = await page.evaluate(() => {
+      const m = document.querySelector('[data-lw=meta]'), id = m.querySelector('.lw-id'), hint = document.querySelector('[data-lw=hint]');
+      return { text: m.textContent, last: m.lastElementChild === id && m.lastChild === id, id: id ? id.textContent : null, color: getComputedStyle(m).color, idColor: id ? getComputedStyle(id).color : null, keys: getComputedStyle(document.querySelector('.lw-keys')).color, hintColor: getComputedStyle(hint).color };
+    });
+    ok(meta.text.endsWith(live.designation) && meta.id === live.designation && meta.last && meta.text.startsWith(live.kindLabel + ' · ' + live.month) || (touch && new RegExp(`^\\d+ of \\d+ · ${live.kindLabel} · ${live.month} · ${live.designation}$`).test(meta.text)),
+      `meta ${w} ${scheme}: the BDL number ends the line, after the kind and the month: ${meta.text}`);
+    ok(meta.color === meta.idColor && meta.color === meta.hintColor, `meta ${w} ${scheme}: the whole line, the number included, is in the muted colour (${meta.color} / ${meta.idColor} / ${meta.hintColor})`);
+    if (w === 1440 && scheme === 'dark') await shot(page, 'caps-open-1440');
+    await page.keyboard.press('Escape');
+    await wait(page, 1300);
+    await ctx.close();
+  }
+
+  { // the filter is the List's: the wall has none, the List keeps it working (the full pass is in "the filter, in both views")
+    const ctx = await context({ w: 1440, h: 900, scheme: 'dark', view: 'list' });
+    const page = await ctx.newPage();
+    watch(page, 'head list');
+    await settle(page);
+    const st = await page.evaluate(() => ({ view: document.documentElement.dataset.labView, nav: getComputedStyle(document.querySelector('nav.filter')).display, h1: document.querySelector('.lw-h1').getBoundingClientRect().height, toggle: [...document.querySelectorAll('.lw-toggle button')].map((b) => b.getAttribute('aria-pressed')).join(' ') }));
+    ok(st.view === 'list' && st.nav !== 'none' && st.h1 > 30 && st.toggle === 'false true', 'head: the List shows its headline, its filter and the view row with List current ' + JSON.stringify(st));
+    await shot(page, 'head-list-1440');
+    await page.click('[data-lw-view=wall]');
+    await wait(page, 1200);
+    const nav = await page.evaluate(() => getComputedStyle(document.querySelector('nav.filter')).display);
+    ok(nav === 'none', 'head: back on the wall the filter is gone again');
     await ctx.close();
   }
 }

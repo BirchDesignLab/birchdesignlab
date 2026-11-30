@@ -665,7 +665,7 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
   };
   /** The tile whose words the door's meta line shows now. */
   let metaOf: Tile | null = null;
-  /** The meta line: "n of N" first on the phone layout (where the count pill is hidden), then the number, kind and month. */
+  /** The meta line: "n of N" first on the phone layout (where the count pill is hidden), then kind and month, and the BDL number last. */
   function writeMeta(s: Tile): void {
     metaOf = s;
     D.meta.textContent = '';
@@ -676,7 +676,11 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
       D.meta.appendChild(n);
       D.meta.appendChild(document.createTextNode(' · '));
     }
-    D.meta.appendChild(document.createTextNode(s.e.designation + ' · ' + s.e.kindLabel + ' · ' + s.e.month));
+    D.meta.appendChild(document.createTextNode(s.e.kindLabel + ' · ' + s.e.month + ' · '));
+    const id = document.createElement('span');
+    id.className = 'lw-id';
+    id.textContent = s.e.designation;
+    D.meta.appendChild(id);
   }
   function fillDoor(s: Tile, chipDelay = 200): void {
     const e = s.e;

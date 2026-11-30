@@ -135,6 +135,73 @@ describe('the words the wall adds', () => {
   });
 });
 
+describe('the head and controls of the wall', () => {
+  const noComments = (p: string): string => readFileSync(join(REPO, p), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  const rulesOf = (css: string): string[] => css.split('}').map((r) => r.trim()).filter(Boolean);
+  const wallRules = rulesOf(noComments('src/styles/lab-wall.css'));
+  const body = (r: string): string => r.slice(r.indexOf('{') + 1);
+
+  it('shows the page headline in the wall: not clipped away, not one pixel wide', () => {
+    const hidden = wallRules.filter((r) => /\.lw-h1/.test(r.split('{')[0]!) && /clip-path|width:\s*1px/.test(r));
+    expect(hidden).toEqual([]);
+    expect(wallRules.some((r) => /^html\[data-lab-view='wall'\] \.lab-page \.lw-h1/.test(r))).toBe(true);
+  });
+
+  it('keeps the headline and its sentence in the head, with no count in it', () => {
+    const intro = doc(readPage('/lab/')).querySelector('.lab-page > .intro');
+    expect(intro?.querySelector('h1')?.text.trim()).toBe('The Lab');
+    expect(intro?.querySelector('p')?.text.trim()).toBe('Websites and software, designed and built on the Mississippi Gulf Coast.');
+    expect(intro?.text ?? '').not.toMatch(/\d/);
+  });
+
+  it('draws the view switch as one quiet row of text: no fill, no border, no tracking, no capitals', () => {
+    const toggle = wallRules.filter((r) => /^\.lw-toggle button/.test(r));
+    expect(toggle.length).toBeGreaterThan(0);
+    for (const r of toggle) {
+      expect(r, r.split('{')[0]).not.toMatch(/text-transform:\s*uppercase|letter-spacing:\s*(var|0\.|[1-9])|background(-color)?:\s*var/);
+    }
+    const base = toggle.find((r) => /^\.lw-toggle button\s*\{/.test(r)) ?? '';
+    expect(base).toMatch(/background:\s*none/);
+    expect(base).toMatch(/border:\s*0/);
+    expect(base).toMatch(/min-height:\s*44px/);
+    expect(base).toMatch(/var\(--font-body\)/);
+  });
+
+  it('keeps the view switch a group of two buttons, Wall pressed first', () => {
+    const t = doc(readPage('/lab/')).querySelector('.lw-toggle');
+    expect(t?.getAttribute('role')).toBe('group');
+    expect(t?.querySelectorAll('button').map((b) => [b.text.trim(), b.getAttribute('aria-pressed')])).toEqual([['Wall', 'true'], ['List', 'false']]);
+  });
+
+  it('sets the wall and the open piece in sentence case: no capitals, no tracking above a hair', () => {
+    const offenders = wallRules.filter((r) => /text-transform:\s*uppercase|letter-spacing:\s*(var\(--tracking|0\.0[3-9]|0\.[1-9])/.test(r));
+    expect(offenders.map((r) => r.split('{')[0]!.trim())).toEqual([]);
+  });
+
+  it('writes the open bar\'s meta line in the body face, muted, without the small-caps class', () => {
+    const meta = doc(readPage('/lab/')).querySelector('[data-lw="meta"]');
+    expect(meta?.getAttribute('class')).toBe('lw-meta');
+    const rule = wallRules.find((r) => /^\.lw-meta\s*\{/.test(r)) ?? '';
+    expect(body(rule)).toMatch(/var\(--font-body\)/);
+    expect(body(rule)).toMatch(/color:\s*var\(--mark-muted\)/);
+  });
+
+  it('ends the meta line with the BDL number, after the kind and the month', () => {
+    const src = readFileSync(join(REPO, 'src', 'lib', 'lab-wall', 'wall.ts'), 'utf8');
+    const at = src.indexOf('function writeMeta');
+    const fn = src.slice(at, src.indexOf('function fillDoor', at));
+    expect(fn.indexOf('s.e.kindLabel')).toBeGreaterThan(-1);
+    expect(fn.indexOf('s.e.month')).toBeGreaterThan(fn.indexOf('s.e.kindLabel'));
+    expect(fn.indexOf('s.e.designation')).toBeGreaterThan(fn.indexOf('s.e.month'));
+  });
+
+  it('hides the filter in the wall view and shows it in the List', () => {
+    const list = noComments('src/styles/lab-list.css');
+    expect(list).toMatch(/html\[data-lab-view='wall'\] \.filter \{\s*display:\s*none;?\s*\}/);
+    expect(list).toMatch(/html:not\(\[data-lab-view='wall'\]\) \.filter \{[^}]*display:\s*flex/);
+  });
+});
+
 describe('the category pages carry no wall', () => {
   for (const route of ['/lab/experiments/', '/lab/studies/']) {
     it(route, () => {
