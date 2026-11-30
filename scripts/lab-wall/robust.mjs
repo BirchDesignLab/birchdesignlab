@@ -552,7 +552,7 @@ await drawn(390, 844, 'light', true);
         ok(tabs.every((x) => x === ''), 'wall: Tab never lands in the filter ' + tabs.filter(Boolean).join(','));
         await page.evaluate(() => document.activeElement.blur());
       }
-      // The filter is the List's: pick Studies there, and the wall (which has no filter of its own) keeps it.
+      // The filter is the List's. The wall draws none, so a set picked on the List must not ride over to it unseen: Wall goes back to All.
       await page.click('[data-lw-view=list]');
       await wait(page, 900);
       let s = await fl();
@@ -565,63 +565,39 @@ await drawn(390, 844, 'light', true);
       await page.click('[data-lw-view=wall]');
       await wait(page, 1500);
       s = await fl();
-      ok(s.out === nE && s.inert === nE, `wall: Studies leaves ${nE} out and inert ` + JSON.stringify(s));
-      await shot(page, 'filter-studies');
+      ok(s.out === 0 && s.inert === 0, 'the wall shows every piece after a List filter: ' + JSON.stringify(s));
       const now = await rects(page);
-      ok(dev(baseline, now) < 4, 'filtered-out tiles stay where they hang, nothing re-laid ' + dev(baseline, now).toFixed(1));
-      const out = await page.evaluate(() => {
-        const t = document.querySelector('.lw-tile.lw-out');
-        const r = t.getBoundingClientRect();
-        return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
-      });
-      await page.mouse.move(out.x, out.y, { steps: 4 });
-      await page.mouse.click(out.x, out.y);
-      await wait(page, 800);
-      s = await fl();
-      ok(s.cur === null, 'a click on a filtered-out tile opens nothing: ' + s.cur);
+      ok(dev(baseline, now) < 4, 'nothing re-laid after a List filter ' + dev(baseline, now).toFixed(1));
       const seen = [];
       await page.evaluate(() => document.activeElement.blur());
-      for (let i = 0; i < nS + 24; i++) { await page.keyboard.press('Tab'); seen.push(await page.evaluate(() => document.activeElement.getAttribute('aria-label') || '')); }
+      for (let i = 0; i < rows.length + 24; i++) { await page.keyboard.press('Tab'); seen.push(await page.evaluate(() => document.activeElement.getAttribute('aria-label') || '')); }
       const tabbed = [...new Set(seen.filter((x) => x.startsWith('Open ')))];
-      ok(tabbed.length === nS && tabbed.every((l) => rows.some((e) => e.kind === 'study' && labelOf(e) === l)), `Tab reaches only the ${nS} studies: ` + tabbed.join(', '));
-      const a = await center(page, tabbed[0]);
-      await page.mouse.click(a.x, a.y);
-      await wait(page, 1400);
-      const names = [];
-      for (let i = 0; i < nS + 1; i++) {
-        names.push(await page.evaluate(() => document.querySelector('.lw-tile.lw-open').getAttribute('aria-label')));
-        await page.keyboard.press('ArrowRight');
-        await wait(page, 900);
-      }
-      ok(names[0] === names[nS] && new Set(names).size === nS, 'the arrows stay inside the set: ' + names.join(' > '));
-      const cnt = await page.evaluate(() => document.querySelector('[data-lw=count]').textContent);
-      ok(new RegExp(` of ${nS}$`).test(cnt), 'the counter stays inside the filter: ' + cnt);
-      await shot(page, 'filter-open');
-      await page.keyboard.press('Escape');
-      await wait(page, 1200);
+      ok(tabbed.length === rows.length, `Tab reaches all ${rows.length} pieces after a List filter: ${tabbed.length}`);
+      await page.evaluate(() => document.activeElement.blur());
       await page.mouse.move(1, 1);
       await page.click('[data-lw-view=list]');
       await wait(page, 900);
       s = await fl();
-      ok(s.cards === nS, `list: Studies still shows ${nS} cards ` + JSON.stringify(s));
-      await page.click('nav.filter [data-set=experiment]');
-      await wait(page, 600);
-      s = await fl();
-      ok(s.cards === nE, `list: Experiments shows ${nE} ` + s.cards);
-      await page.click('[data-lw-view=wall]');
-      await wait(page, 1500);
-      s = await fl();
-      ok(s.out === 0 && s.inert === 0, 'the wall shows every piece after a List filter: ' + JSON.stringify(s));
-      await page.click('[data-lw-view=list]');
-      await wait(page, 900);
-      await page.click('nav.filter [data-set=all]');
-      await wait(page, 600);
-      s = await fl();
-      ok(s.cards === rows.length, `list: All brings back all ${rows.length} cards ` + s.cards);
+      const allOn = await page.evaluate(() => document.querySelector('nav.filter [data-set=all]')?.getAttribute('aria-current') ?? document.querySelector('.catalog')?.dataset.filter ?? '');
+      ok(s.cards === rows.length, `list: back from the wall, the List is on All too (${rows.length} cards, so the reset is visible, not hidden): ` + s.cards + ' ' + allOn);
       await page.click('[data-lw-view=wall]');
       await wait(page, 1500);
       s = await fl();
       ok(s.out === 0 && s.inert === 0, 'All brings everything back ' + JSON.stringify(s));
+      { // first mount: remembered view List, a set picked before the engine arrives, then Wall: the wall still starts on All
+        const c2 = await context({ w: 1440, h: 900, scheme: 'dark', view: 'list' });
+        const p2 = await c2.newPage();
+        watch(p2, 'filter first mount');
+        await p2.goto(URL);
+        await wait(p2, 900);
+        await p2.click('nav.filter [data-set=study]');
+        await wait(p2, 400);
+        await p2.click('[data-lw-view=wall]');
+        await wait(p2, 3000);
+        const f2 = await p2.evaluate(() => ({ view: document.documentElement.dataset.labView, out: document.querySelectorAll('.lw-tile.lw-out').length, inert: [...document.querySelectorAll('.lw-tile')].filter((t) => t.inert).length, tiles: document.querySelectorAll('.lw-tile').length }));
+        ok(f2.view === 'wall' && f2.tiles > 0 && f2.out === 0 && f2.inert === 0, 'first mount on the wall after a List filter: every piece shown ' + JSON.stringify(f2));
+        await c2.close();
+      }
       const st = await state(page);
       ok(st.sx <= 0, 'no sideways scroll after filtering: ' + st.sx);
     } else {

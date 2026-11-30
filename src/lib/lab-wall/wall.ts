@@ -1750,6 +1750,9 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
     filt = readFilter(catalogEl?.dataset.filter);
     applyFilter();
   }
+  // Mounted straight onto the wall with a List filter set (a visitor whose remembered view was List picked a set, then Wall,
+  // before the engine had arrived): the wall draws no filter, so it starts on All, as setView('wall') does later on.
+  if (view === 'wall' && filt !== 'all') showAll();
   if (opts.open) openFromLink(opts.open, opts.entry ?? 'none');
 
   return {
