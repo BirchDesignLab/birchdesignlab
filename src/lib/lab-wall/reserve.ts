@@ -113,9 +113,9 @@ export const RESERVE_INLINE = `(function () {
       w.style.height = (base + Math.ceil(spill.length / perRow) * spR * (ch + gap)) + 'px';
       w.style.minHeight = '0';
     }
-    // where the lamp first hangs (lamp.ts, lampStart): the load reveal spreads out from it
+    // where the load reveal starts (layout.ts, revealStart): it spreads out from here
     var wtop = w.getBoundingClientRect().top;
-    // (a wall taller than the window keeps the lamp in the window: lamp.ts, inView)
+    // (a wall taller than the window keeps the start in the window: layout.ts, inView)
     var ih = window.innerHeight, y0 = (S.ratio === null ? Math.max(base, ih - wtop) : base) * 0.36;
     startAt = { x: w.clientWidth * 0.64, y: kindNow === 'phone' ? ih * 0.45 - wtop : Math.min(Math.max(y0, -wtop + ih * 0.2), -wtop + ih * 0.7) };
     var cells = {};
@@ -156,7 +156,7 @@ export const RESERVE_INLINE = `(function () {
     }
   } catch (e) { hung = []; /* the engine builds the tiles when it arrives */ }
   fit();
-  // The load reveal: each tile fades in by its distance from the lamp's starting point, nearest first (lamp.ts, revealSteps).
+  // The load reveal: each tile fades in by its distance from the reveal's start, nearest first (layout.ts, revealSteps).
   // And each miniature's rest frame as a picture under where its canvas will go, so the face is never blank.
   try {
     var scheme = doc.documentElement.getAttribute('data-scheme') === 'light' ? 'light' : 'dark';

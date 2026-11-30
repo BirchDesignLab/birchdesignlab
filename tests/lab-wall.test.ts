@@ -5,7 +5,7 @@ import {
   VIEW_KEY, counterLabel, hashFor, idFromHash, inFilter, readFilter, readView, stepTarget, tryLine, writeView,
 } from '../src/lib/lab-wall/model';
 import { bestLines, fit, per } from '../src/lib/lab-wall/minis/shared';
-import { LAMP_INNER, LIT_SLEEP, LIT_WAKE, lingerRound, litCover, revealSteps } from '../src/lib/lab-wall/lamp';
+import { revealSteps } from '../src/lib/lab-wall/layout';
 import { MINI_IDS } from '../src/lib/lab-wall/minis';
 import { POSTER_IDS, posterSrc } from '../src/lib/lab-wall/reserve';
 import { detail as bayouDetail } from '../src/lib/lab-wall/minis/bdl-009';
@@ -149,36 +149,8 @@ describe('fitting a miniature\'s type to its box', () => {
   });
 });
 
-describe('the wall at rest, and what the lamp wakes', () => {
-  it('counts a small tile lit when about half of it is under the pool, and a big one when about half the pool is on it', () => {
-    const small = { x: 0, y: 0, w: 200, h: 120 };
-    expect(litCover(small, 100, 60)).toBeGreaterThan(0.97);
-    expect(litCover(small, 100, 60 + LAMP_INNER + 200)).toBe(0);
-    // the pool beside the tile: a sliver lit, not enough to wake it; nearer, enough
-    const beside = litCover(small, 200 + LAMP_INNER * 0.75, 60);
-    expect(beside).toBeGreaterThan(0.02);
-    expect(beside).toBeLessThan(LIT_SLEEP);
-    expect(litCover(small, 200 + LAMP_INNER * 0.4, 60)).toBeGreaterThan(LIT_WAKE);
-    const big = { x: 0, y: 0, w: 900, h: 700 };
-    expect(litCover(big, 450, 350)).toBeGreaterThan(0.97);
-    expect(litCover(big, 0, 0)).toBeGreaterThan(0.2);
-    expect(litCover(big, 0, 0)).toBeLessThan(LIT_WAKE);
-    expect(LIT_SLEEP).toBeLessThan(LIT_WAKE);
-  });
-  it('lingers on the lead and the three secondary tiles twice as often as the rest, and on every tile in a round', () => {
-    const areas = [
-      { id: 'lead', area: 100 }, { id: 's1', area: 50 }, { id: 's2', area: 48 }, { id: 's3', area: 46 },
-      { id: 'm1', area: 20 }, { id: 'm2', area: 19 }, { id: 'x1', area: 5 },
-    ];
-    const round = lingerRound(areas);
-    expect(round[0]).toBe('lead');
-    for (const a of areas) expect(round).toContain(a.id);
-    const n = (id: string) => round.filter((x) => x === id).length;
-    for (const big of ['lead', 's1', 's2', 's3']) expect(n(big)).toBeGreaterThanOrEqual(2 * n('m1'));
-    for (let i = 1; i < round.length; i++) expect(round[i]).not.toBe(round[i - 1]);
-    expect(lingerRound(areas.slice(0, 3))).toEqual(['lead', 's1', 's2']);
-  });
-  it('reveals tiles nearest the lamp first', () => {
+describe('the wall at rest', () => {
+  it('reveals tiles nearest the start of the reveal first', () => {
     const steps = revealSteps({ a: { x: 0, y: 0, w: 10, h: 10 }, b: { x: 100, y: 0, w: 10, h: 10 }, c: { x: 40, y: 0, w: 10, h: 10 } }, { x: 105, y: 5 });
     expect(steps).toEqual({ b: 0, c: 1, a: 2 });
   });
@@ -246,44 +218,24 @@ describe('waking a tile from its rest frame', () => {
   }
 });
 
-describe('the lamp lights instead of darkening (lab-wall.css)', () => {
+describe('the wall has no lamp (lab-wall.css)', () => {
   const css = readFileSync(join(__dirname, '..', 'src', 'styles', 'lab-wall.css'), 'utf8');
-  const rule = (sel: string): string => {
-    const i = css.indexOf(sel + ' {');
-    expect(i, sel).toBeGreaterThan(-1);
-    return css.slice(i, css.indexOf('}', i));
-  };
 
-  it('has no dusk, no multiply veil, no zero-offset rim, and no blend mode on the lamp at all', () => {
+  it('has no lamp, pool, cast, lift or bulb rules, no dusk, no rim and no blend mode', () => {
+    expect(css).not.toMatch(/lw-lamp|lw-pool|lw-glide|lw-cast|lw-lift|lw-bulb|data-lab-lamp/);
     expect(css).not.toMatch(/lw-dusk/);
     expect(css).not.toMatch(/lw-rim/);
     expect(css).not.toMatch(/mix-blend-mode/);
-    // the lamp layer is under the tiles: it has no z-index of its own to rise over them
-    expect(rule('.lw-lamp')).not.toMatch(/z-index/);
   });
-  it('has a pool at half strength where the wake threshold is, and gone past the glow\'s edge', () => {
-    for (const sel of ['.lw-pool-d', '.lw-pool-l']) {
-      const g = rule(sel);
-      const stops = [...g.matchAll(/rgb\(\d+ \d+ \d+ \/ ([0-9.]+)\) (\d+)(?:px)?/g)].map((m) => ({ a: Number(m[1]), r: Number(m[2]) }));
-      const peak = stops.find((s) => s.r === 0)!.a;
-      const at = stops.find((s) => s.r === LAMP_INNER)!;
-      expect(at.a / peak, `${sel} at ${LAMP_INNER}px`).toBeGreaterThan(0.4);
-      expect(at.a / peak, `${sel} at ${LAMP_INNER}px`).toBeLessThan(0.6);
-      expect(stops.find((s) => s.r === 760)!.a).toBe(0);
-      expect(stops.map((s) => s.a)).toEqual([...stops.map((s) => s.a)].sort((a, b) => b - a));
-    }
+  it('keeps the light scheme standing tile shadow whole (no lamped variant takes it away)', () => {
+    expect(css).toMatch(/:root\[data-scheme='light'\] \.lw-tile \{ box-shadow: 0 14px 26px -18px/);
+    expect(css).not.toMatch(/lw-lamped/);
   });
-  it('moves the pool and the shadows by transform and opacity, not by layout', () => {
-    expect(rule('.lw-glide')).toMatch(/transform: translate3d\(var\(--lx\), var\(--ly\), 0\)/);
-    expect(rule('.lw-cast')).toMatch(/will-change: transform, opacity/);
-    expect(rule('.lw-cast')).toMatch(/filter: blur\(/);
-  });
-  it('fades the wall\'s colour and the pool out at the capped wall\'s edges, only where the wall is capped', () => {
+  it('fades the wall colour out at the capped wall edges, only where the wall is capped', () => {
     expect(css).toMatch(/@media \(min-width: 1521px\)[^{]*\{[^}]*--lw-fade: clamp\(0px, calc\(\(100vw - 1520px\) \* 100\), 180px\)/);
-    expect(css).toMatch(/\.lw-wall::before, \.lw-lamp \{[^}]*mask-image: linear-gradient\(90deg, transparent 0, #000 var\(--lw-fade\)/);
+    expect(css).toMatch(/\.lw-wall::before \{[^}]*mask-image: linear-gradient\(90deg, transparent 0, #000 var\(--lw-fade\)/);
   });
-  it('shows the bulb in both schemes on every screen', () => {
-    expect(css).toMatch(/html\[data-lab-view='wall'\] \.lw-bulb \{ display: grid; \}/);
-    expect(css).not.toMatch(/:not\(\[data-scheme='light'\]\) \.lw-bulb/);
+  it('still defines --lw-glow, the colour of the List lit Portal card', () => {
+    expect(css).toMatch(/:root \{ --lw-glow: 255 222 160; \}/);
   });
 });

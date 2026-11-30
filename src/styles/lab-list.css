@@ -141,7 +141,7 @@ html[data-lab-view='wall'] .filter a[aria-current='true'] {
 }
 
 /* The one lit card in an unlit list: the Portal, the Lab's lead piece. It keeps
-   its date slot and its size; its picture takes a 1px frame in the wall's lamp
+   its date slot and its size; its picture takes a 1px frame in the wall's glow
    colour (--lw-glow, lab-wall.css; the fallback is the same value, for the
    category pages that do not load the wall) and a soft warm glow. The glow is
    still, so it stays under reduced motion. */

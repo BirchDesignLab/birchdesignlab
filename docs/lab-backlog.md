@@ -66,6 +66,7 @@ BDL-004 originally reserved the Painting. Reassigned 2026-07-16: the Loom took 0
 - **A new Lab entry** shows as a still tile (its picture, or its title) in a spill row under the mosaic until it gets a miniature and a place in the two layout maps (`src/lib/lab-wall/layout.ts`, desktop and phone, plus the registry in `minis/index.ts`). It never breaks the wall.
 - **After any change to the wall, run `scripts/lab-wall/robust.mjs`** against a build (`BASE=http://localhost:4400 node scripts/lab-wall/robust.mjs`; see its header). It drives GPU Chromium the way a careless hand would and exits 1 on any failure.
 - **A link to a piece** (`/lab/#bdl-007`) opens it over the wall; the entry becomes plain `/lab/`, so Back leaves the page in one press.
+- **Lamp binned (11-30-26, #340):** the light on the wall did not work; removed with its toggle. Do not bring it back without a new design.
 
 Open work: [#138](https://github.com/BirchDesignLab/birchdesignlab/issues/138).
 
