@@ -611,7 +611,7 @@ await drawn(390, 844, 'light', true);
       await page.click('[data-lw-view=wall]');
       await wait(page, 1500);
       s = await fl();
-      ok(s.out === nS && s.inert === nS, 'the wall keeps the filter after List: ' + JSON.stringify(s));
+      ok(s.out === 0 && s.inert === 0, 'the wall shows every piece after a List filter: ' + JSON.stringify(s));
       await page.click('[data-lw-view=list]');
       await wait(page, 900);
       await page.click('nav.filter [data-set=all]');

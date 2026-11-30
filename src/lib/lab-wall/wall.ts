@@ -1756,7 +1756,8 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
     setView(next: View): void {
       if (next === view) return;
       view = next;
-      if (view === 'wall') { layout(); start(); } else { if (current) closeTile(); endAll(); stop(); }
+      // The wall draws no filter, so a List filter must not ride over to it unseen: back to All.
+      if (view === 'wall') { if (filt !== 'all') showAll(); layout(); start(); } else { if (current) closeTile(); endAll(); stop(); }
     },
     destroy(): void {
       stop();
