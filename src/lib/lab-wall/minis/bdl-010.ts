@@ -1,6 +1,7 @@
 /** BDL-010 The Portal: the frame crosses between schools. Ported from the mockup's spec-c.js. */
 import { TAU, clamp, easeOut, rr } from '../draw';
-import type { Mini, MiniFactory } from '../types';
+import { NO_INSET } from '../types';
+import type { Inset, Mini, MiniFactory } from '../types';
 import { SCHOOLS } from './shared';
 
 export const hint = 'Move to cross styles';
@@ -8,11 +9,11 @@ export const hint = 'Move to cross styles';
 type Portal = { to: number; t0: number; x: number; y: number };
 
 const factory: MiniFactory = (): Mini => {
-  let W = 0, H = 0, cur = 0, portal: Portal | null = null, nextAuto = 5.2;
+  let W = 0, H = 0, I: Inset = NO_INSET, cur = 0, portal: Portal | null = null, nextAuto = 5.2;
   const go = (to: number, t: number, x: number, y: number) => { if (portal) cur = portal.to; portal = { to, t0: t, x, y }; };
   return {
     t0: 0,
-    resize(w, h) { W = w; H = h; },
+    resize(w, h, _dpr, inset = NO_INSET) { W = w; H = h; I = inset; },
     // rest: one complete design style card (Bauhaus, which composes for wide and tall boxes alike), no crossing under way, at every size
     rest() { return 0; },
     draw(c, t, _dt, p) {
@@ -32,9 +33,12 @@ const factory: MiniFactory = (): Mini => {
       const shown = now ? now.to : cur, fs = clamp(H * 0.036, 10, 14);
       c.font = `${fs}px Marcellus, serif`; const label = `${shown + 1} / 6  ${SCHOOLS[shown]!.n}`;
       const lw = c.measureText(label).width + 22;
-      rr(c, 14, 14, lw, fs * 2.1, fs * 1.05); c.fillStyle = 'rgba(15,12,10,.62)'; c.fill();
-      c.fillStyle = '#fff'; c.textBaseline = 'middle'; c.fillText(label, 14 + 11, 14 + fs * 1.05 + 1);
-      for (let i = 0; i < 6; i++) { const zx = (i + 0.5) * (W / 6), on = i === shown; c.fillStyle = on ? 'rgba(255,255,255,.95)' : 'rgba(255,255,255,.45)'; rr(c, zx - (on ? 14 : 7), H - 12, on ? 28 : 14, 3, 1.5); c.fill(); c.fillStyle = 'rgba(0,0,0,.25)'; }
+      // open, the caption hangs under Back and the counter, clear of them (the inset); the style card behind it runs full bleed
+      const lx = Math.max(14, I.left), ly = Math.max(14, I.top);
+      rr(c, lx, ly, lw, fs * 2.1, fs * 1.05); c.fillStyle = 'rgba(15,12,10,.62)'; c.fill();
+      c.fillStyle = '#fff'; c.textBaseline = 'middle'; c.fillText(label, lx + 11, ly + fs * 1.05 + 1);
+      const ty = H - Math.max(12, I.bottom);
+      for (let i = 0; i < 6; i++) { const zx = (i + 0.5) * (W / 6), on = i === shown; c.fillStyle = on ? 'rgba(255,255,255,.95)' : 'rgba(255,255,255,.45)'; rr(c, zx - (on ? 14 : 7), ty, on ? 28 : 14, 3, 1.5); c.fill(); c.fillStyle = 'rgba(0,0,0,.25)'; }
     },
   };
 };

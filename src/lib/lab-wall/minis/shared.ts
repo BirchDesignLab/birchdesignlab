@@ -3,10 +3,57 @@
  * (008, 009), its text and bar helpers, and the six school title cards
  * (010, 011).
  */
-import { TAU, clamp, mulberry32, rr } from '../draw';
-import type { Mini, MiniEnv, MiniFactory } from '../types';
+import { T, TAU, clamp, mulberry32, rr } from '../draw';
+import { NO_INSET } from '../types';
+import type { Inset, Mini, MiniEnv, MiniFactory, Pointer } from '../types';
 
 type Ctx = CanvasRenderingContext2D;
+
+/* ---------------- a composition that keeps inside the room the controls leave it ---------------- */
+
+/**
+ * A miniature whose whole picture is its content (a page, a diagram, a row of cards) opens inside the room its controls leave it
+ * (Back and the counter above, the arrows beside): the inner miniature is sized to that room and drawn clipped to it, on the
+ * face's own colour. On the wall, with no inset, it is the inner miniature as it was. The pointer reaches the inner one as a
+ * share of the room, so a piece still answers where it is touched.
+ */
+export function framed(make: MiniFactory): MiniFactory {
+  return (env: MiniEnv): Mini => {
+    const inner = make(env);
+    let W = 0, H = 0, I: Inset = NO_INSET, w = 0, h = 0;
+    const q: Pointer = { x: 0, y: 0, tx: 0, ty: 0, a: 0 };
+    const held = (): boolean => I.top + I.right + I.bottom + I.left > 0;
+    const into = (p: Pointer): Pointer => {
+      if (!held()) return p;
+      q.x = clamp((p.x * W - I.left) / w); q.y = clamp((p.y * H - I.top) / h);
+      q.tx = clamp((p.tx * W - I.left) / w); q.ty = clamp((p.ty * H - I.top) / h);
+      q.a = p.a;
+      return q;
+    };
+    const out: Mini = {
+      resize(bw, bh, dpr, inset = NO_INSET) {
+        W = bw; H = bh; I = inset;
+        w = held() ? Math.max(1, bw - I.left - I.right) : bw;
+        h = held() ? Math.max(1, bh - I.top - I.bottom) : bh;
+        inner.resize(w, h, dpr);
+      },
+      draw(c, t, dt, p) {
+        if (!held()) { inner.draw(c, t, dt, p); return; }
+        c.fillStyle = T.raised; c.fillRect(0, 0, W, H);
+        c.save();
+        c.beginPath(); c.roundRect(I.left, I.top, w, h, 10); c.clip();
+        c.translate(I.left, I.top);
+        inner.draw(c, t, dt, into(p));
+        c.restore();
+      },
+    };
+    if (inner.t0 !== undefined) out.t0 = inner.t0;
+    const { rest, enter } = inner;
+    if (rest) out.rest = (size) => rest.call(inner, size);
+    if (enter) out.enter = (p, t) => enter.call(inner, into(p), t);
+    return out;
+  };
+}
 
 /* ---------------- a page that reads itself (008, 009) ---------------- */
 

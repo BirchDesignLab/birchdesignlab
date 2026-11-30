@@ -322,7 +322,7 @@ await drawn(390, 844, 'light', true);
       await wait(page, 1400);
       const v = await page.evaluate(() => {
         const x = document.querySelector('[data-lw=visit]');
-        return { tag: x.tagName, href: x.getAttribute('href'), hidden: x.hidden, text: x.textContent.trim(), soon: document.querySelector('[data-lw=soon]').hidden, tryl: document.querySelector('[data-lw=try]').textContent, meta: document.querySelector('[data-lw=meta]').textContent };
+        return { tag: x.tagName, href: x.getAttribute('href'), hidden: x.hidden, text: x.textContent.trim(), soon: document.querySelector('[data-lw=soon]').hidden, tryl: document.querySelector('[data-lw=chip-text]').textContent, meta: document.querySelector('[data-lw=meta]').textContent };
       });
       ok(v.tag === 'A' && v.href === live.href && !v.hidden && v.soon && v.text === 'Visit ' + live.title, 'visit link ' + JSON.stringify(v));
       ok(v.meta.includes(live.designation + ' · ' + live.kindLabel + ' · ' + live.month), 'meta line has the number, kind and month: ' + v.meta);
@@ -1858,6 +1858,259 @@ for (const id of ['bdl-011', 'bdl-010']) {
     await settle(page);
     const m = await page.evaluate(() => { const wl = document.querySelector('.lw-wall'); const r = wl.getBoundingClientRect(); return { bg: getComputedStyle(wl, '::before').maskImage, lamp: getComputedStyle(document.querySelector('.lw-lamp')).maskImage, l: r.left, w: r.width }; });
     ok(want ? m.bg.includes('linear-gradient') && m.lamp.includes('linear-gradient') && m.l > 100 : m.bg === 'none' && m.lamp === 'none', `${w}: the wall's colour and the lamp's pool ${want ? 'fade out at the capped wall edges' : 'have no mask when the wall fills the window'} (wall ${m.l.toFixed(0)}..${(m.l + m.w).toFixed(0)}, mask ${m.bg.slice(0, 24)})`);
+    await ctx.close();
+  }
+}
+
+// ---------- an open piece says "try me": still until the first input, a chip, room for the controls ----------
+// Task 14. An opened piece shows its open frame and holds it until the visitor moves over it, touches it or presses on it;
+// a small chip inside the piece says what to do and fades with the first input; Back, the counter and the arrows never
+// cover what the piece draws (wall.ts, measureInset: the room is written on the door as --lw-in-*); Back and the arrows
+// have a hit area of at least 44 by 44; and the tiles' entrance plays once, not again on every switch back from the List.
+{
+  /** The open piece, its chip and its controls, as they are on screen now. */
+  const openState = (page) => page.evaluate(() => {
+    const door = document.querySelector('.lw-door');
+    const tile = document.querySelector('.lw-tile.lw-open');
+    if (!tile) return null;
+    const box = (el) => { const b = el.getBoundingClientRect(); return { l: b.left, t: b.top, r: b.right, b: b.bottom }; };
+    const shown = (el) => getComputedStyle(el).display !== 'none';
+    const chip = document.querySelector('[data-lw=chip]');
+    const cs = getComputedStyle(chip);
+    const px = (n) => parseFloat(door.style.getPropertyValue(n));
+    const rgba = (css) => { const c = document.createElement('canvas').getContext('2d'); c.clearRect(0, 0, 1, 1); c.fillStyle = css; c.fillRect(0, 0, 1, 1); return [...c.getImageData(0, 0, 1, 1).data]; };
+    const lum = (c) => { const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(c[0]) + 0.7152 * f(c[1]) + 0.0722 * f(c[2]); };
+    const fg = rgba(cs.color), bg = rgba(cs.backgroundColor);
+    const hi = Math.max(lum(fg), lum(bg)), lo = Math.min(lum(fg), lum(bg));
+    const face = box(tile.querySelector('.lw-face'));
+    const dw = door.clientWidth;
+    const inset = { t: px('--lw-in-top'), r: px('--lw-in-right'), b: px('--lw-in-bottom'), l: px('--lw-in-left') };
+    const ctl = {};
+    for (const k of ['back', 'prev', 'next']) ctl[k] = box(document.querySelector(`[data-lw=${k}]`));
+    const countBox = document.querySelector('[data-lw=count]').parentElement;
+    if (shown(countBox)) ctl.count = box(countBox);
+    return {
+      id: location.hash.slice(1), played: door.classList.contains('lw-played'), still: !tile.querySelector('canvas'),
+      chip: { text: chip.textContent.trim(), op: Number(cs.opacity), fs: parseFloat(cs.fontSize), box: box(chip), contrast: (hi + 0.05) / (lo + 0.05), pe: cs.pointerEvents, pulse: getComputedStyle(chip.querySelector('.lw-chip-dot'), '::after').animationName },
+      face, dw, inset, content: { l: inset.l, t: face.t + inset.t, r: dw - inset.r, b: face.b - inset.b }, ctl, bar: box(document.querySelector('[data-lw=bar]')),
+    };
+  });
+  const hits = (a, b) => a.l < b.r && b.l < a.r && a.t < b.b && b.t < a.b;
+  /** A fingerprint of the open piece's canvas (null for a piece with none), to tell a frame that moved from one that did not. */
+  const frameHash = (page) => page.evaluate(() => {
+    const c = document.querySelector('.lw-tile.lw-open canvas.lw-drawn:not(.lw-shot)');
+    if (!c) return null;
+    const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+    let h = 2166136261;
+    for (let i = 0; i < d.length; i += 7) h = Math.imul(h ^ d[i], 16777619) >>> 0;
+    return h;
+  });
+  const openFirst = async (page, rows, touch = false) => {
+    const c = await center(page, labelOf(rows[0]));
+    if (touch) await page.touchscreen.tap(c.x, c.y);
+    else { await page.mouse.move(c.x, c.y, { steps: 5 }); await page.mouse.click(c.x, c.y); }
+    await wait(page, 1700);
+    return c;
+  };
+
+  { // open-still: every piece, opened and stepped to, holds still for five seconds with no input; the chip is up and the piece is not played
+    const ctx = await context({ w: 1440, h: 900, scheme: 'dark' });
+    const page = await ctx.newPage();
+    watch(page, 'try open-still');
+    await settle(page);
+    const rows = await data(page);
+    await openFirst(page, rows);
+    const moved = [], noChip = [], played = [];
+    for (let i = 0; i < rows.length; i++) {
+      const a = await frameHash(page);
+      await wait(page, 5000);
+      const b = await frameHash(page);
+      const st = await openState(page);
+      if (a !== b) moved.push(st.id);
+      if (!(st.chip.op > 0.95 && st.chip.text)) noChip.push(st.id);
+      if (st.played) played.push(st.id);
+      if (i < rows.length - 1) { await page.keyboard.press('ArrowRight'); await wait(page, 1700); }
+    }
+    ok(moved.length === 0, `open-still: ${rows.length} pieces, five seconds each with no input, no frame moved${moved.length ? ': ' + moved.join(' ') : ''}`);
+    ok(noChip.length === 0, `open-still: the chip is up, with words, on every piece${noChip.length ? ': ' + noChip.join(' ') : ''}`);
+    ok(played.length === 0, `open-still: none counts as played without an input${played.length ? ': ' + played.join(' ') : ''}`);
+    await ctx.close();
+  }
+
+  { // first-input: a move over the piece plays it and the chip goes; a move over the bar or Back does not
+    const ctx = await context({ w: 1440, h: 900, scheme: 'dark' });
+    const page = await ctx.newPage();
+    watch(page, 'try first-input');
+    await settle(page);
+    const rows = await data(page);
+    for (const id of ['bdl-012', 'bdl-007']) {
+      const e = rows.find((x) => x.id === id);
+      const c = await center(page, labelOf(e));
+      await page.mouse.move(c.x, c.y, { steps: 5 });
+      await page.mouse.click(c.x, c.y);
+      await wait(page, 1700);
+      let st = await openState(page);
+      ok(st.chip.op > 0.95 && !st.played, `first-input ${id}: open, the chip is up (${st.chip.text})`);
+      const h0 = await frameHash(page);
+      // over Back, the arrow and the bar: not the piece
+      // (one jump each: a path across the piece would be a move over it)
+      await page.mouse.move(120, 40);
+      await page.mouse.move(1380, 404);
+      await page.mouse.move(700, 860);
+      await wait(page, 600);
+      st = await openState(page);
+      ok(!st.played && st.chip.op > 0.95, `first-input ${id}: a move over Back, an arrow and the bar does not play it`);
+      // a few px of drift where the pointer rested is not a move
+      await page.mouse.move(c.x + 1, c.y + 1);
+      await wait(page, 300);
+      ok(!(await openState(page)).played, `first-input ${id}: a pixel of drift is not a move`);
+      // over the piece: it plays
+      await page.mouse.move(c.x - 150, c.y - 80, { steps: 6 });
+      await page.mouse.move(c.x + 150, c.y + 80, { steps: 6 });
+      await wait(page, 700);
+      st = await openState(page);
+      const h1 = await frameHash(page);
+      await wait(page, 500);
+      const h2 = await frameHash(page);
+      ok(st.played && st.chip.op < 0.05, `first-input ${id}: a move over the piece plays it and the chip fades (played ${st.played}, chip ${st.chip.op})`);
+      ok(h1 !== h0 && h1 !== h2, `first-input ${id}: it is running (frames differ ${h0} ${h1} ${h2})`);
+      await page.keyboard.press('Escape');
+      await wait(page, 1300);
+      await page.mouse.move(1, 1);
+    }
+    // stepping on starts the next piece still, with its chip
+    const a = await center(page, labelOf(rows[3]));
+    await page.mouse.move(a.x, a.y, { steps: 4 });
+    await page.mouse.click(a.x, a.y);
+    await wait(page, 1700);
+    await page.mouse.move(a.x - 100, a.y, { steps: 5 });
+    await wait(page, 500);
+    ok((await openState(page)).played, 'first-input: the open piece is played after a move');
+    await page.keyboard.press('ArrowRight');
+    await wait(page, 1700);
+    const nx = await openState(page);
+    ok(!nx.played && nx.chip.op > 0.95, `first-input: the piece stepped to starts still, with its chip (${nx.id}, played ${nx.played}, chip ${nx.chip.op})`);
+    await ctx.close();
+  }
+
+  { // first-input on a touch screen: a tap on the piece plays it
+    const ctx = await context({ w: 390, h: 844, scheme: 'dark', touch: true });
+    const page = await ctx.newPage();
+    watch(page, 'try first-input touch');
+    await settle(page);
+    const rows = await data(page);
+    const e = rows.find((x) => x.id === 'bdl-012');
+    const c = await center(page, labelOf(e));
+    await page.touchscreen.tap(c.x, c.y);
+    await wait(page, 1700);
+    let st = await openState(page);
+    ok(st.chip.op > 0.95 && !st.played && /^Touch|^Drag|^Click/.test(st.chip.text), `first-input touch: open, the chip is up and speaks to a finger (${st.chip.text})`);
+    await page.touchscreen.tap(st.content.l + 40, st.content.t + 200);
+    await wait(page, 700);
+    st = await openState(page);
+    ok(st.played && st.chip.op < 0.05, `first-input touch: a tap on the piece plays it and the chip fades (played ${st.played}, chip ${st.chip.op})`);
+    await ctx.close();
+  }
+
+  // try-chip and insets: every piece at each size, the chip on screen, readable, whole, covered by nothing, and the controls clear of the room the piece keeps
+  for (const [w, h, chipToo, tag] of [[1440, 900, true, '1440'], [1024, 768, false, '1024'], [900, 700, true, '900'], [820, 1180, false, '820'], [390, 844, true, '390']]) {
+    for (const scheme of chipToo ? ['dark', 'light'] : ['dark']) {
+      const touch = w < 720;
+      const ctx = await context({ w, h, scheme, touch });
+      const page = await ctx.newPage();
+      watch(page, `try ${tag} ${scheme}`);
+      await settle(page);
+      const rows = await data(page);
+      await openFirst(page, rows, touch);
+      const bad = { chip: [], covered: [], inside: [], insets: [], bar: [], hit: [], text: [] };
+      for (let i = 0; i < rows.length; i++) {
+        const st = await openState(page);
+        const id = st.id;
+        if (chipToo) {
+          const k = st.chip;
+          // the dot pulses until the first input (and never for a still, whose chip stays); the built CSS must still carry the rule
+          if (!(k.op > 0.95 && k.fs >= 14 && k.contrast >= 4.5 && k.text.length >= 8 && k.pe === 'none' && k.pulse === (st.still ? 'none' : 'lw-chip-pulse'))) bad.chip.push(`${id} (${k.op} ${k.fs}px ${k.contrast.toFixed(1)}:1 "${k.text}" ${k.pe} ${k.pulse})`);
+          if (/—|–/.test(k.text)) bad.text.push(id);
+          if (Object.entries(st.ctl).some(([, r]) => hits(k.box, r)) || hits(k.box, st.bar)) bad.covered.push(id);
+          const c = st.content;
+          // a piece with content keeps the strip at the foot of its room for the chip (so the chip covers nothing it draws); a still's chip sits at the top of the room
+          const lane = st.still ? { t: c.t, b: c.b } : { t: c.b, b: st.face.b };
+          if (k.box.l < c.l - 1 || k.box.r > c.r + 1 || k.box.t < lane.t - 1 || k.box.b > lane.b + 1) bad.inside.push(`${id} chip ${k.box.l | 0},${k.box.t | 0},${k.box.r | 0},${k.box.b | 0} strip ${c.l | 0},${lane.t | 0},${c.r | 0},${lane.b | 0}`);
+        }
+        // the controls never cover the room the piece keeps
+        const room = st.content;
+        for (const [name, r] of Object.entries(st.ctl)) if (hits(room, r)) bad.insets.push(`${id} ${name}`);
+        if (hits(room, st.bar) || st.face.b > st.bar.t + 1) bad.bar.push(id);
+        if (i < rows.length - 1) {
+          await page.keyboard.press('ArrowRight');
+          await wait(page, 1500);
+        }
+      }
+      const where = `${tag} ${scheme}`;
+      if (chipToo) {
+        ok(bad.chip.length === 0, `try-chip ${where}: the chip is up, at least 14px, 4.5:1, pulsing (a still: not), takes no touch, on all ${rows.length} pieces${bad.chip.length ? ': ' + bad.chip.join('; ') : ''}`);
+        ok(bad.text.length === 0, `try-chip ${where}: no dash in its words${bad.text.length ? ': ' + bad.text.join(' ') : ''}`);
+        ok(bad.covered.length === 0, `try-chip ${where}: no control or bar covers it${bad.covered.length ? ': ' + bad.covered.join(' ') : ''}`);
+        ok(bad.inside.length === 0, `try-chip ${where}: it sits whole in its own strip at the foot of the piece, under what the piece draws (a still's: at the top of the room)${bad.inside.length ? ': ' + bad.inside.join('; ') : ''}`);
+      }
+      ok(bad.insets.length === 0, `insets ${where}: no control's box meets the room the piece keeps, on all ${rows.length} pieces${bad.insets.length ? ': ' + bad.insets.join('; ') : ''}`);
+      ok(bad.bar.length === 0, `insets ${where}: the bar is under the piece's face, never over it${bad.bar.length ? ': ' + bad.bar.join(' ') : ''}`);
+      if (w === 1440 || w === 390) await shot(page, `try-open-${tag}-${scheme}`);
+      // targets: Back and the arrows take a press anywhere in 44 by 44 around their centre
+      if (scheme === 'dark' && (w === 1440 || w === 390)) {
+        const t = await page.evaluate(() => {
+          const out = {};
+          for (const k of ['back', 'prev', 'next']) {
+            const el = document.querySelector(`[data-lw=${k}]`);
+            const r = el.getBoundingClientRect();
+            const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+            let n = 0, all = 0;
+            for (const dx of [-21, 0, 21]) for (const dy of [-21, 0, 21]) { all++; const e = document.elementFromPoint(cx + dx, cy + dy); if (e && e.closest('button, a') === el) n++; }
+            out[k] = { n, all, w: Math.round(r.width), h: Math.round(r.height) };
+          }
+          return out;
+        });
+        ok(Object.values(t).every((x) => x.n === x.all), `targets ${tag}: Back and both arrows take a press anywhere in 44 by 44 about their centre ${JSON.stringify(t)}`);
+      }
+      await ctx.close();
+    }
+  }
+
+  { // reduced motion: the chip is there and does not pulse
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
+    await ctx.addInitScript(() => { try { localStorage.setItem('scheme', 'dark'); } catch (e) { /* storage blocked */ } });
+    const page = await ctx.newPage();
+    watch(page, 'try reduced');
+    await settle(page);
+    const rows = await data(page);
+    await openFirst(page, rows);
+    const st = await openState(page);
+    ok(st.chip.op > 0.95 && st.chip.pulse === 'none', `reduced motion: the chip is up and does not pulse (${st.chip.op}, ${st.chip.pulse})`);
+    await ctx.close();
+  }
+
+  { // list-wall: the tiles' entrance plays on the first load, and not again when the wall comes back from the List
+    const ctx = await context({ w: 1440, h: 900, scheme: 'dark' });
+    const page = await ctx.newPage();
+    watch(page, 'try list-wall');
+    await page.goto(URL);
+    const first = await page.evaluate(() => [...document.querySelectorAll('.lw-tile')].filter((t) => getComputedStyle(t).animationName === 'lw-rise').length);
+    await wait(page, 2600);
+    await page.mouse.move(1, 1);
+    const n = await page.evaluate(() => document.querySelectorAll('.lw-tile').length);
+    ok(first === n && n > 0, `list-wall: the entrance is there on the first load (${first} of ${n} tiles)`);
+    for (let k = 0; k < 2; k++) {
+      await page.click('[data-lw-view=list]');
+      await wait(page, 700);
+      await page.click('[data-lw-view=wall]');
+      // read at once: an animation that restarts has its first frame here
+      const back = await page.evaluate(() => {
+        const t = [...document.querySelectorAll('.lw-tile')];
+        return { css: t.filter((x) => getComputedStyle(x).animationName !== 'none').length, running: t.filter((x) => x.getAnimations().some((a) => a.animationName === 'lw-rise')).length, n: t.length, op: Math.min(...t.map((x) => Number(getComputedStyle(x).opacity))) };
+      });
+      ok(back.css === 0 && back.running === 0 && back.op > 0.99, `list-wall: Wall, List, Wall (round ${k + 1}): no tile's entrance plays again ${JSON.stringify(back)}`);
+      await wait(page, 500);
+    }
     await ctx.close();
   }
 }

@@ -19,6 +19,17 @@ export interface MiniEnv {
 export type RestSize = 'desktop' | 'tablet' | 'phone' | 'open';
 
 /**
+ * The room the open piece's own controls leave it, in CSS px from each edge of its box: Back and the counter above it, the
+ * arrows beside it, and a strip at the foot for the "try it" chip (the engine measures them, wall.ts, measureInset). A miniature keeps
+ * anything a visitor reads or aims at inside what is left; a picture that is only a backdrop may run under the controls. A tile on the wall has none.
+ */
+export interface Inset { top: number; right: number; bottom: number; left: number }
+export const NO_INSET: Inset = { top: 0, right: 0, bottom: 0, left: 0 };
+
+/** Where a still's "try it" chip sits in the room the inset leaves: the chip's centre as a share of it, 0..1 each way. (A piece with content keeps the strip at the foot of its room for the chip: wall.ts, CHIP_LANE.) */
+export interface HintAt { x: number; y: number }
+
+/**
  * A running miniature. `c` in draw() is a 2D context already scaled so that
  * one unit is one CSS pixel; t is seconds, dt the frame step in seconds.
  *
@@ -28,7 +39,8 @@ export type RestSize = 'desktop' | 'tablet' | 'phone' | 'open';
  */
 export interface Mini {
   t0?: number;
-  resize(w: number, h: number, dpr: number): void;
+  /** The box, its pixel ratio and the room the controls leave it (none unless the piece is open). */
+  resize(w: number, h: number, dpr: number, inset?: Inset): void;
   draw(c: CanvasRenderingContext2D, t: number, dt: number, p: Pointer): void;
   enter?(p: Pointer, t: number): void;
   /** Set up the rest frame for a box of this size and return the time it is drawn at (default t0). Called again after a resize at rest. */

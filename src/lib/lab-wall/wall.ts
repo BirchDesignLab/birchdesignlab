@@ -14,7 +14,8 @@
  *  - the loop sleeps when the tab is hidden, the List shows, or the wall is
  *    scrolled out of view;
  *  - a tile rests on its rest frame and costs no drawing until it wakes: lit
- *    by the lamp, hovered, focused, open, or the middle tile on a phone. Once
+ *    by the lamp, hovered, focused, open and played, or the middle tile on a phone. An open piece holds still on its open frame
+ *    until the visitor's first input (a move over it, a touch, a press). Once
  *    nothing keeps it awake it eases back to that frame over REST_MS and stops.
  *
  * Entry point: mountWall(). It reads the markup LabWall.astro rendered.
@@ -31,7 +32,8 @@ import { hasMini, loadMini } from './minis';
 import type { LoadedMini } from './minis';
 import { counterLabel, hashFor, inFilter, readFilter, stepTarget, tryLine } from './model';
 import type { Filter, View } from './model';
-import type { Mini, MiniEnv, Pointer, RestSize, WallEntry } from './types';
+import { NO_INSET } from './types';
+import type { HintAt, Inset, Mini, MiniEnv, Pointer, RestSize, WallEntry } from './types';
 
 export type { View } from './model';
 
@@ -233,10 +235,12 @@ interface Tile {
   cs: number;
   /** The lamp's pool covers the tile (LIT_WAKE in, LIT_SLEEP out): it wakes. */
   lamped: boolean;
-  /** Something keeps the tile awake this frame: lit, hovered, focused, open, or flying. */
+  /** Something keeps the tile awake this frame: lit, hovered, focused, open and played, or flying. */
   awake: boolean;
   /** The pointer is playing it (a mouse over it, or a finger held on it). */
   driven: boolean;
+  /** The visitor has moved over the open piece, touched it or pressed on it: until then it holds still on its open frame. */
+  played: boolean;
   /** The canvas holds the rest frame and the live miniature sits at it: nothing is drawn until the tile wakes or its box changes. */
   atRest: boolean;
   /** The miniature's own clock, seconds: it runs only while the tile is awake, so waking plays on from the rest frame. */
@@ -273,7 +277,9 @@ interface Door {
   visit: HTMLAnchorElement;
   visitLabel: HTMLElement;
   soon: HTMLElement;
-  tryEl: HTMLElement;
+  /** The "try it" chip inside the piece, and its words. */
+  chip: HTMLElement;
+  chipText: HTMLElement;
 }
 
 /** The element a selector names under `root`, or an error naming it: a missing piece of markup should be loud. (Typed by the one method it uses, not ParentNode, whose append the Workers types redeclare.) */
@@ -284,6 +290,41 @@ function need<E extends Element>(root: { querySelector: ParentNode['querySelecto
 }
 
 const sig = (n: number): number => Math.round(n * 100) / 100;
+
+// ---- the open piece's own words: the "try it" chip ----
+/** The chip's words for a piece with no miniature (a still): it points into the live page. */
+export const STILL_HINT = 'Visit it to try it live';
+/** The chip's words for a miniature's hint ("Move to turn it"): the line the hint makes, without its lead (a touch screen drags where a mouse moves). */
+export function chipLine(hint: string | null | undefined, touch: boolean): string | null {
+  const line = tryLine(hint, touch);
+  if (!line) return null;
+  const said = line.slice('Try it: '.length);
+  return said.charAt(0).toUpperCase() + said.slice(1);
+}
+/** The gap between a control of the open piece and the room its picture keeps, px. */
+export const INSET_GAP = 12;
+/**
+ * The strip at the foot of the room that belongs to the chip, px: a piece keeps its content above it, so the chip never covers what a
+ * piece draws, at any size. The chip stands CHIP_FOOT from the foot of the piece.
+ */
+export const CHIP_LANE = 48;
+const CHIP_FOOT = 14;
+/** A still's chip sits at the top of the room, under Back and the counter: the foot of a screenshot is its text. */
+const STILL_AT: HintAt = { x: 0.5, y: 0 };
+/** A control whose lower edge is above this (px from the window's top) is in the top row with Back; the others are beside the piece. */
+const TOP_ROW = 120;
+/**
+ * Where the chip's centre goes, in px of the open piece's box (`w` by `h`), the chip `cw` by `ch`: in the strip at the foot of the room,
+ * centred (a piece keeps its content out of it, CHIP_LANE), or at `at` (a share of the room the inset leaves) for a piece with no
+ * content to keep clear (a still). Held inside the piece whole, and between the arrows.
+ */
+export function chipSpot(w: number, h: number, inset: Inset, at: HintAt | null, cw: number, ch: number): { x: number; y: number } {
+  const rw = Math.max(1, w - inset.left - inset.right), rh = Math.max(1, h - inset.top - inset.bottom);
+  const lo = { x: inset.left + cw / 2, y: inset.top + ch / 2 }, hi = { x: w - inset.right - cw / 2, y: h - CHIP_FOOT - ch / 2 };
+  const a = at ?? { x: 0.5, y: 1 };
+  const y = at ? inset.top + rh * a.y : hi.y;
+  return { x: clamp(inset.left + rw * a.x, lo.x, Math.max(lo.x, hi.x)), y: clamp(y, lo.y, Math.max(lo.y, hi.y)) };
+}
 
 export function mountWall(opts: MountOptions = {}): WallHandle {
   const root = document.documentElement;
@@ -315,7 +356,8 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
       visit: need<HTMLAnchorElement>(el, '[data-lw="visit"]'),
       visitLabel: need<HTMLElement>(el, '[data-lw="visit-label"]'),
       soon: need<HTMLElement>(el, '[data-lw="soon"]'),
-      tryEl: need<HTMLElement>(el, '[data-lw="try"]'),
+      chip: need<HTMLElement>(el, '[data-lw="chip"]'),
+      chipText: need<HTMLElement>(el, '[data-lw="chip-text"]'),
     };
   })();
 
@@ -407,7 +449,7 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
       wall: { x: 0, y: 0, w: 10, h: 10 }, cur: null,
       open: false, leave: false, flight: null, shot: null, hot: false, focus: false, vis: false, intent: false, need: true,
       cf: 1, oa: 0, W: 0, H: 0, dpr: 0, lit: 0, cs: 0,
-      lamped: false, awake: false, driven: false, atRest: true, clock: 0, mixA: 0, fade: null,
+      lamped: false, awake: false, driven: false, played: false, atRest: true, clock: 0, mixA: 0, fade: null,
       p: restPointer(),
       v: { sc: 1, dim: 0 },
       w: { x: NaN, y: NaN, w: NaN, h: NaN, fh: NaN, cf: -1, r: -1, dim: -1, lit: -1, cast: -1, ct: '', cw: NaN, chh: NaN, tf: '' },
@@ -509,15 +551,64 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
     const w = wallEl.getBoundingClientRect();
     return { x: d.left - w.left, y: d.top - w.top, w: d.width, h: d.height };
   };
+  /** The room the open piece's own controls leave its picture, measured from where they are laid out (an animation's transform never moves it). */
+  function measureInset(): Inset {
+    const dw = D.el.clientWidth;
+    let top = 0, left = 0, right = 0;
+    for (const el of [D.back, countBox, D.prev, D.next]) {
+      if (getComputedStyle(el).display === 'none') continue;
+      const l = el.offsetLeft, r = l + el.offsetWidth, b = el.offsetTop + el.offsetHeight;
+      if (b <= TOP_ROW) top = Math.max(top, b + INSET_GAP);
+      else if (l + r < dw) left = Math.max(left, r + INSET_GAP);
+      else right = Math.max(right, dw - l + INSET_GAP);
+    }
+    return { top, right: Math.max(right, INSET_GAP), bottom: INSET_GAP + CHIP_LANE, left: Math.max(left, INSET_GAP) };
+  }
+  /** The open piece's inset: measured with the bar, written on the door (so the page's own checks can read it) and handed to the miniature. */
+  let inset: Inset = NO_INSET;
+  const insetFor = (s: Tile): Inset => (s.open ? inset : NO_INSET);
   function measureBar(): void {
     cardReserve = D.bar.offsetHeight + (isPhone ? 20 : 0);
+    inset = measureInset();
+    D.el.style.setProperty('--lw-in-top', inset.top + 'px');
+    D.el.style.setProperty('--lw-in-right', inset.right + 'px');
+    D.el.style.setProperty('--lw-in-bottom', inset.bottom + 'px');
+    D.el.style.setProperty('--lw-in-left', inset.left + 'px');
+    if (current) placeChip(current);
   }
   const hintOf = (s: Tile): string | null => s.mod?.hint ?? null;
 
-  function fillTry(s: Tile): void {
-    const line = tryLine(hintOf(s), coarse);
-    D.tryEl.textContent = line ?? '';
-    D.tryEl.hidden = !line;
+  // The chip: one small pill inside the open piece that says what to do with it, until the visitor does it. It never takes a
+  // touch or a click (the piece under it gets them), so a press on it is a press on the piece.
+  /** Put the chip where the piece says it goes, inside the room the controls leave. */
+  function placeChip(s: Tile): void {
+    const cw = D.chip.offsetWidth, ch = D.chip.offsetHeight;
+    if (!cw || !ch) return;
+    const at = chipSpot(D.el.clientWidth, faceHeight(s), inset, hasMini(s.e.id) ? null : STILL_AT, cw, ch);
+    D.chip.style.left = Math.round(at.x) + 'px';
+    D.chip.style.top = Math.round(at.y) + 'px';
+  }
+  /** The chip's words for a piece, and whether they are about a still (a still has nothing to hold still for, so its chip stays). */
+  function chipFor(s: Tile): { line: string | null; still: boolean } {
+    if (!hasMini(s.e.id)) return { line: s.e.live && s.e.href ? STILL_HINT : null, still: true };
+    return { line: chipLine(hintOf(s), coarse), still: false };
+  }
+  /** Write the chip for the open piece; it comes in `delay` ms from now unless the piece is already being played. */
+  function fillChip(s: Tile, delay: number): void {
+    const { line, still } = chipFor(s);
+    D.chipText.textContent = line ?? '';
+    D.chip.classList.toggle('lw-chip-still', still);
+    D.chip.style.setProperty('--chip-delay', delay + 'ms');
+    placeChip(s);
+    D.chip.classList.toggle('lw-chip-show', !!line && current === s && (still || !s.played));
+  }
+  /** The visitor's first input on the open piece: it starts, and the chip goes (a still's stays). */
+  function play(): void {
+    const s = current;
+    if (!s || s.played) return;
+    s.played = true;
+    D.el.classList.add('lw-played');
+    if (!chipFor(s).still) D.chip.classList.remove('lw-chip-show');
   }
   const placeOf = (s: Tile): string => {
     const P = pool();
@@ -538,7 +629,7 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
     }
     D.meta.appendChild(document.createTextNode(s.e.designation + ' · ' + s.e.kindLabel + ' · ' + s.e.month));
   }
-  function fillDoor(s: Tile): void {
+  function fillDoor(s: Tile, chipDelay = 200): void {
     const e = s.e;
     const place = placeOf(s);
     writeMeta(s);
@@ -549,9 +640,9 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
     D.soon.hidden = !!link;
     if (link) { D.visit.href = link; D.visitLabel.textContent = 'Visit ' + e.title; } else D.visit.removeAttribute('href');
     D.count.textContent = place;
-    fillTry(s);
     requestMod(s);
     measureBar();
+    fillChip(s, chipDelay);
   }
   D.back.addEventListener('click', () => closeTile());
   D.prev.addEventListener('click', () => step(-1));
@@ -712,7 +803,8 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
     s.W = W; s.H = H; s.dpr = dpr;
     c.width = Math.round(W * dpr);
     c.height = Math.round(H * dpr);
-    if (s.open) refresh(s, true);
+    // an open piece shows its open frame and holds it until the visitor plays it (s.played)
+    if (s.open) refresh(s, s.played);
     else build(s);
     if (ghost) {
       const g = ghost;
@@ -899,6 +991,15 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
     for (const a of barHold) a.finish();
   }
 
+  /** Where the pointer was when the open piece (or the one stepped to) came up: a move of a few px from there is the visitor's. */
+  const rest0 = { x: -1, y: -1 };
+  /** The open piece starts still: the chip asks for the first input, and nothing plays until it comes. */
+  function holdStill(s: Tile): void {
+    s.played = false;
+    D.el.classList.remove('lw-played');
+    D.chip.classList.remove('lw-chip-show');
+    rest0.x = ptr.x; rest0.y = ptr.y;
+  }
   function openTile(s: Tile, entry: Entry = 'push'): void {
     if (current || backPending || view !== 'wall' || !matches(s)) return;
     const calm = reduced();
@@ -912,6 +1013,7 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
     s.open = true;
     s.leave = false;
     s.v = { sc: 1, dim: 0 };
+    holdStill(s);
     hintEl?.classList.add('lw-gone');
     root.classList.add('lw-locked');
     layout();
@@ -920,7 +1022,8 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
     s.el.classList.add('lw-open');
     s.el.removeAttribute('tabindex');
     s.el.removeAttribute('role');
-    fillDoor(s);
+    // the chip comes in once the chrome is in (or with the cross-fade, under reduced motion)
+    fillDoor(s, calm ? CALM_MS : OPEN_MS * CHROME_AT + CHROME_MS + 100);
     // the chrome as it was left (out of sight) goes, so the title is read where it sits
     for (const a of chromeAnims) a.cancel();
     chromeAnims = [];
@@ -971,6 +1074,8 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
     endGhosts();
     current = null;
     s.open = false;
+    s.played = false;
+    D.chip.classList.remove('lw-chip-show');
     s.el.classList.remove('lw-open');
     s.el.tabIndex = 0;
     s.el.setAttribute('role', 'button');
@@ -1031,6 +1136,7 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
     kill(n);
     endGhosts();
     old.open = false;
+    old.played = false;
     old.leave = !calm;
     old.el.classList.remove('lw-open');
     old.el.tabIndex = 0;
@@ -1038,6 +1144,7 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
     n.open = true;
     n.leave = false;
     n.v = { sc: 1, dim: 0 };
+    holdStill(n);
     n.el.classList.add('lw-open');
     n.el.removeAttribute('tabindex');
     n.el.removeAttribute('role');
@@ -1099,6 +1206,12 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
     if (current && Math.abs(dx) > 64 && Math.abs(dy) < Math.abs(dx) * 0.6 && dt < 700) step(dx < 0 ? 1 : -1);
   }, { passive: true });
   on(window, 'pointercancel', () => { sw = null; }, { passive: true });
+
+  // The open piece holds still until the visitor plays it: a move of the pointer over it (a few px from where it was when the piece
+  // came up), a touch or a press on it. A key plays nothing: no piece uses one. The controls and the bar do not count.
+  const overFace = (ev: PointerEvent): boolean => !!current && !current.played && ev.target instanceof Node && current.face.contains(ev.target);
+  on(window, 'pointermove', (ev) => { if (overFace(ev) && Math.hypot(ev.clientX - rest0.x, ev.clientY - rest0.y) >= 4) play(); }, { passive: true });
+  on(window, 'pointerdown', (ev) => { if (overFace(ev)) play(); }, { passive: true });
 
   // ---- the filter: the catalog's own, written onto .catalog[data-filter] by the list's script ----
   function applyFilter(): void {
@@ -1205,7 +1318,7 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
     loadMini(s.e.id).then(
       (m) => {
         s.loading = false;
-        if (m) { s.mod = m; s.need = true; if (current === s) fillTry(s); } else breakTile(s);
+        if (m) { s.mod = m; s.need = true; if (current === s) fillChip(s, 200); } else breakTile(s);
       },
       (err: unknown) => { s.loading = false; console.error(s.e.id, err); breakTile(s); },
     );
@@ -1225,7 +1338,7 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
     if (!s.mod) return null;
     try {
       const m = s.mod.factory(env);
-      m.resize(s.W, s.H, s.dpr);
+      m.resize(s.W, s.H, s.dpr, insetFor(s));
       return m;
     } catch (err) {
       console.error(s.e.id, err);
@@ -1310,7 +1423,7 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
       if (awake) { s.fade = null; s.mixA = 1; }
       else { s.mini = s.fade.mini; s.fade = null; s.atRest = true; s.mixA = 0; s.p = restPointer(); }
     }
-    s.mini.resize(s.W, s.H, s.dpr);
+    s.mini.resize(s.W, s.H, s.dpr, insetFor(s));
     if (s.atRest) { s.clock = drawRest(s, s.mini, s.ctx); markDrawn(s); }
     else render(s, 0);
   }
@@ -1509,7 +1622,8 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
       const top = cr.top + c.y;
       const onScreen = top < vh + 140 && top + c.h > -140 && c.x < vw + 40 && c.x + c.w > -40;
       s.vis = onScreen && (!current || s.open || !!s.flight);
-      const awake = s.vis && (hov === s || s.open || !!s.flight || (s.focus && !current) || s.lamped);
+      // an open piece holds still on its open frame until the visitor's first input (play)
+      const awake = s.vis && (hov === s || (s.open ? s.played : !!s.flight) || (s.focus && !current) || s.lamped);
       s.awake = awake;
       // in flight the picture holds the frame it had: no drawing, no resizing until it lands
       if (s.flight?.freeze) continue;
