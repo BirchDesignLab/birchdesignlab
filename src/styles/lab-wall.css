@@ -95,6 +95,11 @@ html[data-lab-view='wall'] .lab-page > .lw-hint { align-self: center; padding-bo
   .lw-toggle button:hover { color: var(--mark); }
 }
 .lw-toggle button[aria-pressed='true'] { color: var(--mark); box-shadow: inset 0 0 0 1.5px var(--mark); }
+/* Under 360 the headline (36px) and the switch would meet on their row (the switch is 158px wide, the headline's words 136px of a 288px column),
+   so the switch's parts are a step narrower: 126px, still two 44px-high parts, the same in both views. */
+@media (max-width: 359px) {
+  .lw-toggle button { min-width: 60px; padding: 0 12px; }
+}
 
 .lw-hint { margin: 0; padding-bottom: var(--space-2); font-size: var(--text-sm); line-height: 1.4; color: var(--mark-muted); text-wrap: balance; transition: opacity 0.6s; }
 .lw-hint-touch { display: none; }
@@ -402,15 +407,16 @@ a.lw-visit:hover svg { transform: translate(2px, -2px); }
   .lw-acts { margin-top: 12px; flex-wrap: wrap; }
   .lw-visit { height: 44px; padding: 0 18px; font-size: 14.5px; }
   .lw-talk { height: 44px; font-size: 14.5px; }
-  /* A phone on its side: no bar under the card. The card is two rows like the tablet's, the title beside the actions, and Back and the two
-     arrows (the peek is gone: the next arrow is back) sit in the card's right column under Visit and Talk to us, where the summary leaves
-     that column free (the card reserves it: its ::after is as wide as the controls). */
+  /* A phone on its side: no bar under the card. The meta line and the title sit beside Visit and Talk to us, the summary has the card's whole
+     width under them, and Back and the two arrows (the peek is gone: the next arrow is back) are a last row at the card's right, under Visit
+     (the card reserves it: its ::after is as wide and as tall as the controls). The summary never gives width to the controls, so the
+     longest summary wraps no more than it would on a tablet. */
   @media (max-height: 520px) and (min-width: 560px) {
     .lw-door { --lw-thumb-h: env(safe-area-inset-bottom, 0px); --lw-ctl-w: 268px; }
-    .lw-bar { display: grid; grid-template-columns: minmax(0, 1fr) max-content; grid-template-areas: 'meta acts' 'title acts' 'sum ctl'; column-gap: 16px; row-gap: 2px; padding: 10px 16px 12px; }
-    .lw-bar::after { content: ''; grid-area: ctl; align-self: end; width: var(--lw-ctl-w); height: 44px; }
+    .lw-bar { display: grid; grid-template-columns: minmax(0, 1fr) max-content; grid-template-areas: 'meta acts' 'title acts' 'sum sum' 'ctl ctl'; column-gap: 16px; row-gap: 2px; padding: 10px 16px 12px; }
+    .lw-bar::after { content: ''; grid-area: ctl; justify-self: end; width: var(--lw-ctl-w); height: 44px; }
     .lw-title { margin: 0; font-size: 22px; }
-    .lw-sum { font-size: 14px; line-height: 1.35; }
+    .lw-sum { font-size: 14px; line-height: 1.35; max-width: none; }
     .lw-acts { margin: 0; flex-wrap: nowrap; }
     .lw-thumb {
       left: auto; right: 26px; width: var(--lw-ctl-w); height: 44px; bottom: calc(var(--lw-thumb-h) + 22px); padding: 0;

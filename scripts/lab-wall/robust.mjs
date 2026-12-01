@@ -2360,7 +2360,7 @@ for (const id of ['bdl-011', 'bdl-010']) {
   });
   const tracked = (rows) => rows.filter((r) => r.tt === 'uppercase' || r.tt === 'capitalize' || !(r.ls === 'normal' || parseFloat(r.ls) === 0) || !/^Spectral/.test(r.ff)).map((r) => `${r.sel} ${r.tt} ${r.ls} ${r.ff}`);
 
-  for (const [w, h, touch, scheme] of [[1440, 900, false, 'dark'], [1440, 900, false, 'light'], [900, 700, false, 'dark'], [390, 844, true, 'dark']]) {
+  for (const [w, h, touch, scheme] of [[1440, 900, false, 'dark'], [1440, 900, false, 'light'], [900, 700, false, 'dark'], [390, 844, true, 'dark'], [360, 780, true, 'dark'], [320, 568, true, 'dark']]) {
     const ctx = await context({ w, h, scheme, touch });
     const page = await ctx.newPage();
     watch(page, `head ${w} ${scheme}`);
@@ -2370,10 +2370,12 @@ for (const id of ['bdl-011', 'bdl-010']) {
       const tog = document.querySelector('.lw-toggle'), wall = document.querySelector('[data-lw=wall]');
       const box = (el) => { const r = el.getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom, w: r.width, h: r.height }; };
       const hs = getComputedStyle(h1);
+      const rg = document.createRange(); rg.selectNodeContents(h1);
+      const text = rg.getBoundingClientRect();
       const bs = [...tog.querySelectorAll('button')].map((b) => { const s = getComputedStyle(b); return { t: b.textContent.trim(), pressed: b.getAttribute('aria-pressed'), bg: s.backgroundColor, bw: s.borderTopWidth, ls: s.letterSpacing, tt: s.textTransform, deco: s.textDecorationLine, ring: s.boxShadow, h: b.getBoundingClientRect().height, w: b.getBoundingClientRect().width }; });
       const intro = document.querySelector('.lab-page > .intro');
       return {
-        view: document.documentElement.dataset.labView, h1: { text: h1.textContent.trim(), fs: parseFloat(hs.fontSize), box: box(h1), clip: hs.clipPath, pos: hs.position }, p: p.textContent.trim(), pb: box(p),
+        view: document.documentElement.dataset.labView, h1: { text: h1.textContent.trim(), fs: parseFloat(hs.fontSize), box: box(h1), textR: text.right, textT: text.top, textB: text.bottom, clip: hs.clipPath, pos: hs.position }, p: p.textContent.trim(), pb: box(p),
         introDigits: /\d/.test(intro.textContent), hint: box(hint), tog: box(tog), togBorder: getComputedStyle(tog).borderTopWidth, introBox: box(intro), role: tog.getAttribute('role'), bs, wall: box(wall), sx: document.documentElement.scrollWidth - document.documentElement.clientWidth,
       };
     });
@@ -2391,6 +2393,8 @@ for (const id of ['bdl-011', 'bdl-010']) {
       if (b.deco.includes('underline')) why.push(`${b.t}: underlined`);
       if ((/rgba\(0, 0, 0, 0\)/.test(b.ring)) === (b.pressed === 'true')) why.push(`${b.t}: the current one is not the only one with a stronger hairline (${b.ring})`);
     }
+    // the headline's words end before the switch begins, at every width (the box of the headline is the column's, so the words themselves are measured)
+    if (hd.h1.textR > hd.tog.l - 8 && hd.h1.textB > hd.tog.t && hd.h1.textT < hd.tog.b) why.push(`the headline's words (to ${hd.h1.textR.toFixed(0)}) run into the switch (from ${hd.tog.l.toFixed(0)})`);
     if (hd.togBorder !== '1px') why.push(`the switch has no hairline outline (${hd.togBorder})`);
     // the switch is on the headline's row at the right (one place in both views), the hint has a line of its own under the sentence, the wall right under it
     const rowMid = (hd.tog.t + hd.tog.b) / 2, h1Mid = (hd.h1.box.t + hd.h1.box.b) / 2;
@@ -2432,7 +2436,7 @@ for (const id of ['bdl-011', 'bdl-010']) {
   }
 
   { // one head for both views: the headline, its sentence and the switch have the same boxes and sizes in Wall and in List, at every width, and switching moves none of them
-    for (const [w, h, touch] of [[1440, 900, false], [1024, 768, false], [900, 1100, false], [390, 844, true]]) {
+    for (const [w, h, touch] of [[1440, 900, false], [1024, 768, false], [900, 1100, false], [390, 844, true], [320, 568, true]]) {
       const ctx = await context({ w, h, scheme: 'dark', touch });
       const page = await ctx.newPage();
       watch(page, `one head ${w}`);
@@ -2659,7 +2663,7 @@ for (const id of ['bdl-011', 'bdl-010']) {
   }
 
   { // a short window (an iPhone SE on its side, a 568px-tall phone): the bar is still one row (or, on its side, Back and the arrows sit in the card's right column), the piece keeps a face, and the chip stays on it, clear of the card and of the Portal's own words
-    for (const [w, h] of [[667, 375], [375, 548], [320, 568]]) {
+    for (const [w, h] of [[667, 375], [640, 360], [375, 548], [320, 568]]) {
       const ctx = await context({ w, h, scheme: 'dark', touch: true });
       const page = await ctx.newPage();
       watch(page, `short ${w}x${h}`);
@@ -2690,7 +2694,7 @@ for (const id of ['bdl-011', 'bdl-010']) {
             dark = 0;
             if (x1 > x0 && y1 > y0) { const d = cv.getContext('2d').getImageData(x0, y0, x1 - x0, y1 - y0).data; for (let i = 0; i < d.length; i += 4) if (d[i] < 50 && d[i + 1] < 50 && d[i + 2] < 50 && d[i + 3] > 200) dark++; }
           }
-          return { dark, acts: box(document.querySelector('.lw-acts')), backLines: Math.round(document.querySelector('[data-lw=back] span').getBoundingClientRect().height / parseFloat(getComputedStyle(document.querySelector('[data-lw=back] span')).lineHeight)), now: tile.getAttribute('aria-label'), face: box(tile.querySelector('.lw-face')), bar: box(document.querySelector('[data-lw=bar]')), thumb: box(document.querySelector('[data-lw=thumb]')), chip: box(document.querySelector('[data-lw=chip]')), ctl, peek: getComputedStyle(document.querySelector('[data-lw=peek]')).display, vw: innerWidth, vh: innerHeight };
+          return { dark, acts: box(document.querySelector('.lw-acts')), sum: box(document.querySelector('[data-lw=sum]')), backLines: Math.round(document.querySelector('[data-lw=back] span').getBoundingClientRect().height / parseFloat(getComputedStyle(document.querySelector('[data-lw=back] span')).lineHeight)), now: tile.getAttribute('aria-label'), face: box(tile.querySelector('.lw-face')), bar: box(document.querySelector('[data-lw=bar]')), thumb: box(document.querySelector('[data-lw=thumb]')), chip: box(document.querySelector('[data-lw=chip]')), ctl, peek: getComputedStyle(document.querySelector('[data-lw=peek]')).display, vw: innerWidth, vh: innerHeight };
         });
         if (!st) { bad.push(`step ${i}: nothing open`); break; }
         const why = [];
@@ -2707,7 +2711,10 @@ for (const id of ['bdl-011', 'bdl-010']) {
           // on its side: no bar, Back and the arrows in the card's right column under Visit and Talk to us
           if (st.peek !== 'none' || !st.ctl.next) why.push('the peek is there, or the next arrow is not');
           for (const [k, r] of Object.entries(st.ctl)) if (r.l < st.bar.l - 0.5 || r.r > st.bar.r + 0.5 || r.t < st.bar.t - 0.5 || r.b > st.bar.b + 0.5) why.push(`${k} is outside the card`);
-          if (st.ctl.back.t < st.acts.b - 1 || st.ctl.back.l < st.acts.l - 1) why.push('Back is not under Visit and Talk to us');
+          // Back is in the last row of the card, below Visit and Talk to us and under them (their columns overlap), and the summary above it has the card's whole width
+          if (st.ctl.back.t < st.acts.b - 1 || st.ctl.back.l > st.acts.r || st.ctl.next.r < st.acts.l) why.push('Back and the arrows are not under Visit and Talk to us');
+          if (st.sum.r < st.bar.r - 40) why.push(`the summary is narrowed (to ${st.sum.r.toFixed(0)} of the card's ${st.bar.r.toFixed(0)})`);
+          if (st.ctl.back.t < st.sum.b - 1) why.push('Back is over the summary');
         } else {
           if (st.peek === 'none' || !st.ctl.peek || st.ctl.next) why.push('the peek is not the Next button, or the next arrow is still there');
           if (st.thumb.h > 62) why.push(`the bar is ${st.thumb.h.toFixed(0)}px tall`);

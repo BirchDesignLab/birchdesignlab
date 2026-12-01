@@ -312,11 +312,17 @@ describe('an open piece holds still, says try me, and keeps clear of its control
     const phone = css.slice(css.indexOf('@media (max-width: 719px) {'));
     expect(phone).not.toMatch(/@media \(max-height: 600px\)/);
     const side = phone.slice(phone.indexOf('@media (max-height: 520px) and (min-width: 560px) {'));
-    expect(side).toMatch(/grid-template-areas: 'meta acts' 'title acts' 'sum ctl'/);
+    expect(side).toMatch(/grid-template-areas: 'meta acts' 'title acts' 'sum sum' 'ctl ctl'/);
     expect(side).toMatch(/\.lw-bar::after \{[^}]*grid-area: ctl/);
+    // the summary keeps the card's whole width (the controls take a row of their own, not a column from it)
+    expect(side).toMatch(/\.lw-sum \{[^}]*max-width: none/);
+    expect(side).not.toMatch(/'sum ctl'/);
     expect(side).toMatch(/\.lw-thumb \{[^}]*background: none; border: 0;/);
     expect(side).toMatch(/\.lw-next \{ display: grid; grid-area: 1 \/ 3; \}/);
     expect(side).toMatch(/\.lw-peek \{ display: none; \}/);
+  });
+  it('narrows the view switch under 360 so the headline and the switch never meet (fix pass)', () => {
+    expect(css).toMatch(/@media \(max-width: 359px\) \{\s*\.lw-toggle button \{ min-width: 60px; padding: 0 12px; \}/);
   });
   it('steps through the pieces in the phone wall\'s order on a phone (fix pass)', () => {
     const pool = engine.slice(engine.indexOf('const pool = '), engine.indexOf('const pool = ') + 400);
