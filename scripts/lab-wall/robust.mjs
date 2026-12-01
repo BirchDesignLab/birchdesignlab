@@ -105,8 +105,14 @@ const door = (page) => page.evaluate(() => {
   const count = document.querySelector('[data-lw=count]');
   const meta = document.querySelector('[data-lw=meta]');
   const pill = count.closest('.lw-count');
-  return { count: count.textContent, meta: meta.textContent, pill: getComputedStyle(pill).display !== 'none', metaNum: !!meta.querySelector('.lw-num') };
+  return { count: count.textContent, meta: meta.textContent, pill: getComputedStyle(pill).display !== 'none', metaNum: !!meta.querySelector('.lw-num'), placeFirst: /^\d+ of \d+ · /.test(meta.textContent) };
 });
+/** The pieces in the order the phone wall shows them, top to bottom and left to right in a row: what the counter, the arrows and the peek step through on a phone (the page must be on the wall at a phone width). */
+const phoneOrder = async (page) => {
+  const rows = await data(page);
+  const at = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll('.lw-tile')].map((t) => [t.getAttribute('aria-label'), [t.offsetLeft, t.offsetTop]])));
+  return rows.filter((e) => at[labelOf(e)]).sort((a, b) => { const p = at[labelOf(a)], q = at[labelOf(b)]; return Math.abs(p[1] - q[1]) > 1 ? p[1] - q[1] : p[0] - q[0]; });
+};
 
 let baseline = null;
 let baseState = null;
@@ -370,11 +376,11 @@ await drawn(390, 844, 'light', true);
     await wait(page, 1300);
     const N = rows.length;
     let d = await door(page);
-    ok(d.pill && !d.metaNum && new RegExp(`^\\d+ of ${N}$`).test(d.count) && !/^\d+ of/.test(d.meta), 'desktop: the pill shows the counter, the meta line does not ' + JSON.stringify(d));
+    ok(d.pill && !d.metaNum && new RegExp(`^\\d+ of ${N}$`).test(d.count) && !d.placeFirst, 'desktop: the pill shows the counter, the meta line does not ' + JSON.stringify(d));
     await page.setViewportSize({ width: 390, height: 844 });
     await wait(page, 1100);
     d = await door(page);
-    ok(d.pill && !d.metaNum && new RegExp(`^\\d+ of ${N}$`).test(d.count) && !/\d+ of \d+/.test(d.meta), 'resized to 390: the counter is the pill in the thumb bar, once, and the card does not repeat it ' + JSON.stringify(d));
+    ok(!d.pill && !d.metaNum && new RegExp(`^\\d+ of ${N}$`).test(d.count) && d.placeFirst && d.meta.startsWith(d.count + ' · '), 'resized to 390: the counter is first in the card\'s meta line, once, and the pill is gone ' + JSON.stringify(d));
     let r = await openRect(page);
     // The door is the window less any scrollbar gutter (html keeps a stable gutter on /lab/), and the open tile fills the door.
     ok(r && Math.abs(r.w - r.vw) < 2 && Math.abs(r.h - r.vh) < 2 && r.vw > 390 - 20 && Math.abs(r.vh - 844) < 2, 'open tile resized to the phone window ' + JSON.stringify(r));
@@ -384,7 +390,7 @@ await drawn(390, 844, 'light', true);
     await page.keyboard.press('ArrowRight');
     await wait(page, 1200);
     d = await door(page);
-    ok(d.pill && !d.metaNum && new RegExp(`^\\d+ of ${N}$`).test(d.count) && !/\d+ of \d+/.test(d.meta), 'stepped at 390: still once, in the pill ' + JSON.stringify(d));
+    ok(!d.pill && !d.metaNum && new RegExp(`^\\d+ of ${N}$`).test(d.count) && d.placeFirst && d.meta.startsWith(d.count + ' · '), 'stepped at 390: still once, in the meta line ' + JSON.stringify(d));
     await page.setViewportSize({ width: 1440, height: 900 });
     await wait(page, 1100);
     d = await door(page);
@@ -783,13 +789,14 @@ for (const w of [390, 360]) {
   const r = await page.evaluate(() => {
     const out = { links: 0, samples: 0, stray: 0, sw: 0, swSamples: 0 };
     // every point, half a pixel apart, across the whole box of each nav link and of the switch
-    const sweep = (el, f) => {
+    // (the links' 44px hit areas touch edge to edge, so a point within half a pixel of a shared edge belongs to either: the links are swept from a pixel in: a point is snapped to the pixel grid, so the pixel on a shared edge is either one's)
+    const sweep = (el, f, edge = 0.01) => {
       const b = el.getBoundingClientRect();
-      for (let x = b.left + 0.01; x < b.right; x += 0.5) for (let y = b.top + 0.01; y < b.bottom; y += 0.5) f(document.elementFromPoint(x, y));
+      for (let x = b.left + edge; x < b.right - edge + 0.01; x += 0.5) for (let y = b.top + 0.01; y < b.bottom; y += 0.5) f(document.elementFromPoint(x, y));
     };
     for (const a of document.querySelectorAll('header nav a')) {
       out.links++;
-      sweep(a, (e) => { out.samples++; if (!a.contains(e)) out.stray++; });
+      sweep(a, (e) => { out.samples++; if (!a.contains(e)) out.stray++; }, 1.01);
     }
     const t = document.querySelector('#theme-toggle');
     sweep(t, (e) => { out.swSamples++; if (!(e && t.contains(e))) out.sw++; });
@@ -1481,7 +1488,7 @@ for (const path of ['List stored, then Wall', 'Wall, List, Wall']) {
   const faceH = await page.evaluate(() => document.querySelector('.lw-tile.lw-open .lw-face').getBoundingClientRect().height);
   ok(faceH < 844 - 100, 'the picture leaves room for the card ' + faceH);
   const d = await door(page);
-  ok(d.pill && !d.metaNum && /^\d+ of \d+$/.test(d.count) && !/\d+ of \d+/.test(d.meta), 'the thumb bar says "n of N" once and the card does not ' + JSON.stringify(d));
+  ok(!d.pill && !d.metaNum && /^\d+ of \d+$/.test(d.count) && d.placeFirst && d.meta.startsWith(d.count + ' · '), 'the card\'s meta line says "n of N" first, once, and no pill is in the bar ' + JSON.stringify(d));
   const first = st.cur;
   await touch([[300, 300], [250, 305, 16], [190, 305, 16], [120, 310, 16], [80, 310, 16]]);
   await wait(page, 1200);
@@ -2040,6 +2047,7 @@ for (const id of ['bdl-011', 'bdl-010']) {
           const out = {};
           for (const k of ['back', 'prev', 'next']) {
             const el = document.querySelector(`[data-lw=${k}]`);
+            if (getComputedStyle(el).display === 'none') continue; // the phone's bar has no next arrow: the peek is Next (checked with the bar)
             const r = el.getBoundingClientRect();
             const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
             let n = 0, all = 0;
@@ -2148,12 +2156,12 @@ for (const id of ['bdl-011', 'bdl-010']) {
       text: talk.textContent.trim(), href: talk.getAttribute('href'), inActs: !!talk.closest('.lw-acts'), inBar: !!talk.closest('[data-lw=bar]'),
       rect: box(talk), bar: box(document.querySelector('[data-lw=bar]')), chip: box(document.querySelector('[data-lw=chip]')), content,
       vw: innerWidth, vh: innerHeight, size: ts.fontSize, visitSize: vs.fontSize, bg: ts.backgroundColor, deco: ts.textDecorationLine,
-      op: Number(getComputedStyle(talk.closest('.lw-acts')).opacity), h: talk.getBoundingClientRect().height,
+      op: Number(getComputedStyle(talk.closest('.lw-acts')).opacity), h: talk.getBoundingClientRect().height, color: ts.color, linkColor: (() => { const probe = document.createElement('span'); probe.style.color = 'var(--link)'; document.body.appendChild(probe); const c = getComputedStyle(probe).color; probe.remove(); return c; })(), thick: ts.textDecorationThickness, offset: ts.textUnderlineOffset,
     };
   });
   const hitsBox = (a, b) => a.l < b.r && b.l < a.r && a.t < b.b && b.t < a.b;
 
-  for (const [w, h, touch] of [[1440, 900, false], [900, 700, false], [390, 844, true]]) {
+  for (const [w, h, touch] of [[1440, 900, false], [1180, 800, false], [900, 700, false], [390, 844, true]]) {
     const ctx = await context({ w, h, scheme: 'dark', touch });
     const page = await ctx.newPage();
     watch(page, `talk ${w}`);
@@ -2179,7 +2187,10 @@ for (const id of ['bdl-011', 'bdl-010']) {
       if (r.l < st.bar.l - 1 || r.r > st.bar.r + 1 || r.t < st.bar.t - 1 || r.b > st.bar.b + 1) why.push('outside the bar');
       if (hitsBox(r, st.chip)) why.push('over the chip');
       if (hitsBox(r, st.content)) why.push('over the piece room');
-      if (st.h < 44 - 1) why.push(`only ${st.h}px tall`);
+      if (st.h < 44 - 0.5) why.push(`only ${st.h}px tall`);
+      if (st.deco !== 'underline') why.push(`not underlined at rest (${st.deco})`);
+      if (st.color !== st.linkColor) why.push(`colour ${st.color}, the link colour is ${st.linkColor}`);
+      if (st.thick !== '1px') why.push(`underline ${st.thick}`);
       if (why.length) bad.push(`${e.id}: ${why.join(', ')}`);
       if (e === rows[0] || e.id === 'bdl-010') await shot(page, `talk-${w}`);
       await page.keyboard.press('Escape');
@@ -2187,7 +2198,7 @@ for (const id of ['bdl-011', 'bdl-010']) {
       if (!touch) await page.mouse.move(1, 1);
       await wait(page, 200);
     }
-    ok(bad.length === 0, `talk ${w}x${h}: "Talk to us" is in the bar, links to /contact/, quieter than Visit, and covers neither the piece room nor the chip${bad.length ? ': ' + bad.join('; ') : ''}`);
+    ok(bad.length === 0, `talk ${w}x${h}: "Talk to us" is in the bar, links to /contact/, reads as a link at rest (underlined, the link colour), is 44px tall, is quieter than Visit, and covers neither the piece room nor the chip${bad.length ? ': ' + bad.join('; ') : ''}`);
     await ctx.close();
   }
 
@@ -2359,33 +2370,36 @@ for (const id of ['bdl-011', 'bdl-010']) {
       const tog = document.querySelector('.lw-toggle'), wall = document.querySelector('[data-lw=wall]');
       const box = (el) => { const r = el.getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom, w: r.width, h: r.height }; };
       const hs = getComputedStyle(h1);
-      const bs = [...tog.querySelectorAll('button')].map((b) => { const s = getComputedStyle(b); return { t: b.textContent.trim(), pressed: b.getAttribute('aria-pressed'), bg: s.backgroundColor, bw: s.borderTopWidth, ls: s.letterSpacing, tt: s.textTransform, deco: s.textDecorationLine, h: b.getBoundingClientRect().height, w: b.getBoundingClientRect().width }; });
+      const bs = [...tog.querySelectorAll('button')].map((b) => { const s = getComputedStyle(b); return { t: b.textContent.trim(), pressed: b.getAttribute('aria-pressed'), bg: s.backgroundColor, bw: s.borderTopWidth, ls: s.letterSpacing, tt: s.textTransform, deco: s.textDecorationLine, ring: s.boxShadow, h: b.getBoundingClientRect().height, w: b.getBoundingClientRect().width }; });
       const intro = document.querySelector('.lab-page > .intro');
       return {
         view: document.documentElement.dataset.labView, h1: { text: h1.textContent.trim(), fs: parseFloat(hs.fontSize), box: box(h1), clip: hs.clipPath, pos: hs.position }, p: p.textContent.trim(), pb: box(p),
-        introDigits: /\d/.test(intro.textContent), hint: box(hint), tog: box(tog), role: tog.getAttribute('role'), bs, wall: box(wall), sx: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        introDigits: /\d/.test(intro.textContent), hint: box(hint), tog: box(tog), togBorder: getComputedStyle(tog).borderTopWidth, introBox: box(intro), role: tog.getAttribute('role'), bs, wall: box(wall), sx: document.documentElement.scrollWidth - document.documentElement.clientWidth,
       };
     });
     const why = [];
     if (hd.view !== 'wall') why.push('view ' + hd.view);
     if (hd.h1.text !== 'The Lab' || hd.h1.box.w < 80 || hd.h1.box.h < 30 || hd.h1.clip !== 'none' || hd.h1.pos === 'absolute') why.push('headline not shown ' + JSON.stringify(hd.h1));
-    if (hd.h1.fs < 32) why.push(`headline only ${hd.h1.fs}px`);
+    { const want = w >= 1440 ? 48 : w >= 720 ? Math.min(48, Math.max(40, 1.48 * w / 100 + 26.72)) : 36; if (Math.abs(hd.h1.fs - want) > 1) why.push(`headline ${hd.h1.fs}px, wanted about ${want.toFixed(0)}`); }
     if (hd.p !== 'Websites and software, designed and built on the Mississippi Gulf Coast.' || hd.pb.t < hd.h1.box.b - 1) why.push('the sentence is not under the headline');
     if (hd.introDigits) why.push('a count in the head');
     if (hd.role !== 'group' || hd.bs.map((b) => b.t + ':' + b.pressed).join(' ') !== 'Wall:true List:false') why.push('view row ' + JSON.stringify(hd.bs));
     for (const b of hd.bs) {
       if (b.bg !== 'rgba(0, 0, 0, 0)') why.push(`${b.t} filled (${b.bg})`);
-      if (b.bw !== '0px') why.push(`${b.t} bordered`);
       if (!(b.ls === 'normal' || parseFloat(b.ls) === 0) || b.tt !== 'none') why.push(`${b.t} tracked or capitals (${b.ls} ${b.tt})`);
       if (b.h < 44 - 0.5 || b.w < 44 - 0.5) why.push(`${b.t} hit area ${b.w}x${b.h}`);
-      if ((b.deco.includes('underline')) !== (b.pressed === 'true')) why.push(`${b.t}: the current one is not the only one marked (${b.deco})`);
+      if (b.deco.includes('underline')) why.push(`${b.t}: underlined`);
+      if ((/rgba\(0, 0, 0, 0\)/.test(b.ring)) === (b.pressed === 'true')) why.push(`${b.t}: the current one is not the only one with a stronger hairline (${b.ring})`);
     }
-    // the row sits with the hint: one line, the hint beside the switch, the wall right under both
-    const rowMid = (hd.tog.t + hd.tog.b) / 2, hintMid = (hd.hint.t + hd.hint.b) / 2;
-    if (Math.abs(rowMid - hintMid) > 14) why.push(`the hint is not on the switch's line (${rowMid.toFixed(0)} vs ${hintMid.toFixed(0)})`);
-    if (hd.wall.t < Math.max(hd.tog.b, hd.hint.b) - 1 || hd.wall.t - Math.max(hd.tog.b, hd.hint.b) > 40) why.push(`the wall is not right under the row (${hd.wall.t.toFixed(0)} vs ${Math.max(hd.tog.b, hd.hint.b).toFixed(0)})`);
+    if (hd.togBorder !== '1px') why.push(`the switch has no hairline outline (${hd.togBorder})`);
+    // the switch is on the headline's row at the right (one place in both views), the hint has a line of its own under the sentence, the wall right under it
+    const rowMid = (hd.tog.t + hd.tog.b) / 2, h1Mid = (hd.h1.box.t + hd.h1.box.b) / 2;
+    if (Math.abs(rowMid - h1Mid) > 8) why.push(`the switch is not on the headline's row (${rowMid.toFixed(0)} vs ${h1Mid.toFixed(0)})`);
+    if (Math.abs(hd.tog.r - hd.hint.r) > 1.5) why.push(`the switch is not at the right of the column (${hd.tog.r.toFixed(0)} vs ${hd.hint.r.toFixed(0)})`);
+    if (hd.hint.t < hd.pb.b - 1 || Math.abs(hd.hint.l - hd.pb.l) > 1.5) why.push(`the hint is not on its own line under the sentence (${hd.hint.t.toFixed(0)} vs ${hd.pb.b.toFixed(0)})`);
+    if (hd.wall.t < hd.hint.b - 1 || hd.wall.t - hd.hint.b > 40) why.push(`the wall is not right under the hint (${hd.wall.t.toFixed(0)} vs ${hd.hint.b.toFixed(0)})`);
     if (hd.sx > 0) why.push('sideways scroll ' + hd.sx);
-    ok(why.length === 0, `head ${w}x${h} ${scheme}: headline and sentence shown, the view row quiet and beside the hint${why.length ? ': ' + why.join('; ') : ''}`);
+    ok(why.length === 0, `head ${w}x${h} ${scheme}: headline and sentence shown, the switch outlined on the headline's row, the hint on its own line${why.length ? ': ' + why.join('; ') : ''}`);
     if (scheme === 'dark' || w === 1440) await shot(page, `head-${w}-${scheme}`);
 
     // tile captions: sentence case in the body face, no tracking
@@ -2406,13 +2420,40 @@ for (const id of ['bdl-011', 'bdl-010']) {
       const m = document.querySelector('[data-lw=meta]'), id = m.querySelector('.lw-id'), hint = document.querySelector('[data-lw=hint]');
       return { text: m.textContent, last: m.lastElementChild === id && m.lastChild === id, id: id ? id.textContent : null, color: getComputedStyle(m).color, idColor: id ? getComputedStyle(id).color : null, keys: getComputedStyle(document.querySelector('.lw-keys')).color, hintColor: getComputedStyle(hint).color };
     });
-    ok(meta.text.endsWith(live.designation) && meta.id === live.designation && meta.last && meta.text.startsWith(live.kindLabel + ' · ' + live.month),
-      `meta ${w} ${scheme}: the BDL number ends the line, after the kind and the month: ${meta.text}`);
+    // on a phone the piece's place leads the line ("1 of 12 · "); off a phone nothing does
+    const lead = /^\d+ of \d+ · /.test(meta.text);
+    ok(meta.text.endsWith(live.designation) && meta.id === live.designation && meta.last && lead === touch && meta.text.replace(/^\d+ of \d+ · /, '').startsWith(live.kindLabel + ' · ' + live.month),
+      `meta ${w} ${scheme}: the BDL number ends the line, after the kind and the month${touch ? ', and the place leads it' : ''}: ${meta.text}`);
     ok(meta.color === meta.idColor && meta.color === meta.hintColor, `meta ${w} ${scheme}: the whole line, the number included, is in the muted colour (${meta.color} / ${meta.idColor} / ${meta.hintColor})`);
     if (w === 1440 && scheme === 'dark') await shot(page, 'caps-open-1440');
     await page.keyboard.press('Escape');
     await wait(page, 1300);
     await ctx.close();
+  }
+
+  { // one head for both views: the headline, its sentence and the switch have the same boxes and sizes in Wall and in List, at every width, and switching moves none of them
+    for (const [w, h, touch] of [[1440, 900, false], [1024, 768, false], [900, 1100, false], [390, 844, true]]) {
+      const ctx = await context({ w, h, scheme: 'dark', touch });
+      const page = await ctx.newPage();
+      watch(page, `one head ${w}`);
+      await settle(page);
+      const read = () => page.evaluate(() => {
+        const bx = (el) => { const r = el.getBoundingClientRect(); return [r.left, r.top + scrollY, r.width, r.height].map((n) => Math.round(n * 10) / 10); };
+        const h1 = document.querySelector('.lw-h1'), p = document.querySelector('.lab-page > .intro p'), tog = document.querySelector('.lw-toggle');
+        return { view: document.documentElement.dataset.labView, h1: bx(h1), h1fs: getComputedStyle(h1).fontSize, p: bx(p), pfs: getComputedStyle(p).fontSize, tog: bx(tog), btns: [...tog.querySelectorAll('button')].map(bx) };
+      });
+      const wallV = await read();
+      await page.click('[data-lw-view=list]');
+      await wait(page, 900);
+      const listV = await read();
+      await shot(page, `one-head-${w}-list`);
+      await page.click('[data-lw-view=wall]');
+      await wait(page, 900);
+      const again = await read();
+      const same = (a, b) => JSON.stringify([a.h1, a.h1fs, a.p, a.pfs, a.tog, a.btns]) === JSON.stringify([b.h1, b.h1fs, b.p, b.pfs, b.tog, b.btns]);
+      ok(wallV.view === 'wall' && listV.view === 'list' && same(wallV, listV) && same(wallV, again), `one head ${w}x${h}: the headline (${wallV.h1fs}), the sentence (${wallV.pfs}) and the switch (${wallV.tog.join(' x ')}) are the same boxes in Wall, List and Wall again${same(wallV, listV) ? '' : ': ' + JSON.stringify([wallV, listV])}`);
+      await ctx.close();
+    }
   }
 
   { // the filter is the List's: the wall has none, the List keeps it working (the full pass is in "the filter, in both views")
@@ -2427,6 +2468,46 @@ for (const id of ['bdl-011', 'bdl-010']) {
     await wait(page, 1200);
     const nav = await page.evaluate(() => getComputedStyle(document.querySelector('nav.filter')).display);
     ok(nav === 'none', 'head: back on the wall the filter is gone again');
+    await ctx.close();
+  }
+}
+
+// ---------- arriving from a link (fix pass) ----------
+// A piece opened from a shared link (or a pointer) shows no focus ring on Back before the visitor's first key; one opened from the
+// keyboard keeps it. Closing a piece that a link opened leaves a phone visitor at the top of the wall.
+{
+  for (const [w, h, touch] of [[1440, 900, false], [390, 844, true]]) {
+    const ctx = await context({ w, h, scheme: 'dark', touch });
+    const page = await ctx.newPage();
+    watch(page, `arrival ${w}`);
+    await page.goto(URL + '#bdl-010');
+    await wait(page, 3000);
+    const ring = () => page.evaluate(() => { const b = document.querySelector('[data-lw=back]'); const cs = getComputedStyle(b); return { focused: document.activeElement === b, outline: cs.outlineStyle, w: cs.outlineWidth, open: !!document.querySelector('.lw-tile.lw-open') }; });
+    let r = await ring();
+    ok(r.open && r.focused && r.outline === 'none', `arrival ${w}: a cold load of a link opens the piece with Back focused and no ring on it (${JSON.stringify(r)})`);
+    await page.keyboard.press('Tab');
+    await wait(page, 200);
+    const after = await page.evaluate(() => { const a = document.activeElement; const cs = getComputedStyle(a); return { n: a.getAttribute('data-lw'), outline: cs.outlineStyle }; });
+    ok(after.outline === 'solid', `arrival ${w}: the first key brings the ring back on what Tab reaches (${JSON.stringify(after)})`);
+    await page.evaluate(() => scrollTo({ top: 400, behavior: 'instant' }));
+    await page.keyboard.press('Escape');
+    await wait(page, 1500);
+    const sy = await page.evaluate(() => ({ y: scrollY, hash: location.hash }));
+    ok(sy.hash === '' && (w > 500 ? true : sy.y === 0), `arrival ${w}: closed, the hash is gone${w > 500 ? '' : ' and a phone visitor is at the top of the wall (' + sy.y + ')'}`);
+    await ctx.close();
+  }
+  { // a piece opened from the keyboard keeps the ring on Back
+    const ctx = await context({ w: 1440, h: 900, scheme: 'dark' });
+    const page = await ctx.newPage();
+    watch(page, 'arrival keyboard');
+    await settle(page);
+    await page.evaluate(() => document.querySelector('.lw-tile').focus());
+    await page.keyboard.press('Enter');
+    await wait(page, 2200);
+    const r = await page.evaluate(() => { const b = document.querySelector('[data-lw=back]'); const cs = getComputedStyle(b); return { focused: document.activeElement === b, outline: cs.outlineStyle, fv: b.matches(':focus-visible') }; });
+    ok(r.focused && r.fv && r.outline === 'solid', `arrival keyboard: a piece opened with Enter keeps the ring on Back (${JSON.stringify(r)})`);
+    await page.keyboard.press('Escape');
+    await wait(page, 1300);
     await ctx.close();
   }
 }
@@ -2484,12 +2565,12 @@ for (const id of ['bdl-011', 'bdl-010']) {
       await ctx.close();
     }
 
-    { // the thumb bar, on every piece: inside the window, 44px, under the card, the peek names the next piece, a tap on it steps there
+    { // the thumb bar, on every piece: one row, inside the window, 44px, under the card, the peek is Next and names the next piece in the phone wall's order, the counter leads the card's meta line
       const ctx = await context({ w, h, scheme: 'dark', touch: true });
       const page = await ctx.newPage();
       watch(page, `thumb ${w}`);
       await settle(page);
-      const rows = await data(page);
+      const rows = await phoneOrder(page);
       const read = () => page.evaluate(() => {
         const box = (el) => { const b = el.getBoundingClientRect(); return { l: b.left, t: b.top, r: b.right, b: b.bottom, w: b.width, h: b.height }; };
         const door = document.querySelector('.lw-door');
@@ -2500,9 +2581,10 @@ for (const id of ['bdl-011', 'bdl-010']) {
         const peek = document.querySelector('[data-lw=peek]');
         const pic = document.querySelector('[data-lw=peek-pic]');
         const ctl = {};
-        for (const k of ['back', 'prev', 'next', 'peek']) ctl[k] = box(document.querySelector(`[data-lw=${k}]`));
-        ctl.count = box(document.querySelector('.lw-count'));
+        for (const k of ['back', 'prev', 'peek']) ctl[k] = box(document.querySelector(`[data-lw=${k}]`));
         return {
+          nextDisplay: getComputedStyle(document.querySelector('[data-lw=next]')).display, pillDisplay: getComputedStyle(document.querySelector('.lw-count')).display, meta: document.querySelector('[data-lw=meta]').textContent,
+          backLines: Math.round(document.querySelector('[data-lw=back] span').getBoundingClientRect().height / parseFloat(getComputedStyle(document.querySelector('[data-lw=back] span')).lineHeight)),
           ctl, thumb: box(document.querySelector('[data-lw=thumb]')), bar: box(document.querySelector('[data-lw=bar]')), chip: box(document.querySelector('[data-lw=chip]')), face,
           content: { l: px('--lw-in-left'), t: face.t + px('--lw-in-top'), r: door.clientWidth - px('--lw-in-right'), b: face.b - px('--lw-in-bottom') },
           vw: innerWidth, vh: innerHeight, now: tile.getAttribute('aria-label'), counter: document.querySelector('[data-lw=count]').textContent,
@@ -2525,14 +2607,19 @@ for (const id of ['bdl-011', 'bdl-010']) {
         for (const [k, r] of Object.entries(st.ctl)) {
           if (r.l < -0.5 || r.t < -0.5 || r.r > st.vw + 0.5 || r.b > st.vh + 0.5) why.push(`${k} outside the window`);
           if (r.h < 44 - 0.5) why.push(`${k} ${r.h.toFixed(1)}px tall`);
-          if ((k === 'prev' || k === 'next' || k === 'back') && r.w < 44 - 0.5) why.push(`${k} ${r.w.toFixed(1)}px wide`);
+          if ((k === 'prev' || k === 'back') && r.w < 44 - 0.5) why.push(`${k} ${r.w.toFixed(1)}px wide`);
+          if (k === 'peek' && r.w < 100) why.push(`the peek is only ${r.w.toFixed(0)}px wide`);
           if (hitsBox(r, st.content) || hitsBox(r, st.chip) || hitsBox(r, st.bar)) why.push(`${k} over the room, the chip or the card`);
           if (r.t < st.bar.b - 0.5) why.push(`${k} is not under the card`);
         }
         if (st.bar.t < st.face.b - 0.5 || st.face.b > st.thumb.t) why.push('the card or the bar reaches into the piece');
+        { const tops = Object.values(st.ctl).map((r) => r.t); if (Math.max(...tops) - Math.min(...tops) > 1.5 || st.thumb.h > 62) why.push(`the bar is not one row (tops ${tops.map((n) => n.toFixed(0)).join(' ')}, ${st.thumb.h.toFixed(0)}px tall)`); }
+        if (st.nextDisplay !== 'none' || st.pillDisplay !== 'none') why.push(`the next arrow (${st.nextDisplay}) or the pill (${st.pillDisplay}) is still in the bar`);
+        if (st.backLines !== 1) why.push(`Back wraps to ${st.backLines} lines`);
+        if (!st.meta.startsWith(`${i + 1} of ${rows.length} · `)) why.push(`the meta line is "${st.meta}", wanted it to open "${i + 1} of ${rows.length}"`);
         if (!st.peekVisible || st.peekTitle !== next.title) why.push(`peek says "${st.peekTitle}", the next is "${next.title}"`);
         if (!st.peekLabel || !st.peekLabel.endsWith(next.title)) why.push(`peek label "${st.peekLabel}"`);
-        if (st.pic.h < 48 - 0.5 || !st.pic.src) why.push(`peek picture ${st.pic.h}px tall, src ${st.pic.src}`);
+        if (st.pic.h < 30 || !st.pic.loaded || !st.pic.src) why.push(`peek picture ${st.pic.h}px tall, src ${st.pic.src}`);
         if (!/^\d+ of \d+$/.test(st.counter)) why.push(`counter "${st.counter}"`);
         if (why.length) bad.push(`${e.id}: ${why.join(', ')}`);
         if (i === 0 || e.id === 'bdl-006' || e.id === 'bdl-012') await shot(page, `thumb-${w}-${e.id}`);
@@ -2543,19 +2630,19 @@ for (const id of ['bdl-011', 'bdl-010']) {
           await wait(page, 1500);
         }
       }
-      ok(bad.length === 0, `thumb bar ${w}x${h}: on all ${rows.length} pieces the controls are in the window, 44px, under the words' card (clear of the room and the chip), and a tap on the peek steps to the piece it names${bad.length ? ': ' + bad.join('; ') : ''}`);
+      ok(bad.length === 0, `thumb bar ${w}x${h}: on all ${rows.length} pieces the bar is one row (Back, previous, the peek as Next), 44px, in the window, under the words' card (clear of the room and the chip), the counter leads the meta line, and a tap on the peek steps to the piece it names in the phone wall's order${bad.length ? ': ' + bad.join('; ') : ''}`);
       { // the peek of the last piece is the first, and a tap wraps; the arrows and Back still work from the bar
         const last = await read();
         const p = last.ctl.peek;
         await page.touchscreen.tap((p.l + p.r) / 2, (p.t + p.b) / 2);
         await wait(page, 1500);
         let st = await read();
-        ok(st.now === labelOf(rows[0]) && st.counter === `1 of ${rows.length}`, `thumb bar ${w}: the peek of the last piece is the first, and a tap wraps (${st.now} ${st.counter})`);
-        const n = st.ctl.next;
+        ok(st.now === labelOf(rows[0]) && st.counter === `1 of ${rows.length}` && st.meta.startsWith(`1 of ${rows.length} · `), `thumb bar ${w}: the peek of the last piece is the top tile, which reads "1 of ${rows.length}", and a tap wraps (${st.now} ${st.counter})`);
+        const n = st.ctl.peek;
         await page.touchscreen.tap((n.l + n.r) / 2, (n.t + n.b) / 2);
         await wait(page, 1500);
         st = await read();
-        ok(st.now === labelOf(rows[1]), `thumb bar ${w}: the next arrow steps (${st.now})`);
+        ok(st.now === labelOf(rows[1]), `thumb bar ${w}: the peek is Next and steps (${st.now})`);
         const pv = st.ctl.prev;
         await page.touchscreen.tap((pv.l + pv.r) / 2, (pv.t + pv.b) / 2);
         await wait(page, 1500);
@@ -2571,15 +2658,18 @@ for (const id of ['bdl-011', 'bdl-010']) {
     }
   }
 
-  { // a short window (an iPhone SE on its side, a 568px-tall phone): the peek row goes so the piece keeps a face, and the chip stays on it, clear of the card
-    for (const [w, h] of [[667, 375], [320, 568]]) {
+  { // a short window (an iPhone SE on its side, a 568px-tall phone): the bar is still one row (or, on its side, Back and the arrows sit in the card's right column), the piece keeps a face, and the chip stays on it, clear of the card and of the Portal's own words
+    for (const [w, h] of [[667, 375], [375, 548], [320, 568]]) {
       const ctx = await context({ w, h, scheme: 'dark', touch: true });
       const page = await ctx.newPage();
       watch(page, `short ${w}x${h}`);
       await settle(page);
-      const rows = await data(page);
-      const c0 = await center(page, labelOf(rows[0]));
-      await page.touchscreen.tap(c0.x, c0.y);
+      const rows = await phoneOrder(page);
+      const side = w > h;
+      // the top tile (the Portal) is taller than a window on its side: its top is brought to the window's top and it is tapped just under it
+      await page.evaluate((label) => { [...document.querySelectorAll('.lw-tile')].find((x) => x.getAttribute('aria-label') === label).scrollIntoView({ block: 'start', behavior: 'instant' }); }, labelOf(rows[0]));
+      await wait(page, 300);
+      await page.touchscreen.tap(w / 2, 70);
       await wait(page, 2200);
       const bad = [];
       let minFace = Infinity;
@@ -2589,8 +2679,18 @@ for (const id of ['bdl-011', 'bdl-010']) {
           const tile = document.querySelector('.lw-tile.lw-open');
           if (!tile) return null;
           const ctl = {};
-          for (const k of ['back', 'prev', 'next']) ctl[k] = box(document.querySelector(`[data-lw=${k}]`));
-          return { now: tile.getAttribute('aria-label'), face: box(tile.querySelector('.lw-face')), bar: box(document.querySelector('[data-lw=bar]')), thumb: box(document.querySelector('[data-lw=thumb]')), chip: box(document.querySelector('[data-lw=chip]')), ctl, peek: getComputedStyle(document.querySelector('[data-lw=peek]')).display, vw: innerWidth, vh: innerHeight };
+          for (const k of ['back', 'prev']) ctl[k] = box(document.querySelector(`[data-lw=${k}]`));
+          if (getComputedStyle(document.querySelector('[data-lw=next]')).display !== 'none') ctl.next = box(document.querySelector('[data-lw=next]'));
+          if (getComputedStyle(document.querySelector('[data-lw=peek]')).display !== 'none') ctl.peek = box(document.querySelector('[data-lw=peek]'));
+          const cv = tile.querySelector('canvas'), kr = document.querySelector('[data-lw=chip]').getBoundingClientRect();
+          let dark = null;
+          if (cv && cv.width > 1) {
+            const cr = cv.getBoundingClientRect(), k = cv.width / cr.width;
+            const x0 = Math.max(0, Math.floor((kr.left - cr.left) * k)), y0 = Math.max(0, Math.floor((kr.top - cr.top) * k)), x1 = Math.min(cv.width, Math.ceil((kr.right - cr.left) * k)), y1 = Math.min(cv.height, Math.ceil((kr.bottom - cr.top) * k));
+            dark = 0;
+            if (x1 > x0 && y1 > y0) { const d = cv.getContext('2d').getImageData(x0, y0, x1 - x0, y1 - y0).data; for (let i = 0; i < d.length; i += 4) if (d[i] < 50 && d[i + 1] < 50 && d[i + 2] < 50 && d[i + 3] > 200) dark++; }
+          }
+          return { dark, acts: box(document.querySelector('.lw-acts')), backLines: Math.round(document.querySelector('[data-lw=back] span').getBoundingClientRect().height / parseFloat(getComputedStyle(document.querySelector('[data-lw=back] span')).lineHeight)), now: tile.getAttribute('aria-label'), face: box(tile.querySelector('.lw-face')), bar: box(document.querySelector('[data-lw=bar]')), thumb: box(document.querySelector('[data-lw=thumb]')), chip: box(document.querySelector('[data-lw=chip]')), ctl, peek: getComputedStyle(document.querySelector('[data-lw=peek]')).display, vw: innerWidth, vh: innerHeight };
         });
         if (!st) { bad.push(`step ${i}: nothing open`); break; }
         const why = [];
@@ -2603,31 +2703,52 @@ for (const id of ['bdl-011', 'bdl-010']) {
           if (r.l < -0.5 || r.t < -0.5 || r.r > st.vw + 0.5 || r.b > st.vh + 0.5) why.push(`${k} outside the window`);
           if (r.h < 43.5 || r.w < 43.5) why.push(`${k} ${r.w.toFixed(0)}x${r.h.toFixed(0)}`);
         }
-        if (st.peek !== 'none') why.push('the peek row is still there');
+        if (side) {
+          // on its side: no bar, Back and the arrows in the card's right column under Visit and Talk to us
+          if (st.peek !== 'none' || !st.ctl.next) why.push('the peek is there, or the next arrow is not');
+          for (const [k, r] of Object.entries(st.ctl)) if (r.l < st.bar.l - 0.5 || r.r > st.bar.r + 0.5 || r.t < st.bar.t - 0.5 || r.b > st.bar.b + 0.5) why.push(`${k} is outside the card`);
+          if (st.ctl.back.t < st.acts.b - 1 || st.ctl.back.l < st.acts.l - 1) why.push('Back is not under Visit and Talk to us');
+        } else {
+          if (st.peek === 'none' || !st.ctl.peek || st.ctl.next) why.push('the peek is not the Next button, or the next arrow is still there');
+          if (st.thumb.h > 62) why.push(`the bar is ${st.thumb.h.toFixed(0)}px tall`);
+        }
+        if (st.backLines !== 1) why.push(`Back wraps to ${st.backLines} lines`);
+        // the Portal (the top tile on a phone): its chip is clear of the wordmark the piece draws, which a face this short sets low on the card
+        if (i === 0 && rows[0].id === 'bdl-010' && st.face.h < 260 && st.dark !== null && st.dark > 12) why.push(`the chip is over the Portal's own words (${st.dark} dark pixels under it)`);
         if (why.length) bad.push(`${rows[i].id}: ${why.join(', ')}`);
         if (i === 0) await shot(page, `short-${w}x${h}`);
         await page.keyboard.press('ArrowRight');
         await wait(page, 1400);
       }
-      ok(bad.length === 0, `short window ${w}x${h}: on all ${rows.length} pieces the face keeps at least 100px (least ${minFace.toFixed(0)}), the chip is on the face and clear of the card, the controls are 44px and in the window${bad.length ? ': ' + bad.join('; ') : ''}`);
+      ok(bad.length === 0, `short window ${w}x${h}: on all ${rows.length} pieces the face keeps at least 100px (least ${minFace.toFixed(0)}), the chip is on the face and clear of the card and of the Portal's wordmark, the bar is one row (or Back and the arrows are in the card's right column), the controls are 44px and in the window${bad.length ? ': ' + bad.join('; ') : ''}`);
       await ctx.close();
     }
   }
 
-  { // the header: one line on /lab/ under 480px, every other page's header as it was
-    for (const [w, h] of [[390, 844], [360, 780], [479, 800]]) {
+  { // the header: on /lab/ under 480px the links are 14px with a 44px hit area each, on one line with the wordmark (which wraps to its two lines) and the switch, and under 360 on a line of their own; every other page's header as it was
+    for (const [w, h] of [[390, 844], [360, 780], [320, 568], [479, 800]]) {
       const ctx = await context({ w, h, scheme: 'dark', touch: true });
       const page = await ctx.newPage();
       watch(page, `header ${w}`);
       await page.goto(URL);
       await wait(page, 1800);
       const r = await page.evaluate(() => {
-        const bx = (e) => { const b = e.getBoundingClientRect(); return { l: b.left, t: b.top, r: b.right, b: b.bottom }; };
-        const parts = [document.querySelector('header .wordmark'), ...document.querySelectorAll('header nav a'), document.getElementById('theme-toggle')].map(bx);
+        const bx = (e) => { const b = e.getBoundingClientRect(); return { l: b.left, t: b.top, r: b.right, b: b.bottom, w: b.width, h: b.height }; };
+        const links = [...document.querySelectorAll('header nav a')];
+        const parts = [document.querySelector('header .wordmark'), ...links, document.getElementById('theme-toggle')].map(bx);
         const mid = (p) => (p.t + p.b) / 2;
-        return { parts, spread: Math.max(...parts.map(mid)) - Math.min(...parts.map(mid)), maxH: Math.max(...parts.map((p) => p.b - p.t)), right: Math.max(...parts.map((p) => p.r)), hh: document.querySelector('header').getBoundingClientRect().height, sx: document.documentElement.scrollWidth - document.documentElement.clientWidth };
+        return { links: links.map((a) => ({ ...bx(a), fs: parseFloat(getComputedStyle(a).fontSize), text: a.textContent })), parts, spread: Math.max(...parts.map(mid)) - Math.min(...parts.map(mid)), rowSpread: Math.max(...links.map((a) => mid(bx(a)))) - Math.min(...links.map((a) => mid(bx(a)))), right: Math.max(...parts.map((p) => p.r)), hh: document.querySelector('header').getBoundingClientRect().height, sx: document.documentElement.scrollWidth - document.documentElement.clientWidth };
       });
-      ok(r.spread < 6 && r.maxH < 40 && r.right <= w && r.sx <= 0, `header /lab/ ${w}: the wordmark, the four links and the switch are on one line, inside the window (spread ${r.spread.toFixed(1)}px, tallest ${r.maxH.toFixed(0)}px, right edge ${r.right.toFixed(0)}, header ${r.hh.toFixed(0)}px)`);
+      const why = [];
+      for (const l of r.links) {
+        if (l.h < 43.5 || l.w < 43.5) why.push(`${l.text} hit area ${l.w.toFixed(0)}x${l.h.toFixed(0)}`);
+        if (l.fs < 14) why.push(`${l.text} is ${l.fs}px type`);
+        if (l.l < -0.5 || l.r > w + 0.5) why.push(`${l.text} outside the window`);
+      }
+      if (r.rowSpread > 2) why.push(`the links are not in one row (${r.rowSpread.toFixed(1)}px apart)`);
+      if (w >= 360 && r.spread > 12) why.push(`the wordmark, the links and the switch are not on one line (${r.spread.toFixed(1)}px)`);
+      if (r.right > w + 0.5 || r.sx > 0) why.push(`outside the window (right ${r.right.toFixed(0)}, sideways ${r.sx})`);
+      ok(why.length === 0, `header /lab/ ${w}: four 14px links with 44px hit areas, ${w >= 360 ? 'on one line with the wordmark and the switch' : 'on a line of their own'}, inside the window (header ${r.hh.toFixed(0)}px)${why.length ? ': ' + why.join('; ') : ''}`);
       if (w !== 479) await shot(page, `header-lab-${w}`);
       await ctx.close();
     }

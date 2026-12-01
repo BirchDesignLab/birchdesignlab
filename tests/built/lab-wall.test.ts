@@ -144,7 +144,26 @@ describe('the head and controls of the wall', () => {
   it('shows the page headline in the wall: not clipped away, not one pixel wide', () => {
     const hidden = wallRules.filter((r) => /\.lw-h1/.test(r.split('{')[0]!) && /clip-path|width:\s*1px/.test(r));
     expect(hidden).toEqual([]);
-    expect(wallRules.some((r) => /^html\[data-lab-view='wall'\] \.lab-page \.lw-h1/.test(r))).toBe(true);
+    expect(wallRules.some((r) => /^html\[data-lab-view\] \.lab-page \.lw-h1/.test(r))).toBe(true);
+  });
+
+  it('draws one head for both views: the headline, its sentence and the switch are sized and placed once, for Wall and List alike', () => {
+    // no rule of the head names a view: the type, the padding and the switch's place are the same whichever shows
+    const perView = wallRules.filter((r) => /data-lab-view='(wall|list)'\]/.test(r.split('{')[0]!) && /\.lw-h1|\.intro|\.lw-toggle/.test(r.split('{')[0]!));
+    expect(perView.map((r) => r.split('{')[0]!.trim())).toEqual([]);
+    const h1 = wallRules.find((r) => /^html\[data-lab-view\] \.lab-page \.lw-h1/.test(r)) ?? '';
+    expect(body(h1)).toMatch(/font-size:\s*var\(--lw-h1\)/);
+    const page = wallRules.find((r) => /^html\[data-lab-view\] \.lab-page\s*\{/.test(r)) ?? '';
+    // about 48px at 1440, 40px at 900 (a clamp), and the phone's size under 720
+    expect(body(page)).toMatch(/--lw-h1:\s*clamp\(2\.5rem, 1\.48vw \+ 1\.67rem, 3rem\)/);
+    expect(noComments('src/styles/lab-wall.css')).toMatch(/@media \(max-width: 719px\) \{[\s\S]*html\[data-lab-view\] \.lab-page \{ --lw-h1: var\(--text-2xl\)/);
+    // the switch sits in the head's own cell, at the right, on the headline's row
+    const tog = wallRules.find((r) => /^html\[data-lab-view\] \.lab-page > \.lw-toggle/.test(r)) ?? '';
+    expect(body(tog)).toMatch(/align-self:\s*start/);
+    expect(body(tog)).toMatch(/justify-self:\s*end/);
+    expect(wallRules.some((r) => /^\.lab-page > \.lw-toggle \{ grid-area: intro/.test(r))).toBe(true);
+    // the hint has a line of its own under the head, in the wall only
+    expect(wallRules.some((r) => /^html\[data-lab-view='wall'\] \.lab-page\s*\{\s*grid-template-areas: 'intro' 'hint' 'wall'/.test(r))).toBe(true);
   });
 
   it('keeps the headline and its sentence in the head, with no count in it', () => {
@@ -154,7 +173,13 @@ describe('the head and controls of the wall', () => {
     expect(intro?.text ?? '').not.toMatch(/\d/);
   });
 
-  it('draws the view switch as one quiet row of text: no fill, no border, no tracking, no capitals', () => {
+  it('draws the view switch as a small two-part control in a hairline outline: no fill, no tracking, no capitals, the current part marked by a stronger hairline', () => {
+    const group = wallRules.find((r) => /^\.lw-toggle\s*\{/.test(r)) ?? '';
+    expect(body(group)).toMatch(/border:\s*1px solid/);
+    expect(body(group)).not.toMatch(/background/);
+    const current = wallRules.find((r) => /^\.lw-toggle button\[aria-pressed='true'\]/.test(r)) ?? '';
+    expect(body(current)).toMatch(/box-shadow:\s*inset 0 0 0 1\.5px var\(--mark\)/);
+    expect(body(current)).not.toMatch(/background|underline|font-weight/);
     const toggle = wallRules.filter((r) => /^\.lw-toggle button/.test(r));
     expect(toggle.length).toBeGreaterThan(0);
     for (const r of toggle) {

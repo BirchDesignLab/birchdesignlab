@@ -24,12 +24,17 @@ html.lw-locked { overflow: hidden; }
 /* Hiding the overflow while a piece is open would take an always-visible scrollbar away and widen the page under the scrim. */
 html[data-lab-view] { scrollbar-gutter: stable; }
 
-/* ---------- the page: the sentence row, the filter, the toggle, the wall ---------- */
+/* ---------- the page: the head, the filter, the wall ---------- */
+/* The page is one column; the head is one thing in both views: the headline (--lw-h1: about 48px at 1440, 40px at 900, the phone's 36px under 720), its
+   sentence under it, and the Wall/List switch on the headline's row at the right. Nothing in it is a view's own: switching views
+   moves and resizes none of it (the padding, the type and the switch's place are written once, below, for both). */
 html[data-lab-view] .lab-page {
+  --lw-h1: clamp(2.5rem, 1.48vw + 1.67rem, 3rem);
+  --lw-head-top: var(--space-4);
+  --lw-tog-h: 50px;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  grid-template-areas: 'intro tog' 'count count' 'filter filter' 'catalog catalog';
-  column-gap: var(--space-4);
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-areas: 'intro' 'count' 'filter' 'catalog';
   align-items: start;
 }
 .lab-page > .intro { grid-area: intro; }
@@ -37,26 +42,26 @@ html[data-lab-view] .lab-page {
 .lab-page > .filter { grid-area: filter; }
 .lab-page > .catalog { grid-area: catalog; }
 .lab-page > .lw-hint { grid-area: hint; }
-.lab-page > .lw-toggle { grid-area: tog; }
+.lab-page > .lw-toggle { grid-area: intro; }
 .lab-page > .lw-wall { grid-area: wall; }
 
-/* List: today's catalog, the toggle beside its sentence. */
-html[data-lab-view='list'] .lab-page > .lw-toggle { align-self: end; margin-bottom: var(--space-5); }
+html[data-lab-view] .lab-page > .intro { padding-block: var(--lw-head-top) var(--space-2); }
+html[data-lab-view] .lab-page .lw-h1 { margin: 0; font-size: var(--lw-h1); line-height: 1.1; }
+/* the sentence clears the switch where the switch is taller than the headline's line (a phone's) */
+html[data-lab-view] .lab-page > .intro p { margin-top: calc(var(--space-2) + max(0px, (var(--lw-tog-h) - var(--lw-h1) * 1.1) / 2)); font-size: 1rem; line-height: 1.5; }
+/* The switch sits in the head's own cell, over its right end (the headline is short, so the two never meet), and its top is the headline's
+   line, centred on it: the head's own padding, then half of what the line has over the switch. The sentence then has the whole width. */
+html[data-lab-view] .lab-page > .lw-toggle { align-self: start; justify-self: end; margin-top: calc(var(--lw-head-top) + (var(--lw-h1) * 1.1 - var(--lw-tog-h)) / 2); }
 
-/* Wall: the headline and its sentence, then one row: the view switch with the hint beside it. The catalog's list, its count and
-   its filter step aside (the filter is the List's: hidden here, so it takes no space and no focus; lab-list.css). The wall
-   reaches past the page's column to the window's edges, and no further than 1520px (WALL_MAX in layout.ts), centred. The
-   header and every line of text keep the site's own column at every width: the wall is the one object that breaks it. */
+/* Wall: under the head, the hint on a line of its own; then the wall. The catalog's list, its count and its filter step aside (the
+   filter is the List's: hidden here, so it takes no space and no focus; lab-list.css). The wall reaches past the page's column to
+   the window's edges, and no further than 1520px (WALL_MAX in layout.ts), centred. The header and every line of text keep the
+   site's own column at every width: the wall is the one object that breaks it. */
 html[data-lab-view='wall'] .lab-page {
-  grid-template-columns: auto auto minmax(0, 1fr);
-  grid-template-areas: 'intro intro intro' 'tog hint hint' 'wall wall wall';
+  grid-template-areas: 'intro' 'hint' 'wall';
 }
 html[data-lab-view='wall'] .lab-page > .count,
 html[data-lab-view='wall'] .lab-page > .catalog { display: none; }
-html[data-lab-view='wall'] .lab-page > .intro { padding-block: var(--space-4) var(--space-2); }
-html[data-lab-view='wall'] .lab-page .lw-h1 { margin: 0; font-size: var(--text-3xl); line-height: 1.1; }
-html[data-lab-view='wall'] .lab-page > .intro p { margin-top: var(--space-2); font-size: 1rem; line-height: 1.5; }
-html[data-lab-view='wall'] .lab-page > .lw-toggle { align-self: center; margin-bottom: 0; }
 html[data-lab-view='wall'] .lab-page > .lw-hint { align-self: center; padding-bottom: 0; }
 
 /* Wall, desktop (1100 and wider, TABLET_BELOW in src/lib/lab-wall/layout.ts): the page is as tall as the window below its own top
@@ -69,23 +74,27 @@ html[data-lab-view='wall'] .lab-page > .lw-hint { align-self: center; padding-bo
   html[data-lab-view='wall'] .lab-page > .lw-wall { align-self: stretch; }
 }
 
-/* The Wall/List switch: one quiet row of text, the List filter's grammar (lab-list.css): body serif, sentence case, muted, the
-   current one in the page colour and underlined. No fill, no border, no tracking. A hit area of 44px each way. */
-.lw-toggle { column-gap: var(--space-4); }
+/* The Wall/List switch: a small two-part control with a hairline outline round both parts, on the headline's row at the right, in one
+   place in both views at every width. The current part is marked by a stronger hairline round it and the page colour: no fill, no
+   tracking, no capitals. Both parts are the same width, so the box is the same whichever is current. A hit height of 44px each way. */
+.lw-toggle {
+  box-sizing: border-box; height: var(--lw-tog-h, 50px); padding: 2px; align-items: center; column-gap: 0;
+  border: 1px solid color-mix(in srgb, var(--mark-muted) 55%, transparent); border-radius: 25px;
+}
 .lw-toggle button {
   appearance: none; cursor: pointer;
-  display: inline-flex; align-items: center; justify-content: flex-start;
-  min-height: 44px; min-width: 44px; margin: 0; padding: 0;
-  font-family: var(--font-body); font-size: var(--text-sm); font-weight: 400; line-height: 1.2;
+  display: inline-flex; align-items: center; justify-content: center;
+  box-sizing: border-box; min-height: 44px; min-width: 76px; margin: 0; padding: 0 16px;
+  font-family: var(--font-body); font-size: 15px; font-weight: 400; line-height: 1.2;
   text-transform: none; letter-spacing: 0;
-  color: var(--mark-muted); background: none; border: 0; border-radius: 0;
-  text-decoration: none; text-underline-offset: 0.35em; text-decoration-thickness: 1px;
-  transition: color var(--dur-1) var(--ease-weighted);
+  color: var(--mark-muted); background: none; border: 0; border-radius: 22px; box-shadow: inset 0 0 0 1px transparent;
+  text-decoration: none;
+  transition: color var(--dur-1) var(--ease-weighted), box-shadow var(--dur-1) var(--ease-weighted);
 }
 @media (hover: hover) and (pointer: fine) {
   .lw-toggle button:hover { color: var(--mark); }
 }
-.lw-toggle button[aria-pressed='true'] { color: var(--mark); text-decoration: underline; text-decoration-thickness: 2px; }
+.lw-toggle button[aria-pressed='true'] { color: var(--mark); box-shadow: inset 0 0 0 1.5px var(--mark); }
 
 .lw-hint { margin: 0; padding-bottom: var(--space-2); font-size: var(--text-sm); line-height: 1.4; color: var(--mark-muted); text-wrap: balance; transition: opacity 0.6s; }
 .lw-hint-touch { display: none; }
@@ -235,6 +244,8 @@ html[data-lab-view='wall'] .lab-page > .lw-hint { align-self: center; padding-bo
 .lw-peek { display: none; }
 .lw-door button, .lw-door a { -webkit-tap-highlight-color: transparent; }
 .lw-door :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* A piece opened from a shared link or a pointer shows no ring on Back until the visitor presses a key (wall.ts, quiet); one opened from the keyboard keeps it. */
+.lw-door.lw-quiet :focus-visible { outline: none; }
 
 .lw-back {
   position: absolute; top: 16px; left: 16px; display: inline-flex; gap: 10px; align-items: center;
@@ -315,17 +326,18 @@ html[data-lab-view='wall'] .lab-page > .lw-hint { align-self: center; padding-bo
 a.lw-visit:hover { filter: brightness(1.1); color: var(--on-accent); }
 a.lw-visit:hover svg { transform: translate(2px, -2px); }
 .lw-soon { opacity: 0.55; cursor: default; }
-/* "Talk to us": a text link beside Visit, quieter than it: the bar's muted words, underlined on hover and focus. */
+/* "Talk to us": a text link beside Visit, quieter than it: the site's secondary link (base.css, .more-link): the link colour, underlined at
+   rest, 1px with a 0.2em offset. A hit height of 44px or more at every width. */
 .lw-talk {
-  color: var(--mark-muted); text-decoration: none; display: inline-flex; align-items: center; height: 46px; padding: 0 4px;
+  color: var(--link); text-decoration: underline; display: inline-flex; align-items: center; height: 46px; padding: 0 4px;
   font-family: var(--font-body); letter-spacing: 0; font-size: 15px; white-space: nowrap;
-  text-underline-offset: 5px; text-decoration-thickness: 1px;
+  text-underline-offset: 0.2em; text-decoration-thickness: 1px;
 }
-.lw-talk:hover, .lw-talk:focus-visible { color: var(--mark); text-decoration: underline; }
+@media (hover: hover) and (pointer: fine) { .lw-talk:hover { color: var(--mark); } }
 /* A narrow desktop window: a long title's Visit and "Talk to us" side by side would squeeze the summary to a sliver, so Talk drops under Visit. */
 @media (min-width: 1101px) and (max-width: 1279px) {
   .lw-acts { flex-wrap: wrap; max-width: 340px; justify-content: flex-end; }
-  .lw-talk { height: 36px; }
+  .lw-talk { height: 44px; }
 }
 /* Tablets and landscape phones: three columns leave the summary a sliver and the piece no room, so the bar is two rows,
    the title wrapping beside the actions and the summary full width under them. */
@@ -343,39 +355,42 @@ a.lw-visit:hover svg { transform: translate(2px, -2px); }
   /* the narrowest phones (360): Cheer and Chatter Social Club is a one-column tile there, so its caption is a little tighter to stay whole */
   @media (max-width: 379px) { .lw-tile .lw-cap { padding: 0 6px; } .lw-t { font-size: 10.5px; } }
   .lw-k, .lw-o { display: none !important; }
-  /* The thumb bar: Back, the counter and the arrows in one row, the next piece's peek under it, at the foot of the window and inside the
-     safe area. The words' card floats above it, and the piece above that (wall.ts, measureBar: cardReserve reads the card's top). Every
-     target in it is 44px each way; its height is fixed (a row of 44, a gap of 6, the peek's 52, 8 above and below, a line) so the card knows where to sit. */
-  .lw-door { --lw-thumb-h: calc(119px + env(safe-area-inset-bottom, 0px)); }
+  /* The thumb bar: one row at the foot of the window, inside the safe area: Back, the previous arrow, and the next piece's peek, which is the
+     Next button (a tap on it steps forward, as the next arrow did, and the next arrow is gone). The counter is in the card's meta line, not
+     here. The words' card floats above the bar, and the piece above that (wall.ts, measureBar: cardReserve reads the card's top). Every
+     target in it is 44px each way; its height is fixed (a row of 44, 8 above and below, a line) so the card knows where to sit. */
+  .lw-door { --lw-thumb-h: calc(60px + env(safe-area-inset-bottom, 0px)); }
   .lw-thumb {
-    display: grid; position: absolute; left: 0; right: 0; bottom: 0; box-sizing: border-box; height: var(--lw-thumb-h);
-    padding: 8px 10px calc(8px + env(safe-area-inset-bottom, 0px));
-    grid-template-columns: auto minmax(0, 1fr) 44px auto 44px; grid-template-rows: 44px 52px; row-gap: 6px; align-items: center;
+    display: grid; position: absolute; left: 0; right: 0; bottom: 0; box-sizing: border-box; height: var(--lw-thumb-h); z-index: 1;
+    padding: 8px 8px calc(8px + env(safe-area-inset-bottom, 0px));
+    grid-template-columns: auto 44px minmax(0, 1fr); column-gap: 6px; align-items: center;
     background: var(--field); border-top: 1px solid var(--line);
   }
-  .lw-back { position: relative; top: auto; left: auto; grid-area: 1 / 1; height: 44px; padding: 0 18px 0 12px; font-size: 15px; box-shadow: none; }
-  .lw-count {
-    position: static; transform: none; grid-area: 1 / 4; height: 44px; padding: 0 8px; gap: 0; border: 0; border-radius: 0;
-    background: none; backdrop-filter: none; font-size: 15px;
-  }
-  .lw-keys { display: none; }
+  /* "Back to the wall" never wraps: its words stay, and the padding tightens under 360 */
+  .lw-back { position: relative; top: auto; left: auto; grid-area: 1 / 1; height: 44px; gap: 8px; padding: 0 14px 0 11px; font-size: 15px; white-space: nowrap; box-shadow: none; }
+  @media (max-width: 359px) { .lw-back { gap: 6px; padding: 0 11px 0 9px; font-size: 14px; } .lw-back svg { width: 14px; height: 14px; } }
+  .lw-count, .lw-next { display: none; }
   .lw-arrow { position: relative; top: auto; left: auto; right: auto; width: 44px; height: 44px; opacity: 1; box-shadow: none; }
   .lw-arrow svg { width: 22px; height: 22px; }
-  .lw-prev { grid-area: 1 / 3; }
-  .lw-next { grid-area: 1 / 5; }
-  .lw-prev:hover, .lw-next:hover { transform: none; }
+  .lw-prev { grid-area: 1 / 2; }
+  .lw-prev:hover { transform: none; }
   .lw-peek {
-    grid-area: 2 / 1 / 3 / -1; display: grid; grid-template-columns: 64px minmax(0, 1fr) 20px; align-items: center; column-gap: 12px;
-    box-sizing: border-box; height: 52px; margin: 0; padding: 1px 12px 1px 1px; text-align: left; cursor: pointer;
-    color: var(--mark); background: var(--field-raised); border: 1px solid var(--line); border-radius: 10px; font: inherit;
+    grid-area: 1 / 3; display: grid; grid-template-columns: 40px minmax(0, 1fr) 16px; align-items: center; column-gap: 8px;
+    box-sizing: border-box; height: 44px; margin: 0; padding: 3px 10px 3px 3px; text-align: left; cursor: pointer;
+    color: var(--mark); background: var(--field-raised); border: 1px solid var(--line); border-radius: 22px; font: inherit;
     -webkit-tap-highlight-color: transparent;
   }
   .lw-peek[hidden] { display: none; }
-  .lw-peek-pic { display: block; width: 64px; height: 48px; border-radius: 9px; overflow: hidden; background: var(--field); }
+  .lw-peek-pic { display: block; width: 40px; height: 36px; border-radius: 18px; overflow: hidden; background: var(--field); }
   .lw-peek-pic img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: top center; }
   .lw-peek-pic img:not([src]) { visibility: hidden; }
-  .lw-peek-t { min-width: 0; font-family: var(--font-display); font-size: 15px; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .lw-peek svg { width: 20px; height: 20px; fill: none; stroke: var(--mark-muted); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+  .lw-peek-t { min-width: 0; font-family: var(--font-display); font-size: 14px; line-height: 1.15; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow-wrap: anywhere; }
+  .lw-peek svg { width: 16px; height: 16px; fill: none; stroke: var(--accent); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+  /* under 340 the peek is its still and its chevron (its title is still its name to a screen reader) */
+  @media (max-width: 339px) {
+    .lw-peek { grid-template-columns: 40px 16px; justify-content: space-between; }
+    .lw-peek-t { display: none; }
+  }
   .lw-bar {
     left: 10px; right: 10px; bottom: calc(var(--lw-thumb-h) + 10px); display: block; padding: 14px 16px 16px;
     border: 1px solid var(--line); border-radius: 14px;
@@ -387,48 +402,46 @@ a.lw-visit:hover svg { transform: translate(2px, -2px); }
   .lw-acts { margin-top: 12px; flex-wrap: wrap; }
   .lw-visit { height: 44px; padding: 0 18px; font-size: 14.5px; }
   .lw-talk { height: 44px; font-size: 14.5px; }
-  /* A short window (a small phone, or any phone on its side): the peek row goes, so the bar is the one row of 44s and the piece keeps its room
-     (a 568px window is left 89 to 149px of face with the peek, and a landscape one none). The next piece is still the next arrow. */
-  @media (max-height: 600px) {
-    .lw-door { --lw-thumb-h: calc(60px + env(safe-area-inset-bottom, 0px)); }
-    .lw-thumb { grid-template-rows: 44px; row-gap: 0; }
-    .lw-peek { display: none; }
-  }
-  /* On its side the card is two rows like the tablet's: the title beside the actions and the summary full width under them. */
+  /* A phone on its side: no bar under the card. The card is two rows like the tablet's, the title beside the actions, and Back and the two
+     arrows (the peek is gone: the next arrow is back) sit in the card's right column under Visit and Talk to us, where the summary leaves
+     that column free (the card reserves it: its ::after is as wide as the controls). */
   @media (max-height: 520px) and (min-width: 560px) {
-    .lw-bar { display: grid; grid-template-columns: minmax(0, 1fr) max-content; grid-template-areas: 'meta acts' 'title acts' 'sum sum'; column-gap: 16px; row-gap: 2px; padding: 10px 16px 12px; }
+    .lw-door { --lw-thumb-h: env(safe-area-inset-bottom, 0px); --lw-ctl-w: 268px; }
+    .lw-bar { display: grid; grid-template-columns: minmax(0, 1fr) max-content; grid-template-areas: 'meta acts' 'title acts' 'sum ctl'; column-gap: 16px; row-gap: 2px; padding: 10px 16px 12px; }
+    .lw-bar::after { content: ''; grid-area: ctl; align-self: end; width: var(--lw-ctl-w); height: 44px; }
     .lw-title { margin: 0; font-size: 22px; }
     .lw-sum { font-size: 14px; line-height: 1.35; }
     .lw-acts { margin: 0; flex-wrap: nowrap; }
+    .lw-thumb {
+      left: auto; right: 26px; width: var(--lw-ctl-w); height: 44px; bottom: calc(var(--lw-thumb-h) + 22px); padding: 0;
+      grid-template-columns: minmax(0, 1fr) 44px 44px; background: none; border: 0;
+    }
+    .lw-next { display: grid; grid-area: 1 / 3; }
+    .lw-next:hover { transform: none; }
+    .lw-peek { display: none; }
   }
 
-  html[data-lab-view='wall'] .lab-page {
-    grid-template-columns: minmax(0, 1fr) auto;
-    grid-template-areas: 'intro intro' 'hint tog' 'wall wall';
-    column-gap: var(--space-3);
-  }
-  html[data-lab-view='list'] .lab-page {
-    grid-template-areas: 'intro intro' 'tog tog' 'count count' 'filter filter' 'catalog catalog';
-  }
-  html[data-lab-view='list'] .lab-page > .lw-toggle { align-self: start; justify-self: start; margin-bottom: var(--space-4); }
-  html[data-lab-view='wall'] .lab-page > .intro { padding-block: var(--space-3) var(--space-2); }
-  html[data-lab-view='wall'] .lab-page .lw-h1 { font-size: var(--text-2xl); }
-  html[data-lab-view='wall'] .lab-page > .intro p { font-size: 0.9rem; }
   html[data-lab-view='wall'] .lab-page > .lw-wall { margin-top: var(--space-2); }
-  html[data-lab-view='list'] .lab-page > .lw-toggle { margin-bottom: var(--space-2); }
+  /* the head on a phone: the headline is the phone's size, and the head's own padding is a step tighter, in both views */
+  html[data-lab-view] .lab-page { --lw-h1: var(--text-2xl); --lw-head-top: var(--space-3); }
 }
 
 /* The site header on /lab/, under 480px: one line (the wordmark, the four links and the switch) instead of the kit's two-line wordmark
    and two-by-two links, so the wall starts higher on a phone. It is this page's own rule: this sheet is only on /lab/, and the header
    component is not touched, so every other page keeps its header byte for byte. The header's own rules are scoped by Astro (an
-   attribute on each selector counts as a class), hence the extra classes here to win. The type scales with the window so it fits at
-   360 (and holds to 320). */
+   attribute on each selector counts as a class), hence the extra classes here to win. The links keep their 14px type and each has a
+   44px hit height (padding, not bigger type); where the line is too full the wordmark wraps to its two lines (the kit's own) before
+   anything else gives. */
 @media (max-width: 479px) {
-  html[data-zone='lab'] header .wrap.bar { padding-inline: 14px; align-items: center; gap: 8px; }
-  html[data-zone='lab'] header .bar .wordmark { font-size: clamp(11px, 3.5vw, 16px); letter-spacing: 0.02em; white-space: nowrap; }
-  html[data-zone='lab'] header .bar .wordmark .wm-line:first-child { display: inline; }
-  html[data-zone='lab'] header .bar nav { display: flex; flex-wrap: nowrap; gap: 8px; }
-  html[data-zone='lab'] header .bar nav a { font-size: clamp(11px, 3.3vw, 14px); }
+  html[data-zone='lab'] header .wrap.bar { padding-inline: 14px; align-items: center; gap: 6px; padding-block: 0; }
+  html[data-zone='lab'] header .bar .wordmark { font-size: clamp(11px, 3.5vw, 16px); letter-spacing: 0.02em; line-height: 1.15; padding-block: var(--space-2); }
+  html[data-zone='lab'] header .bar nav { display: flex; flex-wrap: nowrap; gap: 0; }
+  html[data-zone='lab'] header .bar nav a { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; min-height: 44px; min-width: 44px; padding-inline: 3px; font-size: 14px; }
+}
+/* Under 360 the four links no longer fit beside the wordmark and the switch at 44px each: the links take a line of their own under them, spread across it. */
+@media (max-width: 359px) {
+  html[data-zone='lab'] header .wrap.bar { flex-wrap: wrap; row-gap: 0; }
+  html[data-zone='lab'] header .bar nav { order: 3; flex: 1 0 100%; justify-content: space-between; }
 }
 
 /* a short crossfade between the two views */

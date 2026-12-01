@@ -400,6 +400,8 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
   let backPending = false;
   let backTimer = 0;
   let touchHold: Tile | null = null;
+  /** The piece being opened was opened from the keyboard (Enter or Space on its tile): Back keeps its focus ring. A piece opened from a link or a pointer shows none on Back until a key is pressed. */
+  let keyOpen = false;
   let raf = 0;
   let lastNow = performance.now();
   let wallInView = true;
@@ -432,7 +434,11 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
   // ---- tiles ----
   const tiles: Tile[] = [];
   const matches = (s: Tile): boolean => inFilter(s.e.kind, filt);
-  const pool = (): Tile[] => tiles.filter(matches);
+  /** The pieces the counter, the arrows, a swipe and the peek step through. On a phone it is the order the wall shows them, top to bottom (left to right in a row); elsewhere it is the catalog's. */
+  const pool = (): Tile[] => {
+    const p = tiles.filter(matches);
+    return isPhone ? p.sort((a, b) => (Math.abs(a.wall.y - b.wall.y) > 1 ? a.wall.y - b.wall.y : a.wall.x - b.wall.x)) : p;
+  };
 
   // Tiles the page already framed and captioned before this engine arrived (reserve.ts): each is adopted as it stands.
   const framed = new Map<string, HTMLElement>();
@@ -485,7 +491,9 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
     el.addEventListener('keydown', (ev) => {
       if (!current && (ev.key === 'Enter' || ev.key === ' ')) {
         ev.preventDefault();
+        keyOpen = true;
         openTile(s);
+        keyOpen = false;
         // a keyboard visitor has no pointer to answer the piece with: it starts on its own once its chip has been read
         // (read `current` through a call: the check above narrows it to null for the compiler)
         const openNow = (): Tile | null => current;
@@ -540,6 +548,7 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
     dpr = Math.min(window.devicePixelRatio || 1, MAX_DPR);
     // Full-bleed margin, height and layout: measured the same way the first script measured the box before this engine arrived.
     const L = measureWall(wallEl, entries.map((e) => e.id));
+    const wasPhone = isPhone;
     isPhone = L.phone;
     kind = L.kind;
     for (const s of tiles) {
@@ -553,6 +562,8 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
       if (!s.cur) s.cur = { ...s.wall };
       s.need = true;
     }
+    // The window crossed the phone's width with a piece open: its place moves between the meta line and the pill, and the order it steps in changes.
+    if (current && wasPhone !== isPhone) { writeMeta(current); D.count.textContent = placeOf(current); fillPeek(current); }
     if (current) measureBar();
   }
 
@@ -624,7 +635,9 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
     const cw = D.chip.offsetWidth, ch = D.chip.offsetHeight;
     if (!cw || !ch) return;
     // the open piece's box, not the tile's: the chip is placed while the tile is still laid out at its wall size (the flight has not started)
-    const at = chipSpot(D.el.clientWidth, Math.max(1, D.el.clientHeight - cardReserve), inset, null, cw, ch);
+    // a piece may ask for another spot on a short face (its own words sit where the strip at the foot is): its module's hintAt says
+    const w = D.el.clientWidth, h = Math.max(1, D.el.clientHeight - cardReserve);
+    const at = chipSpot(w, h, inset, current?.mod?.hintAt?.(w, h) ?? null, cw, ch);
     D.chip.style.left = Math.round(at.x) + 'px';
     D.chip.style.top = Math.round(at.y) + 'px';
   }
@@ -675,10 +688,10 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
     const P = pool();
     return counterLabel(P.indexOf(s) + 1, P.length);
   };
-  /** The meta line: kind and month, and the BDL number last. The counter is the pill's, at every width (on a phone it sits in the thumb bar). */
+  /** The meta line: kind and month, and the BDL number last. On a phone the piece's place leads it ("5 of 12 · Experiment · Sep 2026 · BDL-010"); elsewhere the place is the pill's. */
   function writeMeta(s: Tile): void {
     D.meta.textContent = '';
-    D.meta.appendChild(document.createTextNode(s.e.kindLabel + ' · ' + s.e.month + ' · '));
+    D.meta.appendChild(document.createTextNode((isPhone ? placeOf(s) + ' · ' : '') + s.e.kindLabel + ' · ' + s.e.month + ' · '));
     const id = document.createElement('span');
     id.className = 'lw-id';
     id.textContent = s.e.designation;
@@ -1134,6 +1147,7 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
     // A link has no entry of its own: its hash stays in the bar as it came, written over the entry the visitor is on.
     kept = entry === 'none';
     if (kept) writeHash(s.e.id);
+    D.el.classList.toggle('lw-quiet', !keyOpen);
     D.back.focus({ preventScroll: true });
     start();
   }
@@ -1175,6 +1189,8 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
     D.el.classList.remove('lw-on');
     D.el.inert = true;
     root.classList.remove('lw-locked');
+    // A piece opened from a link was never found on the wall: a phone visitor closes it onto the top of the wall, not wherever the page happened to be scrolled.
+    if (kept && isPhone && window.scrollY > 0) window.scrollTo({ top: 0, behavior: 'instant' });
     clearInert();
     layout();
     place(s, null);
@@ -1272,6 +1288,8 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
 
   on(window, 'keydown', (ev) => {
     if (!current) return;
+    // the visitor's first key brings the focus ring back (a piece opened from a link or a pointer shows none before it)
+    D.el.classList.remove('lw-quiet');
     if (ev.key === 'Escape') { ev.preventDefault(); closeTile(); }
     else if (ev.key === 'ArrowRight') { ev.preventDefault(); step(1); }
     else if (ev.key === 'ArrowLeft') { ev.preventDefault(); step(-1); }
@@ -1313,7 +1331,7 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
     // An entry this page wrote for a piece was already opened by popstate, so it never gets here.
     if (!current) { openFromLink(id, 'none'); return; }
     if (!matches(s)) showAll();
-    const dir: 1 | -1 = tiles.indexOf(s) > tiles.indexOf(current) ? 1 : -1;
+    const order = pool(), dir: 1 | -1 = order.indexOf(s) > order.indexOf(current) ? 1 : -1;
     // On the entry the visitor is now on: it holds the piece, if this page wrote it there (Back or Forward), or the hash alone (an edit).
     pushed = (history.state as { lwOpen?: string } | null)?.lwOpen === id;
     kept = !pushed;

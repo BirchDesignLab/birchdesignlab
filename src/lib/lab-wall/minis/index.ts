@@ -3,7 +3,7 @@
  * of them is in the page's first script: the wall loads a miniature when its
  * tile first needs to draw.
  */
-import type { MiniFactory } from '../types';
+import type { HintAt, MiniFactory } from '../types';
 
 export const MINI_IDS = [
   'bdl-001',
@@ -26,9 +26,11 @@ export interface LoadedMini {
   factory: MiniFactory;
   /** The "try it" line for the piece. */
   hint: string;
+  /** Where the chip goes on an open piece of this size (w by h, px) when the strip at the foot is not the place for it; null keeps the strip. */
+  hintAt?: (w: number, h: number) => HintAt | null;
 }
 
-type Module = { default: MiniFactory; hint: string };
+type Module = { default: MiniFactory; hint: string; hintAt?: (w: number, h: number) => HintAt | null };
 
 const LOADERS: Record<MiniId, () => Promise<Module>> = {
   'bdl-001': () => import('./bdl-001'),
@@ -52,5 +54,5 @@ export function hasMini(id: string): id is MiniId {
 export async function loadMini(id: string): Promise<LoadedMini | null> {
   if (!hasMini(id)) return null;
   const m = await LOADERS[id]();
-  return { factory: m.default, hint: m.hint };
+  return { factory: m.default, hint: m.hint, hintAt: m.hintAt };
 }

@@ -282,7 +282,7 @@ describe('an open piece holds still, says try me, and keeps clear of its control
     expect(page).toMatch(/classList\.add\('lw-seen'\)/);
   });
 
-  it('puts Back, the counter, the arrows and a peek of the next piece in one thumb bar on a phone, every target 44px, inside the safe area (task 144)', () => {
+  it('puts Back, the previous arrow and the next piece\'s peek (which is Next) in one row of a thumb bar on a phone, every target 44px, inside the safe area (task 144, fix pass)', () => {
     const thumb = page.slice(page.indexOf('<div class="lw-thumb"'), page.indexOf('<div class="lw-bar"'));
     for (const hook of ['data-lw="back"', 'data-lw="count"', 'data-lw="prev"', 'data-lw="next"', 'data-lw="peek"', 'data-lw="peek-pic"', 'data-lw="peek-title"']) expect(thumb, hook).toContain(hook);
     // above 719px the wrapper takes no box of its own, so each control keeps its place on the door
@@ -291,28 +291,68 @@ describe('an open piece holds still, says try me, and keeps clear of its control
     expect(phone).toMatch(/\.lw-thumb \{[^}]*position: absolute;[^}]*bottom: 0;[^}]*env\(safe-area-inset-bottom/);
     expect(phone).toMatch(/\.lw-arrow \{[^}]*width: 44px; height: 44px/);
     expect(phone).toMatch(/\.lw-back \{[^}]*height: 44px/);
-    expect(phone).toMatch(/\.lw-count \{[^}]*height: 44px/);
-    expect(phone).toMatch(/\.lw-peek-pic \{[^}]*height: 48px/);
+    // one row: Back, the previous arrow, the peek; the counter pill and the next arrow are gone from the bar
+    expect(phone).toMatch(/--lw-thumb-h: calc\(60px \+ env\(safe-area-inset-bottom/);
+    expect(phone).toMatch(/\.lw-thumb \{[^}]*grid-template-columns: auto 44px minmax\(0, 1fr\)/);
+    expect(phone).toMatch(/\.lw-count, \.lw-next \{ display: none; \}/);
+    expect(phone).toMatch(/\.lw-peek \{[^}]*grid-area: 1 \/ 3;[^}]*height: 44px/);
+    expect(phone).toMatch(/\.lw-back \{[^}]*white-space: nowrap/);
     // the words' card sits above the bar, and the piece above the card
     expect(phone).toMatch(/\.lw-bar \{[^}]*bottom: calc\(var\(--lw-thumb-h\) \+ 10px\)/);
     expect(engine).toMatch(/D\.el\.clientHeight - D\.bar\.offsetTop/);
-    // the counter is the pill's at every width: the meta line does not carry it
+    // the counter is the pill's off a phone; on one the place leads the meta line
     expect(engine).not.toMatch(/lw-num/);
+    const meta = engine.slice(engine.indexOf('function writeMeta'), engine.indexOf('function fillPeek'));
+    expect(meta).toMatch(/isPhone \? placeOf\(s\) \+ ' · ' : ''/);
     // the peek is the next piece in the pool, and a tap on it steps
     expect(engine).toMatch(/stepTarget\(pool\(\), s, 1\)/);
     expect(engine).toMatch(/D\.peek\.addEventListener\('click', \(\) => step\(1\)\)/);
   });
-  it('drops the peek row on a short window so the piece keeps its face, and lays the card out in two rows on a phone on its side (task 144)', () => {
+  it('keeps one bar height on every short portrait window, and puts Back and the arrows in the card\'s right column on a phone on its side (fix pass)', () => {
     const phone = css.slice(css.indexOf('@media (max-width: 719px) {'));
-    const short = phone.slice(phone.indexOf('@media (max-height: 600px) {'), phone.indexOf('@media (max-height: 520px)'));
-    expect(short).toMatch(/--lw-thumb-h: calc\(60px \+ env\(safe-area-inset-bottom/);
-    expect(short).toMatch(/\.lw-peek \{ display: none; \}/);
-    expect(phone).toMatch(/@media \(max-height: 520px\) and \(min-width: 560px\) \{\s*\.lw-bar \{ display: grid;/);
+    expect(phone).not.toMatch(/@media \(max-height: 600px\)/);
+    const side = phone.slice(phone.indexOf('@media (max-height: 520px) and (min-width: 560px) {'));
+    expect(side).toMatch(/grid-template-areas: 'meta acts' 'title acts' 'sum ctl'/);
+    expect(side).toMatch(/\.lw-bar::after \{[^}]*grid-area: ctl/);
+    expect(side).toMatch(/\.lw-thumb \{[^}]*background: none; border: 0;/);
+    expect(side).toMatch(/\.lw-next \{ display: grid; grid-area: 1 \/ 3; \}/);
+    expect(side).toMatch(/\.lw-peek \{ display: none; \}/);
+  });
+  it('steps through the pieces in the phone wall\'s order on a phone (fix pass)', () => {
+    const pool = engine.slice(engine.indexOf('const pool = '), engine.indexOf('const pool = ') + 400);
+    expect(pool).toMatch(/isPhone \? p\.sort\(/);
+    expect(pool).toMatch(/a\.wall\.y - b\.wall\.y/);
+    expect(pool).toMatch(/a\.wall\.x - b\.wall\.x/);
+  });
+  it('gives Back no focus ring on a piece opened from a link or a pointer, until a key is pressed (fix pass)', () => {
+    expect(css).toMatch(/\.lw-door\.lw-quiet :focus-visible \{ outline: none; \}/);
+    expect(engine).toMatch(/D\.el\.classList\.toggle\('lw-quiet', !keyOpen\)/);
+    expect(engine).toMatch(/keyOpen = true;\s*openTile\(s\);\s*keyOpen = false;/);
+    expect(engine).toMatch(/D\.el\.classList\.remove\('lw-quiet'\)/);
+  });
+  it('lets the Portal ask for its chip at the top on a short face, so it never sits on its wordmark (fix pass)', () => {
+    expect(engine).toMatch(/current\?\.mod\?\.hintAt\?\.\(w, h\)/);
+    const portal = read('src', 'lib', 'lab-wall', 'minis', 'bdl-010.ts');
+    expect(portal).toMatch(/export function hintAt\(_w: number, h: number\)/);
+    expect(portal).toMatch(/h < SHORT_FACE \? \{ x: 1, y: 0 \} : null/);
+  });
+  it('closes a piece opened from a link onto the top of the wall on a phone (fix pass)', () => {
+    expect(engine).toMatch(/if \(kept && isPhone && window\.scrollY > 0\) window\.scrollTo\(\{ top: 0, behavior: 'instant' \}\)/);
+  });
+  it('sets Talk to us as the site\'s secondary link: the link colour, underlined at rest, 44px tall at the narrow desktop (fix pass)', () => {
+    const talk = css.slice(css.indexOf('.lw-talk {'), css.indexOf('}', css.indexOf('.lw-talk {')));
+    expect(talk).toMatch(/color: var\(--link\); text-decoration: underline;/);
+    expect(talk).toMatch(/text-underline-offset: 0\.2em; text-decoration-thickness: 1px/);
+    const narrow = css.slice(css.indexOf('@media (min-width: 1101px) and (max-width: 1279px)'));
+    expect(narrow.slice(0, narrow.indexOf('\n}'))).toMatch(/\.lw-talk \{ height: 44px; \}/);
   });
   it('keeps the site header on one line on /lab/ under 480px, from the lab sheet and keyed on the lab zone, and edits no header component (task 144)', () => {
     const block = css.slice(css.indexOf('@media (max-width: 479px)'));
     expect(block).toMatch(/html\[data-zone='lab'\] header \.bar nav \{ display: flex; flex-wrap: nowrap;/);
-    expect(block).toMatch(/\.wm-line:first-child \{ display: inline; \}/);
-    expect(block).toMatch(/white-space: nowrap/);
+    // the links keep 14px type and get a 44px hit height from padding; the wordmark wraps to the kit's two lines (no rule makes it one)
+    expect(block).toMatch(/header \.bar nav a \{[^}]*min-height: 44px;[^}]*font-size: 14px;/);
+    expect(block).not.toMatch(/\.wm-line:first-child \{ display: inline; \}/);
+    // under 360 the links take a line of their own rather than shrink
+    expect(block).toMatch(/@media \(max-width: 359px\) \{[^}]*header \.wrap\.bar \{ flex-wrap: wrap;/);
   });
 });
