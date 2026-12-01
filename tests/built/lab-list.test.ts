@@ -119,9 +119,15 @@ describe('the List stylesheet', () => {
   const css = readFileSync(join(REPO, 'src', 'styles', 'lab-list.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
   const rules = css.split('}').map((r) => r.trim()).filter(Boolean);
 
-  it('sets no capitals and no tracking outside the wall view, which keeps its own filter for now', () => {
+  it('sets no capitals and no tracking anywhere', () => {
     const offenders = rules.filter((r) => /text-transform:\s*uppercase|letter-spacing:\s*(var\(--tracking|0\.0[3-9]|0\.[1-9])/.test(r));
-    for (const r of offenders) expect(r, 'only the wall-view filter may keep capitals').toMatch(/html\[data-lab-view='wall'\] \.filter a/);
+    expect(offenders).toEqual([]);
+  });
+
+  it('takes the filter off the wall view: hidden, so it takes no space and no focus', () => {
+    const wall = rules.filter((r) => /^html\[data-lab-view='wall'\] \.filter/.test(r));
+    expect(wall.length).toBe(1);
+    expect(wall[0]).toMatch(/display:\s*none/);
   });
 
   it('leaves no stacking context in the meta line, so no spot on the card is dead to a click', () => {

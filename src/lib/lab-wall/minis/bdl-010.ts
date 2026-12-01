@@ -1,10 +1,16 @@
 /** BDL-010 The Portal: the frame crosses between schools. Ported from the mockup's spec-c.js. */
 import { TAU, clamp, easeOut, rr } from '../draw';
 import { NO_INSET } from '../types';
-import type { Inset, Mini, MiniFactory } from '../types';
+import type { HintAt, Inset, Mini, MiniFactory } from '../types';
 import { SCHOOLS } from './shared';
 
 export const hint = 'Move to cross styles';
+
+/** A face shorter than this (px, open) sets its own wordmark where the chip's strip at the foot is: the chip goes to the top right, which holds only shapes. */
+export const SHORT_FACE = 260;
+export function hintAt(_w: number, h: number): HintAt | null {
+  return h < SHORT_FACE ? { x: 1, y: 0 } : null;
+}
 
 type Portal = { to: number; t0: number; x: number; y: number };
 

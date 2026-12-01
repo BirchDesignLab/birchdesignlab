@@ -11,8 +11,8 @@
  * Before the engine has arrived this file also holds the wall's place: it sets
  * the box to the size and position the engine will give it (reserve.ts), so
  * nothing below it moves when the engine mounts. And it reads a link to a
- * piece (/lab/#bdl-007): the entry is replaced with plain /lab/ and the piece
- * is handed to the engine to open once the wall is up. A reload (or Back) onto an entry this page pushed for a piece is
+ * piece (/lab/#bdl-007): the piece is handed to the engine to open once the wall is up, and its hash stays in the bar
+ * while it is open (a hash that names nothing here is replaced with plain /lab/). A reload (or Back) onto an entry this page pushed for a piece is
  * the one exception: that entry keeps its hash and the piece rides it, so closing the piece goes Back to the wall's own
  * entry and no second /lab/ entry is left behind (and if the engine has not opened that piece when the visitor chooses the
  * List, or never comes, the page steps off that entry at once, so no press of Back is dead). A click on a framed tile before the engine arrives (the inline script
@@ -51,13 +51,14 @@ export function bootLabWall(): void {
 
   const wallEl = document.querySelector<HTMLElement>('[data-lw="wall"]')!;
   const ids = listedIds();
-  // A link to a listed piece opens it; a hash that names nothing here is dropped. Either way the entry
-  // becomes plain /lab/, so the address bar and Back never carry a hash this page did not push itself.
+  // A link to a listed piece opens it, and its hash stays in the bar for as long as the piece is open (the engine
+  // writes it over the same entry, and clears it again on close); a hash that names nothing here is dropped, so the
+  // address bar never carries a hash for a piece that is not open.
   const linked = idFromHash(location.hash, ids);
   // The entry this page pushed itself for that piece (a reload, or Back, onto it) is left as it is: the piece rides it.
   // `ridden` is the piece the entry under the page holds while the engine is not here; it follows Back and Forward (see watchEntry).
   let ridden: string | null = linked !== null && (history.state as { lwOpen?: unknown } | null)?.lwOpen === linked ? linked : null;
-  if (location.hash && ridden === null) {
+  if (location.hash && ridden === null && linked === null) {
     try {
       // The state goes too: whatever it held belonged to an entry this page no longer has a piece for.
       history.replaceState(null, '', location.pathname + location.search);
@@ -123,6 +124,16 @@ export function bootLabWall(): void {
     }
   }
 
+  /** A link's hash, when no piece will open for it (the List chosen before the engine, or the engine will not come): the bar goes back to plain /lab/, on the same entry. */
+  function dropLink(): void {
+    if (engine || ridden !== null || !location.hash) return;
+    try {
+      history.replaceState(history.state, '', location.pathname + location.search);
+    } catch {
+      /* history blocked: the hash stays, harmlessly */
+    }
+  }
+
   /**
    * Back and Forward before the engine is here (the engine's own popstate listener does this work once it is). Back off
    * the entry the piece rides lands on the wall's own entry: nothing is to open, and the piece must not be written onto
@@ -176,6 +187,7 @@ export function bootLabWall(): void {
         // The engine would not load: the page is its list, and the choice is not remembered against it, nor a click made meanwhile.
         unhold();
         clearFramedTiles(wallEl);
+        dropLink();
         leaveEntry();
         paint('list', false);
         return;
@@ -188,6 +200,7 @@ export function bootLabWall(): void {
       // The List before the engine: nothing is held for a wall nobody sees, and a click made on it is let go.
       unhold();
       wallEl.removeAttribute(EARLY_ATTR);
+      dropLink();
       leaveEntry();
     }
   }

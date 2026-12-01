@@ -21,8 +21,10 @@
 /* ---------- the filter: text links, the active one underlined ---------- */
 /* Real links to the category pages, with or without script (crawlers and
    no-script visitors reach /lab/experiments/ and /lab/studies/ through them);
-   script turns them into an in-place filter. Not on the wall view, where the
-   filter keeps the look it has there until the wall's own task moves it. */
+   script turns them into an in-place filter. Not on the wall view: the filter
+   is the List's, and the wall shows no filter at all (hidden, so it takes no
+   space and no focus; switching to the wall sets the filter back to All, so no
+   set the List picked stays on the wall unseen). */
 html:not([data-lab-view='wall']) .filter { display: flex; flex-wrap: wrap; column-gap: var(--space-4); margin-bottom: var(--space-3); }
 html:not([data-lab-view='wall']) .filter a {
   display: inline-flex; align-items: center; justify-content: flex-start;
@@ -40,28 +42,9 @@ html:not([data-lab-view='wall']) .filter a[aria-current='true'] {
   html:not([data-lab-view='wall']) .filter a:hover { color: var(--mark); }
 }
 
-/* The wall view's own filter, as it was before the List took its grammar:
-   the wall's task owns what becomes of it. */
-html[data-lab-view='wall'] .filter { display: flex; gap: var(--space-2); margin-bottom: var(--space-4); }
-html[data-lab-view='wall'] .filter a {
-  font-family: var(--font-smallcaps); text-decoration: none;
-  text-transform: uppercase; letter-spacing: var(--tracking-wide);
-  font-size: var(--text-sm); line-height: 1;
-  color: var(--mark-muted); background: transparent;
-  border: 1px solid var(--line);
-  border-radius: 0;
-  padding: 0.5em 1em 0.4em;
-  cursor: pointer;
-  transition: color var(--dur-1) var(--ease-weighted),
-              background-color var(--dur-1) var(--ease-weighted),
-              border-color var(--dur-1) var(--ease-weighted);
-}
-@media (hover: hover) and (pointer: fine) {
-  html[data-lab-view='wall'] .filter a:hover { color: var(--mark); }
-}
-html[data-lab-view='wall'] .filter a[aria-current='true'] {
-  color: var(--on-accent); background: var(--accent); border-color: var(--accent);
-}
+/* The wall has no filter on it. display: none takes it out of the layout, the tab order and the accessibility tree; the
+   engine still reads .catalog[data-filter] and may click its All link (wall.ts, showAll), which a hidden link answers. */
+html[data-lab-view='wall'] .filter { display: none; }
 
 /* ---------- the grid ---------- */
 .catalog {

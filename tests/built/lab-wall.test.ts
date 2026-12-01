@@ -118,10 +118,112 @@ describe('the words the wall adds', () => {
     expect(words).toContain('Back to the wall');
   });
 
+  it('give the open piece\'s bar one quiet link to /contact/, "Talk to us", beside Visit', () => {
+    const acts = d.querySelector('[data-lw="door"] [data-lw="bar"] .lw-acts');
+    expect(acts, 'the bar actions').not.toBeNull();
+    const talk = acts!.querySelectorAll('a').filter((a) => a.getAttribute('data-lw') === 'talk');
+    expect(talk.map((a) => a.getAttribute('href'))).toEqual(['/contact/']);
+    expect(talk[0].text.trim()).toBe('Talk to us');
+    expect(talk[0].getAttribute('class')).not.toContain('lw-visit');
+    expect(acts!.querySelectorAll('a').map((a) => a.getAttribute('data-lw'))).toEqual(['visit', 'talk']);
+  });
+
   it('keep to the copy rules: no em dash, no birch, bark or specimen, and no count of pieces', () => {
     expect(words).not.toContain(String.fromCharCode(0x2014));
     expect(words).not.toMatch(/birch|bark|specimen/i);
     expect(d.querySelector('[data-lw="hint"]')?.text ?? '').not.toMatch(/\d/);
+  });
+});
+
+describe('the head and controls of the wall', () => {
+  const noComments = (p: string): string => readFileSync(join(REPO, p), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  const rulesOf = (css: string): string[] => css.split('}').map((r) => r.trim()).filter(Boolean);
+  const wallRules = rulesOf(noComments('src/styles/lab-wall.css'));
+  const body = (r: string): string => r.slice(r.indexOf('{') + 1);
+
+  it('shows the page headline in the wall: not clipped away, not one pixel wide', () => {
+    const hidden = wallRules.filter((r) => /\.lw-h1/.test(r.split('{')[0]!) && /clip-path|width:\s*1px/.test(r));
+    expect(hidden).toEqual([]);
+    expect(wallRules.some((r) => /^html\[data-lab-view\] \.lab-page \.lw-h1/.test(r))).toBe(true);
+  });
+
+  it('draws one head for both views: the headline, its sentence and the switch are sized and placed once, for Wall and List alike', () => {
+    // no rule of the head names a view: the type, the padding and the switch's place are the same whichever shows
+    const perView = wallRules.filter((r) => /data-lab-view='(wall|list)'\]/.test(r.split('{')[0]!) && /\.lw-h1|\.intro|\.lw-toggle/.test(r.split('{')[0]!));
+    expect(perView.map((r) => r.split('{')[0]!.trim())).toEqual([]);
+    const h1 = wallRules.find((r) => /^html\[data-lab-view\] \.lab-page \.lw-h1/.test(r)) ?? '';
+    expect(body(h1)).toMatch(/font-size:\s*var\(--lw-h1\)/);
+    const page = wallRules.find((r) => /^html\[data-lab-view\] \.lab-page\s*\{/.test(r)) ?? '';
+    // about 48px at 1440, 40px at 900 (a clamp), and the phone's size under 720
+    expect(body(page)).toMatch(/--lw-h1:\s*clamp\(2\.5rem, 1\.48vw \+ 1\.67rem, 3rem\)/);
+    expect(noComments('src/styles/lab-wall.css')).toMatch(/@media \(max-width: 719px\) \{[\s\S]*html\[data-lab-view\] \.lab-page \{ --lw-h1: var\(--text-2xl\)/);
+    // the switch sits in the head's own cell, at the right, on the headline's row
+    const tog = wallRules.find((r) => /^html\[data-lab-view\] \.lab-page > \.lw-toggle/.test(r)) ?? '';
+    expect(body(tog)).toMatch(/align-self:\s*start/);
+    expect(body(tog)).toMatch(/justify-self:\s*end/);
+    expect(wallRules.some((r) => /^\.lab-page > \.lw-toggle \{ grid-area: intro/.test(r))).toBe(true);
+    // the hint has a line of its own under the head, in the wall only
+    expect(wallRules.some((r) => /^html\[data-lab-view='wall'\] \.lab-page\s*\{\s*grid-template-areas: 'intro' 'hint' 'wall'/.test(r))).toBe(true);
+  });
+
+  it('keeps the headline and its sentence in the head, with no count in it', () => {
+    const intro = doc(readPage('/lab/')).querySelector('.lab-page > .intro');
+    expect(intro?.querySelector('h1')?.text.trim()).toBe('The Lab');
+    expect(intro?.querySelector('p')?.text.trim()).toBe('Websites and software, designed and built on the Mississippi Gulf Coast.');
+    expect(intro?.text ?? '').not.toMatch(/\d/);
+  });
+
+  it('draws the view switch as a small two-part control in a hairline outline: no fill, no tracking, no capitals, the current part marked by a stronger hairline', () => {
+    const group = wallRules.find((r) => /^\.lw-toggle\s*\{/.test(r)) ?? '';
+    expect(body(group)).toMatch(/border:\s*1px solid/);
+    expect(body(group)).not.toMatch(/background/);
+    const current = wallRules.find((r) => /^\.lw-toggle button\[aria-pressed='true'\]/.test(r)) ?? '';
+    expect(body(current)).toMatch(/box-shadow:\s*inset 0 0 0 1\.5px var\(--mark\)/);
+    expect(body(current)).not.toMatch(/background|underline|font-weight/);
+    const toggle = wallRules.filter((r) => /^\.lw-toggle button/.test(r));
+    expect(toggle.length).toBeGreaterThan(0);
+    for (const r of toggle) {
+      expect(r, r.split('{')[0]).not.toMatch(/text-transform:\s*uppercase|letter-spacing:\s*(var|0\.|[1-9])|background(-color)?:\s*var/);
+    }
+    const base = toggle.find((r) => /^\.lw-toggle button\s*\{/.test(r)) ?? '';
+    expect(base).toMatch(/background:\s*none/);
+    expect(base).toMatch(/border:\s*0/);
+    expect(base).toMatch(/min-height:\s*44px/);
+    expect(base).toMatch(/var\(--font-body\)/);
+  });
+
+  it('keeps the view switch a group of two buttons, Wall pressed first', () => {
+    const t = doc(readPage('/lab/')).querySelector('.lw-toggle');
+    expect(t?.getAttribute('role')).toBe('group');
+    expect(t?.querySelectorAll('button').map((b) => [b.text.trim(), b.getAttribute('aria-pressed')])).toEqual([['Wall', 'true'], ['List', 'false']]);
+  });
+
+  it('sets the wall and the open piece in sentence case: no capitals, no tracking above a hair', () => {
+    const offenders = wallRules.filter((r) => /text-transform:\s*uppercase|letter-spacing:\s*(var\(--tracking|0\.0[3-9]|0\.[1-9])/.test(r));
+    expect(offenders.map((r) => r.split('{')[0]!.trim())).toEqual([]);
+  });
+
+  it('writes the open bar\'s meta line in the body face, muted, without the small-caps class', () => {
+    const meta = doc(readPage('/lab/')).querySelector('[data-lw="meta"]');
+    expect(meta?.getAttribute('class')).toBe('lw-meta');
+    const rule = wallRules.find((r) => /^\.lw-meta\s*\{/.test(r)) ?? '';
+    expect(body(rule)).toMatch(/var\(--font-body\)/);
+    expect(body(rule)).toMatch(/color:\s*var\(--mark-muted\)/);
+  });
+
+  it('ends the meta line with the BDL number, after the kind and the month', () => {
+    const src = readFileSync(join(REPO, 'src', 'lib', 'lab-wall', 'wall.ts'), 'utf8');
+    const at = src.indexOf('function writeMeta');
+    const fn = src.slice(at, src.indexOf('function fillDoor', at));
+    expect(fn.indexOf('s.e.kindLabel')).toBeGreaterThan(-1);
+    expect(fn.indexOf('s.e.month')).toBeGreaterThan(fn.indexOf('s.e.kindLabel'));
+    expect(fn.indexOf('s.e.designation')).toBeGreaterThan(fn.indexOf('s.e.month'));
+  });
+
+  it('hides the filter in the wall view and shows it in the List', () => {
+    const list = noComments('src/styles/lab-list.css');
+    expect(list).toMatch(/html\[data-lab-view='wall'\] \.filter \{\s*display:\s*none;?\s*\}/);
+    expect(list).toMatch(/html:not\(\[data-lab-view='wall'\]\) \.filter \{[^}]*display:\s*flex/);
   });
 });
 

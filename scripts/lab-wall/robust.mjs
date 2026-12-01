@@ -105,8 +105,14 @@ const door = (page) => page.evaluate(() => {
   const count = document.querySelector('[data-lw=count]');
   const meta = document.querySelector('[data-lw=meta]');
   const pill = count.closest('.lw-count');
-  return { count: count.textContent, meta: meta.textContent, pill: getComputedStyle(pill).display !== 'none', metaNum: !!meta.querySelector('.lw-num') };
+  return { count: count.textContent, meta: meta.textContent, pill: getComputedStyle(pill).display !== 'none', metaNum: !!meta.querySelector('.lw-num'), placeFirst: /^\d+ of \d+ · /.test(meta.textContent) };
 });
+/** The pieces in the order the phone wall shows them, top to bottom and left to right in a row: what the counter, the arrows and the peek step through on a phone (the page must be on the wall at a phone width). */
+const phoneOrder = async (page) => {
+  const rows = await data(page);
+  const at = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll('.lw-tile')].map((t) => [t.getAttribute('aria-label'), [t.offsetLeft, t.offsetTop]])));
+  return rows.filter((e) => at[labelOf(e)]).sort((a, b) => { const p = at[labelOf(a)], q = at[labelOf(b)]; return Math.abs(p[1] - q[1]) > 1 ? p[1] - q[1] : p[0] - q[0]; });
+};
 
 let baseline = null;
 let baseState = null;
@@ -325,7 +331,7 @@ await drawn(390, 844, 'light', true);
         return { tag: x.tagName, href: x.getAttribute('href'), hidden: x.hidden, text: x.textContent.trim(), soon: document.querySelector('[data-lw=soon]').hidden, tryl: document.querySelector('[data-lw=chip-text]').textContent, meta: document.querySelector('[data-lw=meta]').textContent };
       });
       ok(v.tag === 'A' && v.href === live.href && !v.hidden && v.soon && v.text === 'Visit ' + live.title, 'visit link ' + JSON.stringify(v));
-      ok(v.meta.includes(live.designation + ' · ' + live.kindLabel + ' · ' + live.month), 'meta line has the number, kind and month: ' + v.meta);
+      ok(v.meta.includes(live.kindLabel + ' · ' + live.month + ' · ' + live.designation) && v.meta.endsWith(live.designation), 'meta line has the kind, the month and, last, the number: ' + v.meta);
       await page.keyboard.press('Escape');
       await closed(page, 'after visit check', yOpen);
       await page.mouse.move(1, 1);
@@ -370,11 +376,11 @@ await drawn(390, 844, 'light', true);
     await wait(page, 1300);
     const N = rows.length;
     let d = await door(page);
-    ok(d.pill && !d.metaNum && new RegExp(`^\\d+ of ${N}$`).test(d.count) && !/^\d+ of/.test(d.meta), 'desktop: the pill shows the counter, the meta line does not ' + JSON.stringify(d));
+    ok(d.pill && !d.metaNum && new RegExp(`^\\d+ of ${N}$`).test(d.count) && !d.placeFirst, 'desktop: the pill shows the counter, the meta line does not ' + JSON.stringify(d));
     await page.setViewportSize({ width: 390, height: 844 });
     await wait(page, 1100);
     d = await door(page);
-    ok(!d.pill && d.metaNum && new RegExp(`^\\d+ of ${N} · `).test(d.meta) && (d.meta.match(/\d+ of \d+/g) || []).length === 1, 'resized to 390: the card shows "n of N" once and the pill is hidden ' + JSON.stringify(d));
+    ok(!d.pill && !d.metaNum && new RegExp(`^\\d+ of ${N}$`).test(d.count) && d.placeFirst && d.meta.startsWith(d.count + ' · '), 'resized to 390: the counter is first in the card\'s meta line, once, and the pill is gone ' + JSON.stringify(d));
     let r = await openRect(page);
     // The door is the window less any scrollbar gutter (html keeps a stable gutter on /lab/), and the open tile fills the door.
     ok(r && Math.abs(r.w - r.vw) < 2 && Math.abs(r.h - r.vh) < 2 && r.vw > 390 - 20 && Math.abs(r.vh - 844) < 2, 'open tile resized to the phone window ' + JSON.stringify(r));
@@ -384,7 +390,7 @@ await drawn(390, 844, 'light', true);
     await page.keyboard.press('ArrowRight');
     await wait(page, 1200);
     d = await door(page);
-    ok(!d.pill && d.metaNum && (d.meta.match(/\d+ of \d+/g) || []).length === 1, 'stepped at 390: still once ' + JSON.stringify(d));
+    ok(!d.pill && !d.metaNum && new RegExp(`^\\d+ of ${N}$`).test(d.count) && d.placeFirst && d.meta.startsWith(d.count + ' · '), 'stepped at 390: still once, in the meta line ' + JSON.stringify(d));
     await page.setViewportSize({ width: 1440, height: 900 });
     await wait(page, 1100);
     d = await door(page);
@@ -538,60 +544,66 @@ await drawn(390, 844, 'light', true);
       cur: document.querySelector('.lw-tile.lw-open')?.getAttribute('aria-label') ?? null,
     }));
     if (nS > 0 && nE > 0) {
-      await page.click('nav.filter [data-set=study]');
+      { // task 142: the wall has no filter on it: not drawn, no box, nothing in the Tab order
+        const wf = await page.evaluate(() => {
+          const nav = document.querySelector('nav.filter');
+          const cs = getComputedStyle(nav);
+          const r = nav.getBoundingClientRect();
+          return { view: document.documentElement.dataset.labView, display: cs.display, w: r.width, h: r.height, shown: [...nav.querySelectorAll('a')].some((a) => a.getClientRects().length > 0) };
+        });
+        ok(wf.view === 'wall' && wf.display === 'none' && wf.w === 0 && wf.h === 0 && !wf.shown, 'wall: the filter is not on the wall: not drawn, no box ' + JSON.stringify(wf));
+        await page.evaluate(() => document.activeElement.blur());
+        const tabs = [];
+        for (let i = 0; i < rows.length + 30; i++) { await page.keyboard.press('Tab'); tabs.push(await page.evaluate(() => { const a = document.activeElement; return a && a.closest && a.closest('nav.filter') ? 'filter:' + a.textContent.trim() : ''; })); }
+        ok(tabs.every((x) => x === ''), 'wall: Tab never lands in the filter ' + tabs.filter(Boolean).join(','));
+        await page.evaluate(() => document.activeElement.blur());
+      }
+      // The filter is the List's. The wall draws none, so a set picked on the List must not ride over to it unseen: Wall goes back to All.
+      await page.click('[data-lw-view=list]');
       await wait(page, 900);
       let s = await fl();
-      ok(s.out === nE && s.inert === nE, `wall: Studies leaves ${nE} out and inert ` + JSON.stringify(s));
-      await shot(page, 'filter-studies');
-      const now = await rects(page);
-      ok(dev(baseline, now) < 4, 'filtered-out tiles stay where they hang, nothing re-laid ' + dev(baseline, now).toFixed(1));
-      const out = await page.evaluate(() => {
-        const t = document.querySelector('.lw-tile.lw-out');
-        const r = t.getBoundingClientRect();
-        return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
-      });
-      await page.mouse.move(out.x, out.y, { steps: 4 });
-      await page.mouse.click(out.x, out.y);
-      await wait(page, 800);
+      const lf = await page.evaluate(() => { const nav = document.querySelector('nav.filter'); const a = [...nav.querySelectorAll('a')]; return { display: getComputedStyle(nav).display, shown: a.every((x) => x.getClientRects().length > 0), h: Math.min(...a.map((x) => x.getBoundingClientRect().height)) }; });
+      ok(lf.display !== 'none' && lf.shown && lf.h >= 44, 'list: the filter shows, three links, each at least 44px tall ' + JSON.stringify(lf));
+      await page.click('nav.filter [data-set=study]');
+      await wait(page, 600);
       s = await fl();
-      ok(s.cur === null, 'a click on a filtered-out tile opens nothing: ' + s.cur);
+      ok(s.cards === nS, `list: Studies shows ${nS} cards ` + JSON.stringify(s));
+      await page.click('[data-lw-view=wall]');
+      await wait(page, 1500);
+      s = await fl();
+      ok(s.out === 0 && s.inert === 0, 'the wall shows every piece after a List filter: ' + JSON.stringify(s));
+      const now = await rects(page);
+      ok(dev(baseline, now) < 4, 'nothing re-laid after a List filter ' + dev(baseline, now).toFixed(1));
       const seen = [];
       await page.evaluate(() => document.activeElement.blur());
-      for (let i = 0; i < nS + 24; i++) { await page.keyboard.press('Tab'); seen.push(await page.evaluate(() => document.activeElement.getAttribute('aria-label') || '')); }
+      for (let i = 0; i < rows.length + 24; i++) { await page.keyboard.press('Tab'); seen.push(await page.evaluate(() => document.activeElement.getAttribute('aria-label') || '')); }
       const tabbed = [...new Set(seen.filter((x) => x.startsWith('Open ')))];
-      ok(tabbed.length === nS && tabbed.every((l) => rows.some((e) => e.kind === 'study' && labelOf(e) === l)), `Tab reaches only the ${nS} studies: ` + tabbed.join(', '));
-      const a = await center(page, tabbed[0]);
-      await page.mouse.click(a.x, a.y);
-      await wait(page, 1400);
-      const names = [];
-      for (let i = 0; i < nS + 1; i++) {
-        names.push(await page.evaluate(() => document.querySelector('.lw-tile.lw-open').getAttribute('aria-label')));
-        await page.keyboard.press('ArrowRight');
-        await wait(page, 900);
-      }
-      ok(names[0] === names[nS] && new Set(names).size === nS, 'the arrows stay inside the set: ' + names.join(' > '));
-      const cnt = await page.evaluate(() => document.querySelector('[data-lw=count]').textContent);
-      ok(new RegExp(` of ${nS}$`).test(cnt), 'the counter stays inside the filter: ' + cnt);
-      await shot(page, 'filter-open');
-      await page.keyboard.press('Escape');
-      await wait(page, 1200);
+      ok(tabbed.length === rows.length, `Tab reaches all ${rows.length} pieces after a List filter: ${tabbed.length}`);
+      await page.evaluate(() => document.activeElement.blur());
       await page.mouse.move(1, 1);
       await page.click('[data-lw-view=list]');
       await wait(page, 900);
       s = await fl();
-      ok(s.cards === nS, `list: Studies shows ${nS} cards ` + JSON.stringify(s));
-      await page.click('nav.filter [data-set=experiment]');
-      await wait(page, 600);
-      s = await fl();
-      ok(s.cards === nE, `list: Experiments shows ${nE} ` + s.cards);
+      const allOn = await page.evaluate(() => document.querySelector('nav.filter [data-set=all]')?.getAttribute('aria-current') ?? document.querySelector('.catalog')?.dataset.filter ?? '');
+      ok(s.cards === rows.length, `list: back from the wall, the List is on All too (${rows.length} cards, so the reset is visible, not hidden): ` + s.cards + ' ' + allOn);
       await page.click('[data-lw-view=wall]');
       await wait(page, 1500);
       s = await fl();
-      ok(s.out === nS && s.inert === nS, 'the wall keeps the filter after List: ' + JSON.stringify(s));
-      await page.click('nav.filter [data-set=all]');
-      await wait(page, 1000);
-      s = await fl();
       ok(s.out === 0 && s.inert === 0, 'All brings everything back ' + JSON.stringify(s));
+      { // first mount: remembered view List, a set picked before the engine arrives, then Wall: the wall still starts on All
+        const c2 = await context({ w: 1440, h: 900, scheme: 'dark', view: 'list' });
+        const p2 = await c2.newPage();
+        watch(p2, 'filter first mount');
+        await p2.goto(URL);
+        await wait(p2, 900);
+        await p2.click('nav.filter [data-set=study]');
+        await wait(p2, 400);
+        await p2.click('[data-lw-view=wall]');
+        await wait(p2, 3000);
+        const f2 = await p2.evaluate(() => ({ view: document.documentElement.dataset.labView, out: document.querySelectorAll('.lw-tile.lw-out').length, inert: [...document.querySelectorAll('.lw-tile')].filter((t) => t.inert).length, tiles: document.querySelectorAll('.lw-tile').length }));
+        ok(f2.view === 'wall' && f2.tiles > 0 && f2.out === 0 && f2.inert === 0, 'first mount on the wall after a List filter: every piece shown ' + JSON.stringify(f2));
+        await c2.close();
+      }
       const st = await state(page);
       ok(st.sx <= 0, 'no sideways scroll after filtering: ' + st.sx);
     } else {
@@ -777,13 +789,14 @@ for (const w of [390, 360]) {
   const r = await page.evaluate(() => {
     const out = { links: 0, samples: 0, stray: 0, sw: 0, swSamples: 0 };
     // every point, half a pixel apart, across the whole box of each nav link and of the switch
-    const sweep = (el, f) => {
+    // (the links' 44px hit areas touch edge to edge, so a point within half a pixel of a shared edge belongs to either: the links are swept from a pixel in: a point is snapped to the pixel grid, so the pixel on a shared edge is either one's)
+    const sweep = (el, f, edge = 0.01) => {
       const b = el.getBoundingClientRect();
-      for (let x = b.left + 0.01; x < b.right; x += 0.5) for (let y = b.top + 0.01; y < b.bottom; y += 0.5) f(document.elementFromPoint(x, y));
+      for (let x = b.left + edge; x < b.right - edge + 0.01; x += 0.5) for (let y = b.top + 0.01; y < b.bottom; y += 0.5) f(document.elementFromPoint(x, y));
     };
     for (const a of document.querySelectorAll('header nav a')) {
       out.links++;
-      sweep(a, (e) => { out.samples++; if (!a.contains(e)) out.stray++; });
+      sweep(a, (e) => { out.samples++; if (!a.contains(e)) out.stray++; }, 1.01);
     }
     const t = document.querySelector('#theme-toggle');
     sweep(t, (e) => { out.swSamples++; if (!(e && t.contains(e))) out.sw++; });
@@ -815,7 +828,7 @@ for (const w of [390, 360]) {
   await page.goto(`${URL}#${id}`);
   await wait(page, 2600);
   let s = await here();
-  ok(s.cur === labelOf(e) && s.path === '/lab/' && s.hash === '' && s.locked, `a link to ${id} opens that piece, the address is plain /lab/ ` + JSON.stringify(s));
+  ok(s.cur === labelOf(e) && s.path === '/lab/' && s.hash === '#' + id && s.locked, `a link to ${id} opens that piece, its hash kept in the bar ` + JSON.stringify(s));
   await shot(page, 'hash-open');
   const r = await openRect(page);
   ok(r && Math.abs(r.w - r.vw) < 2 && Math.abs(r.h - r.vh) < 2, 'the linked piece fills the window');
@@ -826,7 +839,7 @@ for (const w of [390, 360]) {
   await page.goto(`${URL}#${id.toUpperCase()}`);
   await wait(page, 2600);
   s = await here();
-  ok(s.cur === labelOf(e) && s.hash === '', 'the id in capitals opens it too');
+  ok(s.cur === labelOf(e) && s.hash === '#' + id, 'the id in capitals opens it too, the hash in the bar as the piece names it ' + JSON.stringify(s));
 
   await page.goto(away);
   await wait(page, 600);
@@ -835,7 +848,7 @@ for (const w of [390, 360]) {
   await page.keyboard.press('Escape');
   await wait(page, 1300);
   s = await here();
-  ok(s.cur === null && !s.locked && s.hash === '' && s.path === '/lab/', `Esc closes a linked piece, still on plain /lab/ ` + JSON.stringify(s));
+  ok(s.cur === null && !s.locked && s.hash === '' && s.path === '/lab/', `Esc closes a linked piece and clears the hash, on plain /lab/ ` + JSON.stringify(s));
   await page.goBack();
   await wait(page, 900);
   ok(page.url() === away, 'Back after closing it leaves /lab/ too');
@@ -1002,7 +1015,7 @@ for (const w of [390, 360]) {
     await wait(page, 1000);
     ok(page.url() === away, `and Back leaves /lab/ (${page.url()})`);
   }
-  { // a link still behaves as before: one Back leaves, even after a reload
+  { // a link has no entry of its own: one Back leaves, even after a reload
     await page.goto(away);
     await wait(page, 500);
     await page.goto(`${URL}#${piece.id}`);
@@ -1010,7 +1023,7 @@ for (const w of [390, 360]) {
     await page.reload();
     await wait(page, 2400);
     const s = await here();
-    ok(s.cur === null && s.path === '/lab/' && s.hash === '', 'a linked piece, reloaded: the wall at plain /lab/ (the link had no entry of its own) ' + JSON.stringify(s));
+    ok(s.cur === labelOf(piece) && s.path === '/lab/' && s.hash === '#' + piece.id, 'a linked piece, reloaded: open again with its hash kept (the link had no entry of its own) ' + JSON.stringify(s));
     await page.goBack();
     await wait(page, 1000);
     ok(page.url() === away, `and one Back leaves /lab/ (${page.url()})`);
@@ -1118,7 +1131,7 @@ for (const w of [390, 360]) {
 // remembered (the last wins), and that piece opens through the normal path as soon as the engine mounts.
 {
   const own = [];
-  const held = async ({ w = 1440, h = 900, touch = false, scripts = ALL_JS, view = null, tag }) => {
+  const held = async ({ w = 1440, h = 900, touch = false, scripts = ALL_JS, view = null, tag, hash = '' }) => {
     const ctx = await context({ w, h, scheme: 'dark', touch, view });
     const page = await ctx.newPage();
     watch(page, tag, own);
@@ -1126,7 +1139,7 @@ for (const w of [390, 360]) {
     let fail = false;
     const gate = new Promise((r) => (release = r));
     await page.route(scripts, async (route) => { await gate; if (fail) await route.abort(); else await route.continue(); });
-    await page.goto(URL, { waitUntil: 'commit' });
+    await page.goto(URL + hash, { waitUntil: 'commit' });
     await page.waitForSelector('.lw-tile[data-lw-id]', { state: 'attached' });
     await wait(page, 700);
     return { ctx, page, release, abort: () => { fail = true; release(); } };
@@ -1141,6 +1154,24 @@ for (const w of [390, 360]) {
   const open = (page) => page.evaluate(() => ({ cur: document.querySelector('.lw-tile.lw-open')?.getAttribute('aria-label') ?? null, hash: location.hash, hist: history.length, focus: document.activeElement?.getAttribute('data-lw') ?? null, view: document.documentElement.dataset.labView, early: document.querySelector('[data-lw=wall]')?.getAttribute('data-lw-early') ?? null, tiles: document.querySelectorAll('.lw-tile').length }));
   const titleOf = async (page, id) => 'Open ' + (await page.evaluate((id) => document.querySelector(`.lw-tile[data-lw-id="${id}"] .lw-t`).textContent, id));
 
+  for (const same of [false, true]) { // a link, then a click on a framed tile before the engine: closing the clicked piece never opens the linked one or leaves the page
+    const link = 'bdl-010';
+    const h = await held({ tag: 'early click on a link', hash: '#' + link });
+    const tiles = await framed(h.page);
+    const pick = tiles.find((x) => (same ? x.id === link : x.id !== link));
+    if (!pick) { ok(false, `early click on a link (${same ? 'same' : 'other'} piece): no framed tile to click`); await h.ctx.close(); continue; }
+    await h.page.mouse.click(pick.x, pick.y);
+    h.release();
+    await untilLive(h.page);
+    await wait(h.page, 1800);
+    const s = await open(h.page);
+    ok(s.cur === (await titleOf(h.page, pick.id)) && s.hash === '#' + pick.id, `early click on a link (${same ? 'same' : 'other'} piece): the clicked piece opens ` + JSON.stringify(s));
+    await h.page.keyboard.press('Escape');
+    await wait(h.page, 1800);
+    const c = await open(h.page);
+    ok(c.cur === null && c.hash === '' && (await h.page.evaluate(() => location.pathname)).endsWith('/lab/'), `early click on a link (${same ? 'same' : 'other'} piece): Esc closes it, no hash left, nothing else opens, still on /lab/ ` + JSON.stringify(c));
+    await h.ctx.close();
+  }
   { // a mouse click, then a later click on another tile: the last wins; Back closes it
     const h = await held({ tag: 'early click' });
     const tiles = await framed(h.page);
@@ -1374,7 +1405,10 @@ for (const w of [1440, 1280]) {
     await wait(page, 600);
     return { heldLive };
   } });
-  ok(!a.seen.heldLive && lateOk(a), `late font ${w}: fonts landed while the engine was held, then it mounted; the top moved and the lower edge held at every read (${lateWhy(a)})`);
+  // Since task 142 the head (headline, sentence, the view row) takes the same lines in the fallback face and in the web face, so the
+  // top has nothing to move when the fonts land at these widths: this case asks only that the lower edge held at every read. The cases
+  // below that still ask for a top that moves are the waived ones (#338).
+  ok(!a.seen.heldLive && a.samples > 0 && a.live && a.span <= 1, `late font ${w}: fonts landed while the engine was held, then it mounted; the lower edge held at every read (${lateWhy(a)})`);
 
   // the engine first, then the fonts: the box follows its top without anyone measuring again
   const b = await lateRuns(LATE_RUNS, `late font engine-first ${w}`, (tag) => lateLoad({ w, tag, run: async (page, g) => {
@@ -1454,7 +1488,7 @@ for (const path of ['List stored, then Wall', 'Wall, List, Wall']) {
   const faceH = await page.evaluate(() => document.querySelector('.lw-tile.lw-open .lw-face').getBoundingClientRect().height);
   ok(faceH < 844 - 100, 'the picture leaves room for the card ' + faceH);
   const d = await door(page);
-  ok(!d.pill && d.metaNum && (d.meta.match(/\d+ of \d+/g) || []).length === 1, 'the card says "n of N" once ' + JSON.stringify(d));
+  ok(!d.pill && !d.metaNum && /^\d+ of \d+$/.test(d.count) && d.placeFirst && d.meta.startsWith(d.count + ' · '), 'the card\'s meta line says "n of N" first, once, and no pill is in the bar ' + JSON.stringify(d));
   const first = st.cur;
   await touch([[300, 300], [250, 305, 16], [190, 305, 16], [120, 310, 16], [80, 310, 16]]);
   await wait(page, 1200);
@@ -1612,7 +1646,10 @@ for (const scheme of ['dark', 'light']) {
     await wait(page, 600);
     const r = await page.evaluate(() => { window.__wake.run = false; return window.__wake; });
     report.push(`${e.id} ${(r.worst * 100).toFixed(1)}%`);
-    if (KEEPS.includes(e.id) && (r.frames < 10 || r.worst > 0.06)) jumps.push(`${e.id} (${(r.worst * 100).toFixed(1)}% of the tile in one frame, ${r.frames} frames)`);
+    // The share is of the tile's own pixels, and a piece's hover answer is one size whatever the tile is: the Bark Engine's reads 5.5% on
+    // a 116px tile and 7.8% on a 101px one (the head's headline, task 142, took the wall's top from 164 to 245px at 1440 by 900). A wipe
+    // is most of the tile in one frame, so the line stays well under that.
+    if (KEEPS.includes(e.id) && (r.frames < 10 || r.worst > 0.1)) jumps.push(`${e.id} (${(r.worst * 100).toFixed(1)}% of the tile in one frame, ${r.frames} frames)`);
   }
   ok(jumps.length === 0, `a hovered tile plays on from its rest frame with no jump: ${KEEPS.join(' ')} (worst frame, every tile: ${report.join(', ')})${jumps.length ? ': ' + jumps.join(' ') : ''}`);
   await ctx.close();
@@ -2010,6 +2047,7 @@ for (const id of ['bdl-011', 'bdl-010']) {
           const out = {};
           for (const k of ['back', 'prev', 'next']) {
             const el = document.querySelector(`[data-lw=${k}]`);
+            if (getComputedStyle(el).display === 'none') continue; // the phone's bar has no next arrow: the peek is Next (checked with the bar)
             const r = el.getBoundingClientRect();
             const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
             let n = 0, all = 0;
@@ -2092,6 +2130,645 @@ for (const id of ['bdl-011', 'bdl-010']) {
       ok(back.css === 0 && back.running === 0 && back.op > 0.99, `list-wall: Wall, List, Wall (round ${k + 1}): no tile's entrance plays again ${JSON.stringify(back)}`);
       await wait(page, 500);
     }
+    await ctx.close();
+  }
+}
+
+// ---------- "Talk to us" in the open bar, and the hash kept for a linked piece ----------
+// Task 145. The open piece's bar has a quiet text link to /contact/ beside Visit: in the door's Tab loop, inside the bar, never over
+// the piece's room or the chip, at 1440, 900 and 390; it steps with the bar's words. A piece opened from a link (/lab/#bdl-010)
+// keeps its hash in the bar while it is open (replaceState), a step updates it, and closing clears it, so one Back still leaves
+// /lab/; an edit of the hash to another listed piece opens that piece, and to anything else closes the open one.
+{
+  const talkState = (page) => page.evaluate(() => {
+    const talk = document.querySelector('.lw-bar [data-lw=talk]');
+    const visit = document.querySelector('.lw-bar [data-lw=visit]');
+    const door = document.querySelector('.lw-door');
+    const tile = document.querySelector('.lw-tile.lw-open');
+    if (!talk || !tile) return null;
+    const box = (el) => { const b = el.getBoundingClientRect(); return { l: b.left, t: b.top, r: b.right, b: b.bottom }; };
+    const px = (n) => parseFloat(door.style.getPropertyValue(n));
+    const face = box(tile.querySelector('.lw-face'));
+    const dw = door.clientWidth;
+    const content = { l: px('--lw-in-left'), t: face.t + px('--lw-in-top'), r: dw - px('--lw-in-right'), b: face.b - px('--lw-in-bottom') };
+    const ts = getComputedStyle(talk), vs = getComputedStyle(visit);
+    return {
+      text: talk.textContent.trim(), href: talk.getAttribute('href'), inActs: !!talk.closest('.lw-acts'), inBar: !!talk.closest('[data-lw=bar]'),
+      rect: box(talk), bar: box(document.querySelector('[data-lw=bar]')), chip: box(document.querySelector('[data-lw=chip]')), content,
+      vw: innerWidth, vh: innerHeight, size: ts.fontSize, visitSize: vs.fontSize, bg: ts.backgroundColor, deco: ts.textDecorationLine,
+      op: Number(getComputedStyle(talk.closest('.lw-acts')).opacity), h: talk.getBoundingClientRect().height, color: ts.color, linkColor: (() => { const probe = document.createElement('span'); probe.style.color = 'var(--link)'; document.body.appendChild(probe); const c = getComputedStyle(probe).color; probe.remove(); return c; })(), thick: ts.textDecorationThickness, offset: ts.textUnderlineOffset,
+    };
+  });
+  const hitsBox = (a, b) => a.l < b.r && b.l < a.r && a.t < b.b && b.t < a.b;
+
+  for (const [w, h, touch] of [[1440, 900, false], [1180, 800, false], [900, 700, false], [390, 844, true]]) {
+    const ctx = await context({ w, h, scheme: 'dark', touch });
+    const page = await ctx.newPage();
+    watch(page, `talk ${w}`);
+    await settle(page);
+    const rows = await data(page);
+    const bad = [];
+    for (const e of [rows.find((r) => r.id === 'bdl-010') ?? rows[0], rows[rows.length - 1]]) {
+      const c = await center(page, labelOf(e));
+      if (touch) await page.touchscreen.tap(c.x, c.y);
+      else { await page.mouse.move(c.x, c.y, { steps: 5 }); await page.mouse.click(c.x, c.y); }
+      await wait(page, 2200);
+      const st = await talkState(page);
+      if (!st) { bad.push(`${e.id}: no open piece or no link`); continue; }
+      const why = [];
+      if (st.text !== 'Talk to us') why.push(`reads "${st.text}"`);
+      if (st.href !== '/contact/') why.push(`href ${st.href}`);
+      if (!st.inActs || !st.inBar) why.push('not in the bar actions');
+      if (st.op < 0.99) why.push(`faded (${st.op})`);
+      if (st.size !== st.visitSize) why.push(`size ${st.size} vs Visit ${st.visitSize}`);
+      if (st.bg !== 'rgba(0, 0, 0, 0)') why.push(`filled (${st.bg})`);
+      const r = st.rect;
+      if (r.l < -1 || r.t < -1 || r.r > st.vw + 1 || r.b > st.vh + 1) why.push('outside the window');
+      if (r.l < st.bar.l - 1 || r.r > st.bar.r + 1 || r.t < st.bar.t - 1 || r.b > st.bar.b + 1) why.push('outside the bar');
+      if (hitsBox(r, st.chip)) why.push('over the chip');
+      if (hitsBox(r, st.content)) why.push('over the piece room');
+      if (st.h < 44 - 0.5) why.push(`only ${st.h}px tall`);
+      if (st.deco !== 'underline') why.push(`not underlined at rest (${st.deco})`);
+      if (st.color !== st.linkColor) why.push(`colour ${st.color}, the link colour is ${st.linkColor}`);
+      if (st.thick !== '1px') why.push(`underline ${st.thick}`);
+      if (why.length) bad.push(`${e.id}: ${why.join(', ')}`);
+      if (e === rows[0] || e.id === 'bdl-010') await shot(page, `talk-${w}`);
+      await page.keyboard.press('Escape');
+      await wait(page, 1300);
+      if (!touch) await page.mouse.move(1, 1);
+      await wait(page, 200);
+    }
+    ok(bad.length === 0, `talk ${w}x${h}: "Talk to us" is in the bar, links to /contact/, reads as a link at rest (underlined, the link colour), is 44px tall, is quieter than Visit, and covers neither the piece room nor the chip${bad.length ? ': ' + bad.join('; ') : ''}`);
+    await ctx.close();
+  }
+
+  { // the Tab loop, and the words stepping with the piece
+    const ctx = await context({ w: 1440, h: 900, scheme: 'dark' });
+    const page = await ctx.newPage();
+    watch(page, 'talk tab');
+    await settle(page);
+    const rows = await data(page);
+    const c = await center(page, labelOf(rows[0]));
+    await page.mouse.move(c.x, c.y, { steps: 5 });
+    await page.mouse.click(c.x, c.y);
+    await wait(page, 2200);
+    const seq = [];
+    let decoAtTalk = null;
+    for (let i = 0; i < 12; i++) {
+      await page.keyboard.press('Tab');
+      const at = await page.evaluate(() => { const a = document.activeElement; return { n: a?.getAttribute('data-lw') ?? a?.tagName ?? null, deco: a ? getComputedStyle(a).textDecorationLine : '' }; });
+      seq.push(at.n);
+      if (at.n === 'talk') decoAtTalk = at.deco;
+    }
+    const t = seq.indexOf('talk');
+    ok(t >= 0 && seq[t + 1] === 'back' && seq.slice(t + 1).includes('talk'), `talk tab: Tab reaches "Talk to us" and wraps from it to Back, the loop never leaves the door (${seq.join(' > ')})`);
+    ok(decoAtTalk === 'underline', `talk tab: focus shows it underlined (${decoAtTalk})`);
+    // a step: the bar's actions (Talk to us among them) fade out and in with the other words, never showing mid-change
+    await page.evaluate(() => {
+      const acts = document.querySelector('.lw-acts');
+      const talk = document.querySelector('[data-lw=talk]');
+      window.__talk = { min: 1, hrefs: new Set(), on: true };
+      const tick = () => {
+        if (!window.__talk.on) return;
+        window.__talk.min = Math.min(window.__talk.min, Number(getComputedStyle(acts).opacity));
+        window.__talk.hrefs.add(talk.getAttribute('href'));
+        requestAnimationFrame(tick);
+      };
+      tick();
+    });
+    await page.keyboard.press('ArrowRight');
+    await wait(page, 1200);
+    const sw = await page.evaluate(() => { window.__talk.on = false; return { min: window.__talk.min, hrefs: [...window.__talk.hrefs] }; });
+    ok(sw.min < 0.05 && sw.hrefs.length === 1 && sw.hrefs[0] === '/contact/', `talk step: the actions (with Talk to us) go out of sight before the words change, and the link never changes (${JSON.stringify(sw)})`);
+    await ctx.close();
+  }
+
+  { // a cold load of a link keeps its hash while the piece is open; one Back after closing leaves /lab/
+    const ctx = await context({ w: 1440, h: 900, scheme: 'dark' });
+    const page = await ctx.newPage();
+    watch(page, 'hash kept');
+    const away = BASE + '/about/';
+    const here = () => page.evaluate(() => ({ path: location.pathname, hash: location.hash, cur: document.querySelector('.lw-tile.lw-open')?.getAttribute('aria-label') ?? null, hist: history.length, locked: document.documentElement.classList.contains('lw-locked') }));
+    await page.goto(away);
+    await wait(page, 600);
+    await page.goto(URL);
+    await wait(page, 1500);
+    const rows = await data(page);
+    const a = rows.find((r) => r.id === 'bdl-010') ?? rows[2];
+    await page.goto(away);
+    await wait(page, 600);
+    const h0 = await page.evaluate(() => history.length);
+    await page.goto(`${URL}#${a.id}`);
+    await wait(page, 2600);
+    let s = await here();
+    ok(s.cur === labelOf(a) && s.hash === '#' + a.id && s.locked && s.hist === h0 + 1, `hash kept: a cold load of #${a.id} opens it with the hash still in the bar, one entry for the load ${JSON.stringify(s)}`);
+    await page.keyboard.press('ArrowRight');
+    await wait(page, 1500);
+    s = await here();
+    const b = rows[(rows.findIndex((r) => r.id === a.id) + 1) % rows.length];
+    ok(s.cur === labelOf(b) && s.hash === '#' + b.id && s.hist === h0 + 1, `hash kept: a step puts the next piece's hash in the bar, no new entry ${JSON.stringify(s)}`);
+    await shot(page, 'hash-kept-step');
+    await page.keyboard.press('Escape');
+    await wait(page, 1400);
+    s = await here();
+    ok(s.cur === null && s.hash === '' && s.path === '/lab/' && s.hist === h0 + 1 && !s.locked, `hash kept: closing clears the hash, on the same entry ${JSON.stringify(s)}`);
+    await page.goBack();
+    await wait(page, 1000);
+    ok(page.url() === away, `hash kept: one Back after closing leaves /lab/ (${page.url()})`);
+
+    // a piece opened from the wall still pushes, and closes as before
+    await page.goto(URL);
+    await wait(page, 2400);
+    const h1 = await page.evaluate(() => history.length);
+    const c = await center(page, labelOf(a));
+    await page.mouse.move(c.x, c.y, { steps: 5 });
+    await page.mouse.click(c.x, c.y);
+    await wait(page, 2000);
+    s = await here();
+    ok(s.cur === labelOf(a) && s.hash === '#' + a.id && s.hist === h1 + 1, `hash kept: a wall open still pushes its entry ${JSON.stringify(s)}`);
+    await page.keyboard.press('Escape');
+    await wait(page, 1400);
+    s = await here();
+    ok(s.cur === null && s.hash === '' && s.hist === h1 + 1, `hash kept: and closes back to the wall's own entry ${JSON.stringify(s)}`);
+
+    // an edit of the hash: to another listed piece (it opens), to nothing here (it closes)
+    await page.goto(away);
+    await wait(page, 600);
+    await page.goto(`${URL}#${a.id}`);
+    await wait(page, 2600);
+    const other = rows.find((r) => r.id === 'bdl-012' && r.id !== a.id) ?? rows[rows.length - 1];
+    await page.evaluate((id) => { location.hash = id; }, other.id);
+    await wait(page, 1800);
+    s = await here();
+    ok(s.cur === labelOf(other) && s.hash === '#' + other.id && s.locked, `hash kept: editing the hash to #${other.id} while open opens that piece ${JSON.stringify(s)}`);
+    await shot(page, 'hash-kept-edit');
+    await page.evaluate(() => { location.hash = 'nope'; });
+    await wait(page, 1600);
+    s = await here();
+    ok(s.cur === null && !s.locked, `hash kept: editing it to a hash that names nothing here closes the piece ${JSON.stringify(s)}`);
+    await page.evaluate(() => { location.hash = ''; });
+    await wait(page, 600);
+    // with nothing open, an edit to a listed piece opens it, and the button closes it back
+    await page.evaluate((id) => { location.hash = id; }, a.id);
+    await wait(page, 2000);
+    s = await here();
+    ok(s.cur === labelOf(a) && s.hash === '#' + a.id, `hash kept: with nothing open, editing the hash to #${a.id} opens it ${JSON.stringify(s)}`);
+    await page.keyboard.press('Escape');
+    await wait(page, 1500);
+    s = await here();
+    ok(s.cur === null && s.hash === '' && !s.locked, `hash kept: and Esc closes it, the hash gone ${JSON.stringify(s)}`);
+    await ctx.close();
+  }
+
+  // Back onto a link's own entry (after an edit and a close) reopens the piece, but Esc must close it on /lab/, never leave the page
+  for (const edit of ['bdl-012', 'nope']) {
+    const ctx = await context({ w: 1440, h: 900, scheme: 'dark' });
+    const page = await ctx.newPage();
+    watch(page, 'hash kept back');
+    const away = BASE + '/about/';
+    await page.goto(away);
+    await wait(page, 600);
+    await page.goto(`${URL}#bdl-010`);
+    await wait(page, 2600);
+    await page.evaluate((h) => { location.hash = h; }, edit);
+    await wait(page, 1800);
+    await page.keyboard.press('Escape');
+    await wait(page, 1500);
+    await page.goBack();
+    await wait(page, 2200);
+    let s = await page.evaluate(() => ({ path: location.pathname, hash: location.hash, cur: document.querySelector('.lw-tile.lw-open')?.getAttribute('aria-label') ?? null }));
+    ok(s.path === '/lab/' && s.hash === '#bdl-010' && s.cur !== null, `hash kept: link, edit to #${edit}, Esc, Back reopens the linked piece on /lab/ ${JSON.stringify(s)}`);
+    await page.keyboard.press('Escape');
+    await wait(page, 1500);
+    s = await page.evaluate(() => ({ path: location.pathname, hash: location.hash, cur: document.querySelector('.lw-tile.lw-open')?.getAttribute('aria-label') ?? null }));
+    ok(s.path === '/lab/' && s.hash === '' && s.cur === null, `hash kept: and Esc closes it on /lab/, the page is not left (edit #${edit}) ${JSON.stringify(s)}`);
+    await ctx.close();
+  }
+}
+
+// ---------- head and controls (task 142) ----------
+// The wall has a visible headline ("The Lab") and its sentence, one quiet text row for Wall / List beside the hint, no filter on the
+// wall, and no tracked capitals in the wall's words or the open piece's. The open piece's meta line ends with the BDL number.
+{
+  const words = (page) => page.evaluate(() => {
+    const cs = (el) => (el ? getComputedStyle(el) : null);
+    const sty = (sel, found) => { const el = found || document.querySelector(sel); if (!el) return null; const s = cs(el); return { sel, tt: s.textTransform, ls: s.letterSpacing, ff: s.fontFamily.split(',')[0].replace(/['"]/g, '').trim(), fs: parseFloat(s.fontSize) }; };
+    return [
+      sty('.lw-tile .lw-k'), sty('.lw-tile .lw-d'), sty('.lw-tile .lw-o'), sty('.lw-meta'), sty('.lw-count'), sty('.lw-back'), sty('.lw-chip'),
+      sty('.lw-visit'), sty('.lw-talk'), ...[...document.querySelectorAll('.lw-toggle button')].map((b) => sty('.lw-toggle button ' + b.textContent.trim(), b)),
+    ].filter(Boolean);
+  });
+  const tracked = (rows) => rows.filter((r) => r.tt === 'uppercase' || r.tt === 'capitalize' || !(r.ls === 'normal' || parseFloat(r.ls) === 0) || !/^Spectral/.test(r.ff)).map((r) => `${r.sel} ${r.tt} ${r.ls} ${r.ff}`);
+
+  for (const [w, h, touch, scheme] of [[1440, 900, false, 'dark'], [1440, 900, false, 'light'], [900, 700, false, 'dark'], [390, 844, true, 'dark'], [360, 780, true, 'dark'], [320, 568, true, 'dark']]) {
+    const ctx = await context({ w, h, scheme, touch });
+    const page = await ctx.newPage();
+    watch(page, `head ${w} ${scheme}`);
+    await settle(page);
+    const hd = await page.evaluate(() => {
+      const h1 = document.querySelector('.lw-h1'), p = document.querySelector('.lab-page > .intro p'), hint = document.querySelector('[data-lw=hint]');
+      const tog = document.querySelector('.lw-toggle'), wall = document.querySelector('[data-lw=wall]');
+      const box = (el) => { const r = el.getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom, w: r.width, h: r.height }; };
+      const hs = getComputedStyle(h1);
+      const rg = document.createRange(); rg.selectNodeContents(h1);
+      const text = rg.getBoundingClientRect();
+      const bs = [...tog.querySelectorAll('button')].map((b) => { const s = getComputedStyle(b); return { t: b.textContent.trim(), pressed: b.getAttribute('aria-pressed'), bg: s.backgroundColor, bw: s.borderTopWidth, ls: s.letterSpacing, tt: s.textTransform, deco: s.textDecorationLine, ring: s.boxShadow, h: b.getBoundingClientRect().height, w: b.getBoundingClientRect().width }; });
+      const intro = document.querySelector('.lab-page > .intro');
+      return {
+        view: document.documentElement.dataset.labView, h1: { text: h1.textContent.trim(), fs: parseFloat(hs.fontSize), box: box(h1), textR: text.right, textT: text.top, textB: text.bottom, clip: hs.clipPath, pos: hs.position }, p: p.textContent.trim(), pb: box(p),
+        introDigits: /\d/.test(intro.textContent), hint: box(hint), tog: box(tog), togBorder: getComputedStyle(tog).borderTopWidth, introBox: box(intro), role: tog.getAttribute('role'), bs, wall: box(wall), sx: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      };
+    });
+    const why = [];
+    if (hd.view !== 'wall') why.push('view ' + hd.view);
+    if (hd.h1.text !== 'The Lab' || hd.h1.box.w < 80 || hd.h1.box.h < 30 || hd.h1.clip !== 'none' || hd.h1.pos === 'absolute') why.push('headline not shown ' + JSON.stringify(hd.h1));
+    { const want = w >= 1440 ? 48 : w >= 720 ? Math.min(48, Math.max(40, 1.48 * w / 100 + 26.72)) : 36; if (Math.abs(hd.h1.fs - want) > 1) why.push(`headline ${hd.h1.fs}px, wanted about ${want.toFixed(0)}`); }
+    if (hd.p !== 'Websites and software, designed and built on the Mississippi Gulf Coast.' || hd.pb.t < hd.h1.box.b - 1) why.push('the sentence is not under the headline');
+    if (hd.introDigits) why.push('a count in the head');
+    if (hd.role !== 'group' || hd.bs.map((b) => b.t + ':' + b.pressed).join(' ') !== 'Wall:true List:false') why.push('view row ' + JSON.stringify(hd.bs));
+    for (const b of hd.bs) {
+      if (b.bg !== 'rgba(0, 0, 0, 0)') why.push(`${b.t} filled (${b.bg})`);
+      if (!(b.ls === 'normal' || parseFloat(b.ls) === 0) || b.tt !== 'none') why.push(`${b.t} tracked or capitals (${b.ls} ${b.tt})`);
+      if (b.h < 44 - 0.5 || b.w < 44 - 0.5) why.push(`${b.t} hit area ${b.w}x${b.h}`);
+      if (b.deco.includes('underline')) why.push(`${b.t}: underlined`);
+      if ((/rgba\(0, 0, 0, 0\)/.test(b.ring)) === (b.pressed === 'true')) why.push(`${b.t}: the current one is not the only one with a stronger hairline (${b.ring})`);
+    }
+    // the headline's words end before the switch begins, at every width (the box of the headline is the column's, so the words themselves are measured)
+    if (hd.h1.textR > hd.tog.l - 8 && hd.h1.textB > hd.tog.t && hd.h1.textT < hd.tog.b) why.push(`the headline's words (to ${hd.h1.textR.toFixed(0)}) run into the switch (from ${hd.tog.l.toFixed(0)})`);
+    if (hd.togBorder !== '1px') why.push(`the switch has no hairline outline (${hd.togBorder})`);
+    // the switch is on the headline's row at the right (one place in both views), the hint has a line of its own under the sentence, the wall right under it
+    const rowMid = (hd.tog.t + hd.tog.b) / 2, h1Mid = (hd.h1.box.t + hd.h1.box.b) / 2;
+    if (Math.abs(rowMid - h1Mid) > 8) why.push(`the switch is not on the headline's row (${rowMid.toFixed(0)} vs ${h1Mid.toFixed(0)})`);
+    if (Math.abs(hd.tog.r - hd.hint.r) > 1.5) why.push(`the switch is not at the right of the column (${hd.tog.r.toFixed(0)} vs ${hd.hint.r.toFixed(0)})`);
+    if (hd.hint.t < hd.pb.b - 1 || Math.abs(hd.hint.l - hd.pb.l) > 1.5) why.push(`the hint is not on its own line under the sentence (${hd.hint.t.toFixed(0)} vs ${hd.pb.b.toFixed(0)})`);
+    if (hd.wall.t < hd.hint.b - 1 || hd.wall.t - hd.hint.b > 40) why.push(`the wall is not right under the hint (${hd.wall.t.toFixed(0)} vs ${hd.hint.b.toFixed(0)})`);
+    if (hd.sx > 0) why.push('sideways scroll ' + hd.sx);
+    ok(why.length === 0, `head ${w}x${h} ${scheme}: headline and sentence shown, the switch outlined on the headline's row, the hint on its own line${why.length ? ': ' + why.join('; ') : ''}`);
+    if (scheme === 'dark' || w === 1440) await shot(page, `head-${w}-${scheme}`);
+
+    // tile captions: sentence case in the body face, no tracking
+    const cap = tracked((await words(page)).filter((r) => /lw-(k|d|o)\b|toggle/.test(r.sel)));
+    ok(cap.length === 0, `caps ${w} ${scheme}: tile captions and the view row are sentence case in Spectral, untracked${cap.length ? ': ' + cap.join('; ') : ''}`);
+
+    // the open piece: the bar, the count pill, Back, the chip, Visit and Talk
+    const rows = await data(page);
+    const live = rows.find((r) => r.id === 'bdl-010' && r.live) ?? rows.find((r) => r.live);
+    const c = await center(page, labelOf(live));
+    if (touch) await page.touchscreen.tap(c.x, c.y);
+    else { await page.mouse.move(c.x, c.y, { steps: 5 }); await page.mouse.click(c.x, c.y); }
+    await wait(page, 2400);
+    const dws = await words(page);
+    const bad = tracked(dws.filter((r) => /^\.lw-(meta|count|back|chip|visit|talk)$/.test(r.sel)));
+    ok(bad.length === 0 && dws.filter((r) => /^\.lw-(meta|count|back|chip|visit|talk)$/.test(r.sel)).length === 6, `caps ${w} ${scheme}: the open bar's meta line, the count pill, Back, the chip, Visit and Talk are sentence case in Spectral, untracked${bad.length ? ': ' + bad.join('; ') : ''}`);
+    const meta = await page.evaluate(() => {
+      const m = document.querySelector('[data-lw=meta]'), id = m.querySelector('.lw-id'), hint = document.querySelector('[data-lw=hint]');
+      return { text: m.textContent, last: m.lastElementChild === id && m.lastChild === id, id: id ? id.textContent : null, color: getComputedStyle(m).color, idColor: id ? getComputedStyle(id).color : null, keys: getComputedStyle(document.querySelector('.lw-keys')).color, hintColor: getComputedStyle(hint).color };
+    });
+    // on a phone the piece's place leads the line ("1 of 12 · "); off a phone nothing does
+    const lead = /^\d+ of \d+ · /.test(meta.text);
+    ok(meta.text.endsWith(live.designation) && meta.id === live.designation && meta.last && lead === touch && meta.text.replace(/^\d+ of \d+ · /, '').startsWith(live.kindLabel + ' · ' + live.month),
+      `meta ${w} ${scheme}: the BDL number ends the line, after the kind and the month${touch ? ', and the place leads it' : ''}: ${meta.text}`);
+    ok(meta.color === meta.idColor && meta.color === meta.hintColor, `meta ${w} ${scheme}: the whole line, the number included, is in the muted colour (${meta.color} / ${meta.idColor} / ${meta.hintColor})`);
+    if (w === 1440 && scheme === 'dark') await shot(page, 'caps-open-1440');
+    await page.keyboard.press('Escape');
+    await wait(page, 1300);
+    await ctx.close();
+  }
+
+  { // one head for both views: the headline, its sentence and the switch have the same boxes and sizes in Wall and in List, at every width, and switching moves none of them
+    for (const [w, h, touch] of [[1440, 900, false], [1024, 768, false], [900, 1100, false], [390, 844, true], [320, 568, true]]) {
+      const ctx = await context({ w, h, scheme: 'dark', touch });
+      const page = await ctx.newPage();
+      watch(page, `one head ${w}`);
+      await settle(page);
+      const read = () => page.evaluate(() => {
+        const bx = (el) => { const r = el.getBoundingClientRect(); return [r.left, r.top + scrollY, r.width, r.height].map((n) => Math.round(n * 10) / 10); };
+        const h1 = document.querySelector('.lw-h1'), p = document.querySelector('.lab-page > .intro p'), tog = document.querySelector('.lw-toggle');
+        return { view: document.documentElement.dataset.labView, h1: bx(h1), h1fs: getComputedStyle(h1).fontSize, p: bx(p), pfs: getComputedStyle(p).fontSize, tog: bx(tog), btns: [...tog.querySelectorAll('button')].map(bx) };
+      });
+      const wallV = await read();
+      await page.click('[data-lw-view=list]');
+      await wait(page, 900);
+      const listV = await read();
+      await shot(page, `one-head-${w}-list`);
+      await page.click('[data-lw-view=wall]');
+      await wait(page, 900);
+      const again = await read();
+      const same = (a, b) => JSON.stringify([a.h1, a.h1fs, a.p, a.pfs, a.tog, a.btns]) === JSON.stringify([b.h1, b.h1fs, b.p, b.pfs, b.tog, b.btns]);
+      ok(wallV.view === 'wall' && listV.view === 'list' && same(wallV, listV) && same(wallV, again), `one head ${w}x${h}: the headline (${wallV.h1fs}), the sentence (${wallV.pfs}) and the switch (${wallV.tog.join(' x ')}) are the same boxes in Wall, List and Wall again${same(wallV, listV) ? '' : ': ' + JSON.stringify([wallV, listV])}`);
+      await ctx.close();
+    }
+  }
+
+  { // the filter is the List's: the wall has none, the List keeps it working (the full pass is in "the filter, in both views")
+    const ctx = await context({ w: 1440, h: 900, scheme: 'dark', view: 'list' });
+    const page = await ctx.newPage();
+    watch(page, 'head list');
+    await settle(page);
+    const st = await page.evaluate(() => ({ view: document.documentElement.dataset.labView, nav: getComputedStyle(document.querySelector('nav.filter')).display, h1: document.querySelector('.lw-h1').getBoundingClientRect().height, toggle: [...document.querySelectorAll('.lw-toggle button')].map((b) => b.getAttribute('aria-pressed')).join(' ') }));
+    ok(st.view === 'list' && st.nav !== 'none' && st.h1 > 30 && st.toggle === 'false true', 'head: the List shows its headline, its filter and the view row with List current ' + JSON.stringify(st));
+    await shot(page, 'head-list-1440');
+    await page.click('[data-lw-view=wall]');
+    await wait(page, 1200);
+    const nav = await page.evaluate(() => getComputedStyle(document.querySelector('nav.filter')).display);
+    ok(nav === 'none', 'head: back on the wall the filter is gone again');
+    await ctx.close();
+  }
+}
+
+// ---------- arriving from a link (fix pass) ----------
+// A piece opened from a shared link (or a pointer) shows no focus ring on Back before the visitor's first key; one opened from the
+// keyboard keeps it. Closing a piece that a link opened leaves a phone visitor at the top of the wall.
+{
+  for (const [w, h, touch] of [[1440, 900, false], [390, 844, true]]) {
+    const ctx = await context({ w, h, scheme: 'dark', touch });
+    const page = await ctx.newPage();
+    watch(page, `arrival ${w}`);
+    await page.goto(URL + '#bdl-010');
+    await wait(page, 3000);
+    const ring = () => page.evaluate(() => { const b = document.querySelector('[data-lw=back]'); const cs = getComputedStyle(b); return { focused: document.activeElement === b, outline: cs.outlineStyle, w: cs.outlineWidth, open: !!document.querySelector('.lw-tile.lw-open') }; });
+    let r = await ring();
+    ok(r.open && r.focused && r.outline === 'none', `arrival ${w}: a cold load of a link opens the piece with Back focused and no ring on it (${JSON.stringify(r)})`);
+    await page.keyboard.press('Tab');
+    await wait(page, 200);
+    const after = await page.evaluate(() => { const a = document.activeElement; const cs = getComputedStyle(a); return { n: a.getAttribute('data-lw'), outline: cs.outlineStyle }; });
+    ok(after.outline === 'solid', `arrival ${w}: the first key brings the ring back on what Tab reaches (${JSON.stringify(after)})`);
+    await page.evaluate(() => scrollTo({ top: 400, behavior: 'instant' }));
+    await page.keyboard.press('Escape');
+    await wait(page, 1500);
+    const sy = await page.evaluate(() => ({ y: scrollY, hash: location.hash }));
+    ok(sy.hash === '' && (w > 500 ? true : sy.y === 0), `arrival ${w}: closed, the hash is gone${w > 500 ? '' : ' and a phone visitor is at the top of the wall (' + sy.y + ')'}`);
+    await ctx.close();
+  }
+  { // a piece opened from the keyboard keeps the ring on Back
+    const ctx = await context({ w: 1440, h: 900, scheme: 'dark' });
+    const page = await ctx.newPage();
+    watch(page, 'arrival keyboard');
+    await settle(page);
+    await page.evaluate(() => document.querySelector('.lw-tile').focus());
+    await page.keyboard.press('Enter');
+    await wait(page, 2200);
+    const r = await page.evaluate(() => { const b = document.querySelector('[data-lw=back]'); const cs = getComputedStyle(b); return { focused: document.activeElement === b, outline: cs.outlineStyle, fv: b.matches(':focus-visible') }; });
+    ok(r.focused && r.fv && r.outline === 'solid', `arrival keyboard: a piece opened with Enter keeps the ring on Back (${JSON.stringify(r)})`);
+    await page.keyboard.press('Escape');
+    await wait(page, 1300);
+    await ctx.close();
+  }
+}
+
+// ---------- the phone (task 144) ----------
+// The phone map hangs the lead pieces (the Portal, then the Portal-era 011, 012, 013) full width and the rest two to a row between them,
+// and the first paint (the inline script, reserve.ts) hangs the same boxes the engine does. The open piece's Back, counter and arrows are
+// one thumb bar at the foot of the window with a peek of the next piece under them: every target 44px, inside the window, under the
+// words' card and so under the piece room and the chip; the peek names the next piece and a tap on it steps there. The site header on
+// /lab/ is one line under 480px and every other page's is as it was.
+{
+  const LEADS = ['bdl-010', 'bdl-011', 'bdl-012', 'bdl-013'];
+  const hitsBox = (a, b) => a.l < b.r && b.l < a.r && a.t < b.b && b.t < a.b;
+  const tileBoxes = (page, sel) => page.evaluate((sel) => Object.fromEntries([...document.querySelectorAll(sel)].map((t) => [t.getAttribute('data-lw-id') || t.getAttribute('aria-label'), [t.offsetLeft, t.offsetTop, t.offsetWidth, t.offsetHeight]])), sel);
+
+  for (const [w, h] of [[390, 844], [360, 780]]) {
+    { // the first paint equals the mounted wall, and the hang is the lead pieces full width with the rest two-up
+      const own = [];
+      const ctx = await context({ w, h, scheme: 'dark', touch: true });
+      const page = await ctx.newPage();
+      watch(page, `phone hang ${w}`, own);
+      let release;
+      const gate = new Promise((r) => (release = r));
+      await page.route(ALL_JS, async (route) => { await gate; await route.continue(); });
+      await page.goto(URL, { waitUntil: 'commit' });
+      await page.waitForSelector('.lw-tile[data-lw-id]', { state: 'attached' });
+      await wait(page, 700);
+      const reserved = await tileBoxes(page, '.lw-tile[data-lw-id]');
+      const wallH0 = await page.evaluate(() => document.querySelector('[data-lw=wall]').offsetHeight);
+      release();
+      await untilLive(page);
+      await wait(page, 1500);
+      const mounted = await tileBoxes(page, '.lw-tile');
+      const wallH1 = await page.evaluate(() => document.querySelector('[data-lw=wall]').offsetHeight);
+      const rows = await data(page);
+      // both are keyed differently (the first by id, the engine's by caption), so match through the data
+      const titleOf = Object.fromEntries(rows.map((e) => [e.id, 'Open ' + e.title]));
+      let worst = 0;
+      for (const e of rows) {
+        const a = reserved[e.id], b = mounted[e.id] || mounted[titleOf[e.id]];
+        if (!a || !b) { worst = Infinity; continue; }
+        for (let i = 0; i < 4; i++) worst = Math.max(worst, Math.abs(a[i] - b[i]));
+      }
+      ok(Object.keys(reserved).length === rows.length && worst <= 1 && Math.abs(wallH0 - wallH1) <= 1, `phone ${w}: the first paint's tiles are where the engine puts them (worst ${worst}px over ${rows.length} tiles; the wall ${wallH0} to ${wallH1})`);
+      const wallW = await page.evaluate(() => document.querySelector('[data-lw=wall]').offsetWidth);
+      const why = [];
+      for (const e of rows) {
+        const b = mounted[e.id] || mounted[titleOf[e.id]];
+        const full = Math.abs(b[2] - (wallW - 12)) <= 1;
+        if (LEADS.includes(e.id) && !full) why.push(`${e.id} (a lead) is ${b[2]}px of ${wallW}`);
+        if (!LEADS.includes(e.id) && b[2] > wallW / 2) why.push(`${e.id} (not a lead) is ${b[2]}px of ${wallW}`);
+      }
+      ok(why.length === 0, `phone ${w}: the lead pieces (Portal, Field Guide, Data Map, Drawing Set) are full width and every other piece is half a row${why.length ? ': ' + why.join('; ') : ''}`);
+      ok(own.length === 0 || own.every((x) => !/pageerror/.test(x)), `phone ${w}: no page error while the engine arrives`);
+      await ctx.close();
+    }
+
+    { // the thumb bar, on every piece: one row, inside the window, 44px, under the card, the peek is Next and names the next piece in the phone wall's order, the counter leads the card's meta line
+      const ctx = await context({ w, h, scheme: 'dark', touch: true });
+      const page = await ctx.newPage();
+      watch(page, `thumb ${w}`);
+      await settle(page);
+      const rows = await phoneOrder(page);
+      const read = () => page.evaluate(() => {
+        const box = (el) => { const b = el.getBoundingClientRect(); return { l: b.left, t: b.top, r: b.right, b: b.bottom, w: b.width, h: b.height }; };
+        const door = document.querySelector('.lw-door');
+        const tile = document.querySelector('.lw-tile.lw-open');
+        if (!tile) return null;
+        const px = (n) => parseFloat(door.style.getPropertyValue(n));
+        const face = box(tile.querySelector('.lw-face'));
+        const peek = document.querySelector('[data-lw=peek]');
+        const pic = document.querySelector('[data-lw=peek-pic]');
+        const ctl = {};
+        for (const k of ['back', 'prev', 'peek']) ctl[k] = box(document.querySelector(`[data-lw=${k}]`));
+        return {
+          nextDisplay: getComputedStyle(document.querySelector('[data-lw=next]')).display, pillDisplay: getComputedStyle(document.querySelector('.lw-count')).display, meta: document.querySelector('[data-lw=meta]').textContent,
+          backLines: Math.round(document.querySelector('[data-lw=back] span').getBoundingClientRect().height / parseFloat(getComputedStyle(document.querySelector('[data-lw=back] span')).lineHeight)),
+          ctl, thumb: box(document.querySelector('[data-lw=thumb]')), bar: box(document.querySelector('[data-lw=bar]')), chip: box(document.querySelector('[data-lw=chip]')), face,
+          content: { l: px('--lw-in-left'), t: face.t + px('--lw-in-top'), r: door.clientWidth - px('--lw-in-right'), b: face.b - px('--lw-in-bottom') },
+          vw: innerWidth, vh: innerHeight, now: tile.getAttribute('aria-label'), counter: document.querySelector('[data-lw=count]').textContent,
+          peekTitle: document.querySelector('[data-lw=peek-title]').textContent, peekLabel: peek.getAttribute('aria-label'), peekVisible: getComputedStyle(peek).display !== 'none',
+          pic: { h: pic.getBoundingClientRect().height, loaded: pic.complete && pic.naturalWidth > 0, src: pic.getAttribute('src') },
+          pe: getComputedStyle(peek).pointerEvents,
+        };
+      });
+      const c0 = await center(page, labelOf(rows[0]));
+      await page.touchscreen.tap(c0.x, c0.y);
+      await wait(page, 2200);
+      const bad = [];
+      for (let i = 0; i < rows.length; i++) {
+        const st = await read();
+        if (!st) { bad.push(`step ${i}: nothing open`); break; }
+        const e = rows[i];
+        const next = rows[(i + 1) % rows.length];
+        if (st.now !== labelOf(e)) bad.push(`step ${i}: open is ${st.now}, wanted ${labelOf(e)}`);
+        const why = [];
+        for (const [k, r] of Object.entries(st.ctl)) {
+          if (r.l < -0.5 || r.t < -0.5 || r.r > st.vw + 0.5 || r.b > st.vh + 0.5) why.push(`${k} outside the window`);
+          if (r.h < 44 - 0.5) why.push(`${k} ${r.h.toFixed(1)}px tall`);
+          if ((k === 'prev' || k === 'back') && r.w < 44 - 0.5) why.push(`${k} ${r.w.toFixed(1)}px wide`);
+          if (k === 'peek' && r.w < 100) why.push(`the peek is only ${r.w.toFixed(0)}px wide`);
+          if (hitsBox(r, st.content) || hitsBox(r, st.chip) || hitsBox(r, st.bar)) why.push(`${k} over the room, the chip or the card`);
+          if (r.t < st.bar.b - 0.5) why.push(`${k} is not under the card`);
+        }
+        if (st.bar.t < st.face.b - 0.5 || st.face.b > st.thumb.t) why.push('the card or the bar reaches into the piece');
+        { const tops = Object.values(st.ctl).map((r) => r.t); if (Math.max(...tops) - Math.min(...tops) > 1.5 || st.thumb.h > 62) why.push(`the bar is not one row (tops ${tops.map((n) => n.toFixed(0)).join(' ')}, ${st.thumb.h.toFixed(0)}px tall)`); }
+        if (st.nextDisplay !== 'none' || st.pillDisplay !== 'none') why.push(`the next arrow (${st.nextDisplay}) or the pill (${st.pillDisplay}) is still in the bar`);
+        if (st.backLines !== 1) why.push(`Back wraps to ${st.backLines} lines`);
+        if (!st.meta.startsWith(`${i + 1} of ${rows.length} · `)) why.push(`the meta line is "${st.meta}", wanted it to open "${i + 1} of ${rows.length}"`);
+        if (!st.peekVisible || st.peekTitle !== next.title) why.push(`peek says "${st.peekTitle}", the next is "${next.title}"`);
+        if (!st.peekLabel || !st.peekLabel.endsWith(next.title)) why.push(`peek label "${st.peekLabel}"`);
+        if (st.pic.h < 30 || !st.pic.loaded || !st.pic.src) why.push(`peek picture ${st.pic.h}px tall, src ${st.pic.src}`);
+        if (!/^\d+ of \d+$/.test(st.counter)) why.push(`counter "${st.counter}"`);
+        if (why.length) bad.push(`${e.id}: ${why.join(', ')}`);
+        if (i === 0 || e.id === 'bdl-006' || e.id === 'bdl-012') await shot(page, `thumb-${w}-${e.id}`);
+        if (i < rows.length - 1) {
+          // a tap on the peek steps to the piece it names (the last step, from the end of the list, goes the other way round, checked below)
+          const p = st.ctl.peek;
+          await page.touchscreen.tap((p.l + p.r) / 2, (p.t + p.b) / 2);
+          await wait(page, 1500);
+        }
+      }
+      ok(bad.length === 0, `thumb bar ${w}x${h}: on all ${rows.length} pieces the bar is one row (Back, previous, the peek as Next), 44px, in the window, under the words' card (clear of the room and the chip), the counter leads the meta line, and a tap on the peek steps to the piece it names in the phone wall's order${bad.length ? ': ' + bad.join('; ') : ''}`);
+      { // the peek of the last piece is the first, and a tap wraps; the arrows and Back still work from the bar
+        const last = await read();
+        const p = last.ctl.peek;
+        await page.touchscreen.tap((p.l + p.r) / 2, (p.t + p.b) / 2);
+        await wait(page, 1500);
+        let st = await read();
+        ok(st.now === labelOf(rows[0]) && st.counter === `1 of ${rows.length}` && st.meta.startsWith(`1 of ${rows.length} · `), `thumb bar ${w}: the peek of the last piece is the top tile, which reads "1 of ${rows.length}", and a tap wraps (${st.now} ${st.counter})`);
+        const n = st.ctl.peek;
+        await page.touchscreen.tap((n.l + n.r) / 2, (n.t + n.b) / 2);
+        await wait(page, 1500);
+        st = await read();
+        ok(st.now === labelOf(rows[1]), `thumb bar ${w}: the peek is Next and steps (${st.now})`);
+        const pv = st.ctl.prev;
+        await page.touchscreen.tap((pv.l + pv.r) / 2, (pv.t + pv.b) / 2);
+        await wait(page, 1500);
+        st = await read();
+        ok(st.now === labelOf(rows[0]), `thumb bar ${w}: the previous arrow steps back (${st.now})`);
+        const b = st.ctl.back;
+        await page.touchscreen.tap((b.l + b.r) / 2, (b.t + b.b) / 2);
+        await wait(page, 1500);
+        const s2 = await state(page);
+        ok(s2.cur === null && !s2.locked, `thumb bar ${w}: Back in the bar closes the piece (${s2.cur})`);
+      }
+      await ctx.close();
+    }
+  }
+
+  { // a short window (an iPhone SE on its side, a 568px-tall phone): the bar is still one row (or, on its side, Back and the arrows sit in the card's right column), the piece keeps a face, and the chip stays on it, clear of the card and of the Portal's own words
+    for (const [w, h] of [[667, 375], [640, 360], [375, 548], [320, 568]]) {
+      const ctx = await context({ w, h, scheme: 'dark', touch: true });
+      const page = await ctx.newPage();
+      watch(page, `short ${w}x${h}`);
+      await settle(page);
+      const rows = await phoneOrder(page);
+      const side = w > h;
+      // the top tile (the Portal) is taller than a window on its side: its top is brought to the window's top and it is tapped just under it
+      await page.evaluate((label) => { [...document.querySelectorAll('.lw-tile')].find((x) => x.getAttribute('aria-label') === label).scrollIntoView({ block: 'start', behavior: 'instant' }); }, labelOf(rows[0]));
+      await wait(page, 300);
+      await page.touchscreen.tap(w / 2, 70);
+      await wait(page, 2200);
+      const bad = [];
+      let minFace = Infinity;
+      for (let i = 0; i < rows.length; i++) {
+        const st = await page.evaluate(() => {
+          const box = (el) => { const b = el.getBoundingClientRect(); return { l: b.left, t: b.top, r: b.right, b: b.bottom, w: b.width, h: b.height }; };
+          const tile = document.querySelector('.lw-tile.lw-open');
+          if (!tile) return null;
+          const ctl = {};
+          for (const k of ['back', 'prev']) ctl[k] = box(document.querySelector(`[data-lw=${k}]`));
+          if (getComputedStyle(document.querySelector('[data-lw=next]')).display !== 'none') ctl.next = box(document.querySelector('[data-lw=next]'));
+          if (getComputedStyle(document.querySelector('[data-lw=peek]')).display !== 'none') ctl.peek = box(document.querySelector('[data-lw=peek]'));
+          const cv = tile.querySelector('canvas'), kr = document.querySelector('[data-lw=chip]').getBoundingClientRect();
+          let dark = null;
+          if (cv && cv.width > 1) {
+            const cr = cv.getBoundingClientRect(), k = cv.width / cr.width;
+            const x0 = Math.max(0, Math.floor((kr.left - cr.left) * k)), y0 = Math.max(0, Math.floor((kr.top - cr.top) * k)), x1 = Math.min(cv.width, Math.ceil((kr.right - cr.left) * k)), y1 = Math.min(cv.height, Math.ceil((kr.bottom - cr.top) * k));
+            dark = 0;
+            if (x1 > x0 && y1 > y0) { const d = cv.getContext('2d').getImageData(x0, y0, x1 - x0, y1 - y0).data; for (let i = 0; i < d.length; i += 4) if (d[i] < 50 && d[i + 1] < 50 && d[i + 2] < 50 && d[i + 3] > 200) dark++; }
+          }
+          return { dark, acts: box(document.querySelector('.lw-acts')), sum: box(document.querySelector('[data-lw=sum]')), backLines: Math.round(document.querySelector('[data-lw=back] span').getBoundingClientRect().height / parseFloat(getComputedStyle(document.querySelector('[data-lw=back] span')).lineHeight)), now: tile.getAttribute('aria-label'), face: box(tile.querySelector('.lw-face')), bar: box(document.querySelector('[data-lw=bar]')), thumb: box(document.querySelector('[data-lw=thumb]')), chip: box(document.querySelector('[data-lw=chip]')), ctl, peek: getComputedStyle(document.querySelector('[data-lw=peek]')).display, vw: innerWidth, vh: innerHeight };
+        });
+        if (!st) { bad.push(`step ${i}: nothing open`); break; }
+        const why = [];
+        minFace = Math.min(minFace, st.face.h);
+        if (st.face.h < 100) why.push(`the face is ${st.face.h.toFixed(0)}px tall`);
+        if (st.chip.t < st.face.t - 0.5 || st.chip.b > st.face.b + 0.5) why.push(`the chip (${st.chip.t.toFixed(0)}-${st.chip.b.toFixed(0)}) is outside the face (${st.face.t.toFixed(0)}-${st.face.b.toFixed(0)})`);
+        if (hitsBox(st.chip, st.bar)) why.push('the chip is over the card');
+        if (st.bar.t < st.face.b - 0.5 || st.face.b > st.thumb.t) why.push('the card or the bar reaches into the piece');
+        for (const [k, r] of Object.entries(st.ctl)) {
+          if (r.l < -0.5 || r.t < -0.5 || r.r > st.vw + 0.5 || r.b > st.vh + 0.5) why.push(`${k} outside the window`);
+          if (r.h < 43.5 || r.w < 43.5) why.push(`${k} ${r.w.toFixed(0)}x${r.h.toFixed(0)}`);
+        }
+        if (side) {
+          // on its side: no bar, Back and the arrows in the card's right column under Visit and Talk to us
+          if (st.peek !== 'none' || !st.ctl.next) why.push('the peek is there, or the next arrow is not');
+          for (const [k, r] of Object.entries(st.ctl)) if (r.l < st.bar.l - 0.5 || r.r > st.bar.r + 0.5 || r.t < st.bar.t - 0.5 || r.b > st.bar.b + 0.5) why.push(`${k} is outside the card`);
+          // Back is in the last row of the card, below Visit and Talk to us and under them (their columns overlap), and the summary above it has the card's whole width
+          if (st.ctl.back.t < st.acts.b - 1 || st.ctl.back.l > st.acts.r || st.ctl.next.r < st.acts.l) why.push('Back and the arrows are not under Visit and Talk to us');
+          if (st.sum.r < st.bar.r - 40) why.push(`the summary is narrowed (to ${st.sum.r.toFixed(0)} of the card's ${st.bar.r.toFixed(0)})`);
+          if (st.ctl.back.t < st.sum.b - 1) why.push('Back is over the summary');
+        } else {
+          if (st.peek === 'none' || !st.ctl.peek || st.ctl.next) why.push('the peek is not the Next button, or the next arrow is still there');
+          if (st.thumb.h > 62) why.push(`the bar is ${st.thumb.h.toFixed(0)}px tall`);
+        }
+        if (st.backLines !== 1) why.push(`Back wraps to ${st.backLines} lines`);
+        // the Portal (the top tile on a phone): its chip is clear of the wordmark the piece draws, which a face this short sets low on the card
+        if (i === 0 && rows[0].id === 'bdl-010' && st.face.h < 260 && st.dark !== null && st.dark > 12) why.push(`the chip is over the Portal's own words (${st.dark} dark pixels under it)`);
+        if (why.length) bad.push(`${rows[i].id}: ${why.join(', ')}`);
+        if (i === 0) await shot(page, `short-${w}x${h}`);
+        await page.keyboard.press('ArrowRight');
+        await wait(page, 1400);
+      }
+      ok(bad.length === 0, `short window ${w}x${h}: on all ${rows.length} pieces the face keeps at least 100px (least ${minFace.toFixed(0)}), the chip is on the face and clear of the card and of the Portal's wordmark, the bar is one row (or Back and the arrows are in the card's right column), the controls are 44px and in the window${bad.length ? ': ' + bad.join('; ') : ''}`);
+      await ctx.close();
+    }
+  }
+
+  { // the header: on /lab/ under 480px the links are 14px with a 44px hit area each, on one line with the wordmark (which wraps to its two lines) and the switch, and under 360 on a line of their own; every other page's header as it was
+    for (const [w, h] of [[390, 844], [360, 780], [320, 568], [479, 800]]) {
+      const ctx = await context({ w, h, scheme: 'dark', touch: true });
+      const page = await ctx.newPage();
+      watch(page, `header ${w}`);
+      await page.goto(URL);
+      await wait(page, 1800);
+      const r = await page.evaluate(() => {
+        const bx = (e) => { const b = e.getBoundingClientRect(); return { l: b.left, t: b.top, r: b.right, b: b.bottom, w: b.width, h: b.height }; };
+        const links = [...document.querySelectorAll('header nav a')];
+        const parts = [document.querySelector('header .wordmark'), ...links, document.getElementById('theme-toggle')].map(bx);
+        const mid = (p) => (p.t + p.b) / 2;
+        return { links: links.map((a) => ({ ...bx(a), fs: parseFloat(getComputedStyle(a).fontSize), text: a.textContent })), parts, spread: Math.max(...parts.map(mid)) - Math.min(...parts.map(mid)), rowSpread: Math.max(...links.map((a) => mid(bx(a)))) - Math.min(...links.map((a) => mid(bx(a)))), right: Math.max(...parts.map((p) => p.r)), hh: document.querySelector('header').getBoundingClientRect().height, sx: document.documentElement.scrollWidth - document.documentElement.clientWidth };
+      });
+      const why = [];
+      for (const l of r.links) {
+        if (l.h < 43.5 || l.w < 43.5) why.push(`${l.text} hit area ${l.w.toFixed(0)}x${l.h.toFixed(0)}`);
+        if (l.fs < 14) why.push(`${l.text} is ${l.fs}px type`);
+        if (l.l < -0.5 || l.r > w + 0.5) why.push(`${l.text} outside the window`);
+      }
+      if (r.rowSpread > 2) why.push(`the links are not in one row (${r.rowSpread.toFixed(1)}px apart)`);
+      if (w >= 360 && r.spread > 12) why.push(`the wordmark, the links and the switch are not on one line (${r.spread.toFixed(1)}px)`);
+      if (r.right > w + 0.5 || r.sx > 0) why.push(`outside the window (right ${r.right.toFixed(0)}, sideways ${r.sx})`);
+      ok(why.length === 0, `header /lab/ ${w}: four 14px links with 44px hit areas, ${w >= 360 ? 'on one line with the wordmark and the switch' : 'on a line of their own'}, inside the window (header ${r.hh.toFixed(0)}px)${why.length ? ': ' + why.join('; ') : ''}`);
+      if (w !== 479) await shot(page, `header-lab-${w}`);
+      await ctx.close();
+    }
+    const ctx = await context({ w: 390, h: 844, scheme: 'dark', touch: true });
+    const page = await ctx.newPage();
+    watch(page, 'header other pages');
+    const seen = [];
+    for (const path of ['/', '/about/', '/lab/experiments/']) {
+      await page.goto(BASE + path);
+      await wait(page, 1200);
+      seen.push(await page.evaluate((path) => ({ path, hh: Math.round(document.querySelector('header').getBoundingClientRect().height), first: getComputedStyle(document.querySelector('header .wordmark .wm-line')).display, nav: getComputedStyle(document.querySelector('header nav')).display, sheet: [...document.styleSheets].some((s) => { try { return [...s.cssRules].some((r) => /data-zone="lab"\] header|data-zone=lab\] header/.test(r.cssText)); } catch (e) { return false; } }) }), path));
+    }
+    ok(seen.every((x) => x.first === 'block' && x.nav === 'grid' && x.hh > 90 && !x.sheet), `header other pages at 390: still the two-line wordmark and the two-by-two links, and the one-line rule is not on them ${JSON.stringify(seen)}`);
     await ctx.close();
   }
 }
