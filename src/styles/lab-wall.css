@@ -387,6 +387,20 @@ a.lw-visit:hover svg { transform: translate(2px, -2px); }
   .lw-acts { margin-top: 12px; flex-wrap: wrap; }
   .lw-visit { height: 44px; padding: 0 18px; font-size: 14.5px; }
   .lw-talk { height: 44px; font-size: 14.5px; }
+  /* A short window (a small phone, or any phone on its side): the peek row goes, so the bar is the one row of 44s and the piece keeps its room
+     (a 568px window is left 89 to 149px of face with the peek, and a landscape one none). The next piece is still the next arrow. */
+  @media (max-height: 600px) {
+    .lw-door { --lw-thumb-h: calc(60px + env(safe-area-inset-bottom, 0px)); }
+    .lw-thumb { grid-template-rows: 44px; row-gap: 0; }
+    .lw-peek { display: none; }
+  }
+  /* On its side the card is two rows like the tablet's: the title beside the actions and the summary full width under them. */
+  @media (max-height: 520px) and (min-width: 560px) {
+    .lw-bar { display: grid; grid-template-columns: minmax(0, 1fr) max-content; grid-template-areas: 'meta acts' 'title acts' 'sum sum'; column-gap: 16px; row-gap: 2px; padding: 10px 16px 12px; }
+    .lw-title { margin: 0; font-size: 22px; }
+    .lw-sum { font-size: 14px; line-height: 1.35; }
+    .lw-acts { margin: 0; flex-wrap: nowrap; }
+  }
 
   html[data-lab-view='wall'] .lab-page {
     grid-template-columns: minmax(0, 1fr) auto;

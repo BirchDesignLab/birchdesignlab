@@ -302,6 +302,13 @@ describe('an open piece holds still, says try me, and keeps clear of its control
     expect(engine).toMatch(/stepTarget\(pool\(\), s, 1\)/);
     expect(engine).toMatch(/D\.peek\.addEventListener\('click', \(\) => step\(1\)\)/);
   });
+  it('drops the peek row on a short window so the piece keeps its face, and lays the card out in two rows on a phone on its side (task 144)', () => {
+    const phone = css.slice(css.indexOf('@media (max-width: 719px) {'));
+    const short = phone.slice(phone.indexOf('@media (max-height: 600px) {'), phone.indexOf('@media (max-height: 520px)'));
+    expect(short).toMatch(/--lw-thumb-h: calc\(60px \+ env\(safe-area-inset-bottom/);
+    expect(short).toMatch(/\.lw-peek \{ display: none; \}/);
+    expect(phone).toMatch(/@media \(max-height: 520px\) and \(min-width: 560px\) \{\s*\.lw-bar \{ display: grid;/);
+  });
   it('keeps the site header on one line on /lab/ under 480px, from the lab sheet and keyed on the lab zone, and edits no header component (task 144)', () => {
     const block = css.slice(css.indexOf('@media (max-width: 479px)'));
     expect(block).toMatch(/html\[data-zone='lab'\] header \.bar nav \{ display: flex; flex-wrap: nowrap;/);

@@ -2553,6 +2553,49 @@ for (const id of ['bdl-011', 'bdl-010']) {
     }
   }
 
+  { // a short window (an iPhone SE on its side, a 568px-tall phone): the peek row goes so the piece keeps a face, and the chip stays on it, clear of the card
+    for (const [w, h] of [[667, 375], [320, 568]]) {
+      const ctx = await context({ w, h, scheme: 'dark', touch: true });
+      const page = await ctx.newPage();
+      watch(page, `short ${w}x${h}`);
+      await settle(page);
+      const rows = await data(page);
+      const c0 = await center(page, labelOf(rows[0]));
+      await page.touchscreen.tap(c0.x, c0.y);
+      await wait(page, 2200);
+      const bad = [];
+      let minFace = Infinity;
+      for (let i = 0; i < rows.length; i++) {
+        const st = await page.evaluate(() => {
+          const box = (el) => { const b = el.getBoundingClientRect(); return { l: b.left, t: b.top, r: b.right, b: b.bottom, w: b.width, h: b.height }; };
+          const tile = document.querySelector('.lw-tile.lw-open');
+          if (!tile) return null;
+          const ctl = {};
+          for (const k of ['back', 'prev', 'next']) ctl[k] = box(document.querySelector(`[data-lw=${k}]`));
+          return { now: tile.getAttribute('aria-label'), face: box(tile.querySelector('.lw-face')), bar: box(document.querySelector('[data-lw=bar]')), thumb: box(document.querySelector('[data-lw=thumb]')), chip: box(document.querySelector('[data-lw=chip]')), ctl, peek: getComputedStyle(document.querySelector('[data-lw=peek]')).display, vw: innerWidth, vh: innerHeight };
+        });
+        if (!st) { bad.push(`step ${i}: nothing open`); break; }
+        const why = [];
+        minFace = Math.min(minFace, st.face.h);
+        if (st.face.h < 100) why.push(`the face is ${st.face.h.toFixed(0)}px tall`);
+        if (st.chip.t < st.face.t - 0.5 || st.chip.b > st.face.b + 0.5) why.push(`the chip (${st.chip.t.toFixed(0)}-${st.chip.b.toFixed(0)}) is outside the face (${st.face.t.toFixed(0)}-${st.face.b.toFixed(0)})`);
+        if (hitsBox(st.chip, st.bar)) why.push('the chip is over the card');
+        if (st.bar.t < st.face.b - 0.5 || st.face.b > st.thumb.t) why.push('the card or the bar reaches into the piece');
+        for (const [k, r] of Object.entries(st.ctl)) {
+          if (r.l < -0.5 || r.t < -0.5 || r.r > st.vw + 0.5 || r.b > st.vh + 0.5) why.push(`${k} outside the window`);
+          if (r.h < 43.5 || r.w < 43.5) why.push(`${k} ${r.w.toFixed(0)}x${r.h.toFixed(0)}`);
+        }
+        if (st.peek !== 'none') why.push('the peek row is still there');
+        if (why.length) bad.push(`${rows[i].id}: ${why.join(', ')}`);
+        if (i === 0) await shot(page, `short-${w}x${h}`);
+        await page.keyboard.press('ArrowRight');
+        await wait(page, 1400);
+      }
+      ok(bad.length === 0, `short window ${w}x${h}: on all ${rows.length} pieces the face keeps at least 100px (least ${minFace.toFixed(0)}), the chip is on the face and clear of the card, the controls are 44px and in the window${bad.length ? ': ' + bad.join('; ') : ''}`);
+      await ctx.close();
+    }
+  }
+
   { // the header: one line on /lab/ under 480px, every other page's header as it was
     for (const [w, h] of [[390, 844], [360, 780], [479, 800]]) {
       const ctx = await context({ w, h, scheme: 'dark', touch: true });
