@@ -1122,7 +1122,12 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
         }
       }
     }
-    if (entry === 'push') history.pushState({ lwOpen: s.e.id }, '', hashFor(s.e.id));
+    if (entry === 'push') {
+      // A link's hash may still be in the bar (a tile clicked before the engine arrived, on a page opened from a link): take it off
+      // the entry under this one first, or closing would step back onto that hash and open the linked piece.
+      if (/^#bdl-/i.test(location.hash)) clearHash();
+      history.pushState({ lwOpen: s.e.id }, '', hashFor(s.e.id));
+    }
     // Riding an entry that holds another piece (a click before the engine arrived, on a page reloaded onto a piece): the entry now holds this one.
     else if (entry === 'existing' && (history.state as { lwOpen?: string } | null)?.lwOpen !== s.e.id) history.replaceState({ lwOpen: s.e.id }, '', hashFor(s.e.id));
     pushed = entry !== 'none';
@@ -1293,7 +1298,9 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
   });
   // The visitor edits the hash while the wall shows: a listed piece opens (an open one gives way to it), anything else closes the piece.
   on(window, 'hashchange', () => {
-    if (backPending || view !== 'wall') return;
+    if (backPending) return;
+    // The List opens no piece, so a piece's hash typed there does not stay in the bar with nothing open.
+    if (view !== 'wall') { if (hashId() !== null) clearHash(); return; }
     const id = hashId();
     if (id === null) {
       // The browser made the entry for the new address already, so there is nothing for the close to step back over.
@@ -1372,6 +1379,8 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
   const schemeObs = new MutationObserver(() => {
     readTheme();
     for (const s of tiles) s.need = true;
+    // the peek's poster is the scheme's own
+    if (current) fillPeek(current);
   });
   schemeObs.observe(root, { attributes: true, attributeFilter: ['data-scheme'] });
   disposers.push(() => schemeObs.disconnect());

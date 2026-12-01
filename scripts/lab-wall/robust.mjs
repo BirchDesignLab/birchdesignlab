@@ -1124,7 +1124,7 @@ for (const w of [390, 360]) {
 // remembered (the last wins), and that piece opens through the normal path as soon as the engine mounts.
 {
   const own = [];
-  const held = async ({ w = 1440, h = 900, touch = false, scripts = ALL_JS, view = null, tag }) => {
+  const held = async ({ w = 1440, h = 900, touch = false, scripts = ALL_JS, view = null, tag, hash = '' }) => {
     const ctx = await context({ w, h, scheme: 'dark', touch, view });
     const page = await ctx.newPage();
     watch(page, tag, own);
@@ -1132,7 +1132,7 @@ for (const w of [390, 360]) {
     let fail = false;
     const gate = new Promise((r) => (release = r));
     await page.route(scripts, async (route) => { await gate; if (fail) await route.abort(); else await route.continue(); });
-    await page.goto(URL, { waitUntil: 'commit' });
+    await page.goto(URL + hash, { waitUntil: 'commit' });
     await page.waitForSelector('.lw-tile[data-lw-id]', { state: 'attached' });
     await wait(page, 700);
     return { ctx, page, release, abort: () => { fail = true; release(); } };
@@ -1147,6 +1147,24 @@ for (const w of [390, 360]) {
   const open = (page) => page.evaluate(() => ({ cur: document.querySelector('.lw-tile.lw-open')?.getAttribute('aria-label') ?? null, hash: location.hash, hist: history.length, focus: document.activeElement?.getAttribute('data-lw') ?? null, view: document.documentElement.dataset.labView, early: document.querySelector('[data-lw=wall]')?.getAttribute('data-lw-early') ?? null, tiles: document.querySelectorAll('.lw-tile').length }));
   const titleOf = async (page, id) => 'Open ' + (await page.evaluate((id) => document.querySelector(`.lw-tile[data-lw-id="${id}"] .lw-t`).textContent, id));
 
+  for (const same of [false, true]) { // a link, then a click on a framed tile before the engine: closing the clicked piece never opens the linked one or leaves the page
+    const link = 'bdl-010';
+    const h = await held({ tag: 'early click on a link', hash: '#' + link });
+    const tiles = await framed(h.page);
+    const pick = tiles.find((x) => (same ? x.id === link : x.id !== link));
+    if (!pick) { ok(false, `early click on a link (${same ? 'same' : 'other'} piece): no framed tile to click`); await h.ctx.close(); continue; }
+    await h.page.mouse.click(pick.x, pick.y);
+    h.release();
+    await untilLive(h.page);
+    await wait(h.page, 1800);
+    const s = await open(h.page);
+    ok(s.cur === (await titleOf(h.page, pick.id)) && s.hash === '#' + pick.id, `early click on a link (${same ? 'same' : 'other'} piece): the clicked piece opens ` + JSON.stringify(s));
+    await h.page.keyboard.press('Escape');
+    await wait(h.page, 1800);
+    const c = await open(h.page);
+    ok(c.cur === null && c.hash === '' && (await h.page.evaluate(() => location.pathname)).endsWith('/lab/'), `early click on a link (${same ? 'same' : 'other'} piece): Esc closes it, no hash left, nothing else opens, still on /lab/ ` + JSON.stringify(c));
+    await h.ctx.close();
+  }
   { // a mouse click, then a later click on another tile: the last wins; Back closes it
     const h = await held({ tag: 'early click' });
     const tiles = await framed(h.page);
