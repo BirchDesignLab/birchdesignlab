@@ -38,7 +38,7 @@
   const GRAIN_MIN = 40;
   const GRAIN_MAX = 400;
   const GRAIN_STEP = 5;
-  const FALLBACK_GRAIN = 140;
+  const FALLBACK_GRAIN = 150;
   /** 404 runs coarser than the rest of the site by design; the diff says so. */
   const LOST_GRAIN = 240;
 

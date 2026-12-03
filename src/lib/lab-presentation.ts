@@ -6,10 +6,10 @@
  * bench (BDL-006, The Regulator), the catalog and the tests all read the same
  * numbers. The DOM half is lab-presentation-client.ts.
  *
- * LAB_PRESENTATION is what every visitor gets. It ships at "nothing": no
- * texture, no motion, the Lab exactly as it was. The founder tunes on the
- * bench, pushes the crown in, and pastes the line the bench prints over the
- * one below.
+ * LAB_PRESENTATION is what every visitor gets. Picked on the bench 12-03-26
+ * (#178): the hatch at a third, full motion, rows that develop in. To change
+ * it, tune on the bench, push the crown in, and paste the line the bench
+ * prints over the one below.
  */
 import { generateBark } from './bark/pattern';
 
@@ -33,7 +33,7 @@ export interface LabPresentation {
 }
 
 /** The shipped setting. Paste the bench's lock-in over this line. */
-export const LAB_PRESENTATION: LabPresentation = { texture: 'none', amount: 0, motion: 0, entrance: 'rise' };
+export const LAB_PRESENTATION: LabPresentation = { texture: 'hatch', amount: 33, motion: 100, entrance: 'develop' };
 
 /** Where the bench keeps a setting being tried on in this browser only. */
 export const STORAGE_KEY = 'lab-presentation';

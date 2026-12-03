@@ -35,7 +35,7 @@ describe('generateBark', () => {
   });
   it('respects density', () => {
     expect(generateBark(5, { density: 40 })).toHaveLength(40);
-    expect(generateBark(5)).toHaveLength(140);
+    expect(generateBark(5)).toHaveLength(150);
   });
   it('keeps every dash within documented bounds', () => {
     for (const d of generateBark(99, { density: 300 })) {

@@ -12,7 +12,7 @@ export interface BarkOptions {
   bands: number;   // horizontal banding rows (lenticels cluster in bands)
 }
 
-const DEFAULTS: BarkOptions = { density: 140, bands: 12 };
+const DEFAULTS: BarkOptions = { density: 150, bands: 12 };
 
 export function mulberry32(seed: number): () => number {
   let a = seed >>> 0;

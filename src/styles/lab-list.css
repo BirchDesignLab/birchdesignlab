@@ -25,7 +25,7 @@
    is the List's, and the wall shows no filter at all (hidden, so it takes no
    space and no focus; switching to the wall sets the filter back to All, so no
    set the List picked stays on the wall unseen). */
-html:not([data-lab-view='wall']) .filter { display: flex; flex-wrap: wrap; column-gap: var(--space-4); margin-bottom: var(--space-3); }
+html:not([data-lab-view='wall']) .filter { display: flex; flex-wrap: wrap; column-gap: var(--space-4); margin-bottom: var(--space-5); }
 html:not([data-lab-view='wall']) .filter a {
   display: inline-flex; align-items: center; justify-content: flex-start;
   min-height: 44px; min-width: 44px;
@@ -49,9 +49,9 @@ html[data-lab-view='wall'] .filter { display: none; }
 /* ---------- the grid ---------- */
 .catalog {
   display: grid; grid-template-columns: minmax(0, 1fr);
-  gap: var(--space-6) var(--space-5);
+  gap: var(--space-7) var(--space-6);
   max-width: 40rem;
-  padding-bottom: var(--space-6);
+  padding-bottom: var(--space-7);
 }
 @media (min-width: 48rem) {
   .catalog { grid-template-columns: repeat(2, minmax(0, 1fr)); max-width: none; }
@@ -61,7 +61,7 @@ html[data-lab-view='wall'] .filter { display: none; }
 
 /* ---------- a card ---------- */
 .card { position: relative; display: flex; flex-direction: column; min-width: 0; }
-.card .text { display: flex; flex: 1; flex-direction: column; margin-top: var(--space-3); }
+.card .text { display: flex; flex: 1; flex-direction: column; margin-top: var(--space-4); }
 
 .card .thumb {
   display: block; aspect-ratio: 16 / 10; overflow: hidden;
@@ -97,13 +97,13 @@ html[data-lab-view='wall'] .filter { display: none; }
   outline: 2px solid var(--accent); outline-offset: 8px;
 }
 
-.card .summary { color: var(--mark-muted); max-width: 52ch; margin-top: var(--space-2); }
+.card .summary { color: var(--mark-muted); max-width: 52ch; margin-top: var(--space-3); }
 
 /* The meta line: kind and date, "Coming soon" when it is not live, then the
    number, last. Body serif, sentence case, one step down, muted. */
 .card .meta {
   display: flex; flex-wrap: wrap; align-items: baseline; column-gap: var(--space-3); row-gap: 0;
-  margin-top: auto; padding-top: var(--space-3);
+  margin-top: auto; padding-top: var(--space-4);
   font-family: var(--font-body); font-size: var(--text-sm); line-height: 1.4;
   text-transform: none; letter-spacing: 0; color: var(--mark-muted);
 }

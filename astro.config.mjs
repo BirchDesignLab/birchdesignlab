@@ -164,9 +164,11 @@ export default defineConfig({
     // the dev server at startup: `astro dev` printed "[types] Generated" and
     // then timed out in fetchModule without ever opening its port. None of
     // these directories is source, so nothing here should trigger a reload.
+    // scripts/scratch (gitignored probes and their evidence) did the same on
+    // 12-03-26.
     server: {
       watch: {
-        ignored: ['**/scripts/**/.out/**', '**/scripts/**/.cache/**', '**/social/out/**', '**/graphify-out/**', '**/.superpowers/**', '**/.wrangler/**'],
+        ignored: ['**/scripts/scratch/**', '**/scripts/**/.out/**', '**/scripts/**/.cache/**', '**/social/out/**', '**/graphify-out/**', '**/.superpowers/**', '**/.wrangler/**'],
       },
     },
     plugins: [

@@ -20,7 +20,7 @@ const proofs = await Promise.all(listed.map(async ({ data }) => ({
 <div class="stage">
   <!-- The demo field: server-rendered so BarkField's own script claims it, and
        left at the component default so the grain readout starts honest. -->
-  <BarkField density={140} />
+  <BarkField density={150} />
   <div class="bench wrap">
     <Regulator client:load surface="stage" proofs={proofs} />
   </div>
