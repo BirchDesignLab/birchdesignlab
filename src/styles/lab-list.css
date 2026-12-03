@@ -138,10 +138,7 @@ html[data-lab-view='wall'] .filter { display: none; }
 }
 
 /* ---------- the closing band's link ---------- */
-/* "Talk to us" (LabContact.astro, which this file does not own) sits under the
-   List and is a touch target like the filter: at least 44px each way, the text
-   centred in it so the band's baseline row still lines up with the sentence. */
-.lab-contact .talk {
-  display: inline-flex; align-items: center;
-  min-height: 44px; min-width: 44px;
-}
+/* "Talk to us" (LabContact.astro, which this file does not own) is the site's
+   engraved button (base.css), already about 46px tall; the floor keeps it a
+   touch target like the filter if the button's padding ever shrinks. */
+.lab-contact .talk { min-height: 44px; min-width: 44px; }
