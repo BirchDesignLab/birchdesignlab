@@ -9,8 +9,9 @@
  *
  * measureWall and placeTile read the page (browser only); the rest is pure.
  */
-import { DESK_MIN_HEIGHT, MAPS, PHONE_BELOW, TABLET_BELOW, WALL_MAX, layoutWall, wallBleed } from './layout';
-import type { Rect, WallKind, WallLayout } from './layout';
+import { DESK_MIN_HEIGHT, PHONE_BELOW, TABLET_BELOW, WALL_MAX, layoutWall, wallBleed } from './layout';
+import type { Rect, WallKind, WallLayout, WallMaps } from './layout';
+import { fallbackMaps } from './hang';
 import { MINI_IDS } from './minis';
 
 /** The caption bar under each picture on the wall. */
@@ -36,6 +37,30 @@ export const POSTER_DIR = '/lab-wall/posters/';
 export const POSTER_IDS: readonly string[] = MINI_IDS;
 export function posterSrc(id: string, scheme: 'light' | 'dark', kind: WallKind): string {
   return POSTER_DIR + id + '-' + scheme + '-' + kind + '.webp';
+}
+
+/** The selector of the block that holds the hang's three maps (LabWall.astro writes it at build from hang.ts). */
+export const HANG_SELECTOR = '[data-lw="hang"]';
+
+/** True for something shaped like the hang's three maps. */
+export function isWallMaps(v: unknown): v is WallMaps {
+  if (!v || typeof v !== 'object') return false;
+  return (['desk', 'tablet', 'phone'] as const).every((k) => {
+    const m = (v as Record<string, unknown>)[k] as Record<string, unknown> | undefined;
+    return !!m && typeof m === 'object' && typeof m.cells === 'object' && m.cells !== null && typeof m.cols === 'number' && m.cols > 0
+      && typeof m.rows === 'number' && m.rows > 0 && typeof m.gap === 'number' && (m.ratio === null || typeof m.ratio === 'number');
+  });
+}
+
+/** The page's hang; for a page whose block cannot be read, a plain one over `ids`, so the wall is still sound. */
+export function readMaps(ids: readonly string[]): WallMaps {
+  try {
+    const v: unknown = JSON.parse(document.querySelector(HANG_SELECTOR)?.textContent || 'null');
+    if (isWallMaps(v)) return v;
+  } catch {
+    /* the plain hang below */
+  }
+  return fallbackMaps(ids);
 }
 
 /** The custom property on the wall's page that holds the least height the page may have while the wall fills the window (lab-wall.css reads it). */
@@ -65,14 +90,17 @@ const sig = (n: number): number => Math.round(n * 100) / 100;
  * A script for LabWall.astro to run inline, right after the wall's data block: from the very first paint, before any
  * module has arrived, it holds the wall's box at the size and place the layout will give it and hangs a framed,
  * captioned tile in each cell (the picture of each fades in later, once the engine has it). It repeats what layoutWall
- * computes, from the same maps and constants; tests/lab-wall-layout.test.ts runs this text against layoutWall so the two
- * cannot drift apart. It does nothing in the list view or with no wall to measure.
+ * computes, from the same maps (the hang block LabWall.astro writes) and constants; tests/lab-wall-layout.test.ts runs this
+ * text against layoutWall so the two cannot drift apart. It does nothing in the list view, with no wall to measure, or with
+ * no hang it can read (the engine lays the wall out when it arrives).
  */
 export const RESERVE_INLINE = `(function () {
   var doc = document, w = doc.querySelector('[data-lw="wall"]');
   if (!w || doc.documentElement.getAttribute('data-lab-view') !== 'wall') return;
   var own = Object.prototype.hasOwnProperty;
-  var MAPS = ${JSON.stringify(MAPS)};
+  var MAPS = null;
+  try { var hb = doc.querySelector('${HANG_SELECTOR}'); MAPS = JSON.parse((hb && hb.textContent) || 'null'); } catch (e) { MAPS = null; }
+  if (!MAPS || !MAPS.desk || !MAPS.tablet || !MAPS.phone) return;
   var rows = [];
   try { var d = doc.querySelector('[data-lw="data"]'); rows = JSON.parse((d && d.textContent) || '[]') || []; } catch (e) { rows = []; }
   var ids = [], seen = {}, i;
@@ -91,9 +119,7 @@ export const RESERVE_INLINE = `(function () {
     var iw = window.innerWidth;
     kindNow = iw < ${PHONE_BELOW} ? 'phone' : iw < ${TABLET_BELOW} ? 'tablet' : 'desk';
     var S = MAPS[kindNow];
-    var map = S.cells, gap = S.gap, mapCols = S.cols, mapRows = S.rows, spC = S.spill.cols, spR = S.spill.rows;
-    var perRow = Math.floor(mapCols / spC), spill = [], k;
-    for (k = 0; k < ids.length; k++) if (!own.call(map, ids[k])) spill.push(ids[k]);
+    var map = S.cells, gap = S.gap, mapCols = S.cols, mapRows = S.rows, k;
     var cw = (w.clientWidth - 2 * gap - (mapCols - 1) * gap) / mapCols, ch, base;
     if (S.ratio !== null) {
       ch = Math.round(cw * S.ratio);
@@ -102,15 +128,15 @@ export const RESERVE_INLINE = `(function () {
       base = Math.max(window.innerHeight - (w.getBoundingClientRect().top + window.scrollY), ${DESK_MIN_HEIGHT});
       ch = (base - 2 * gap - (mapRows - 1) * gap) / mapRows;
     }
-    if (S.ratio === null && !spill.length && p && p.style) {
-      // Desktop with nothing spilled: the page is told its least height and the wall fills what is left (see sizeWall).
+    if (S.ratio === null && p && p.style) {
+      // A desktop wall that fits the window: the page is told its least height and the wall fills what is left (see sizeWall).
       var pcs = getComputedStyle(p);
       p.style.setProperty('${PAGE_MIN_VAR}', r2(window.innerHeight - (p.getBoundingClientRect().top + window.scrollY) + (parseFloat(pcs.paddingBottom) || 0) + (parseFloat(pcs.borderBottomWidth) || 0)) + 'px');
       w.style.height = '';
       w.style.minHeight = '${DESK_MIN_HEIGHT}px';
     } else {
       if (p && p.style && p.style.removeProperty) p.style.removeProperty('${PAGE_MIN_VAR}');
-      w.style.height = (base + Math.ceil(spill.length / perRow) * spR * (ch + gap)) + 'px';
+      w.style.height = base + 'px';
       w.style.minHeight = '0';
     }
     // where the load reveal starts (layout.ts, revealStart): it spreads out from here
@@ -120,7 +146,6 @@ export const RESERVE_INLINE = `(function () {
     startAt = { x: w.clientWidth * 0.64, y: kindNow === 'phone' ? ih * 0.45 - wtop : Math.min(Math.max(y0, -wtop + ih * 0.2), -wtop + ih * 0.7) };
     var cells = {};
     for (k = 0; k < ids.length; k++) cells[ids[k]] = own.call(map, ids[k]) ? map[ids[k]] : null;
-    for (k = 0; k < spill.length; k++) cells[spill[k]] = [(k % perRow) * spC, mapRows + Math.floor(k / perRow) * spR, spC, spR];
     for (k = 0; k < hung.length; k++) {
       var t = hung[k].el, c = cells[hung[k].id];
       if (!c) continue;
@@ -231,19 +256,19 @@ export function measureWall(wallEl: HTMLElement, ids: string[]): WallLayout {
     viewportWidth: window.innerWidth,
     viewportHeight: window.innerHeight,
     topHeight: top,
-  });
+  }, readMaps(ids));
   sizeWall(wallEl, L);
   return L;
 }
 
 /**
- * Give the wall its height. On desktop with nothing spilled (L.fill) it is not told one: the page (the wall's parent, a
+ * Give the wall its height. On a desktop wall that fits the window (L.fill) it is not told one: the page (the wall's parent, a
  * grid whose last row is the wall) is told the least height it may have, so that its lower edge sits at the window's
  * lower edge, and the wall fills what is left under whatever sits above it. A web font that lands and reflows the words
  * above then moves the wall's top and its height together in the very layout that moves it, and its lower edge never
- * moves: nothing has to measure and write again before the next read or frame sees it right. Otherwise (a phone, whose
- * height follows the width; or a spill row, whose height follows the rest) the height is a number, and the caller
- * measures again when what it came from changes.
+ * moves: nothing has to measure and write again before the next read or frame sees it right. Otherwise (a tablet or a
+ * phone, or a desktop hang taller than the window, whose height follows the width) the height is a number, and the caller
+ * measures again when the width changes.
  */
 function sizeWall(wallEl: HTMLElement, L: WallLayout): void {
   const page = wallEl.parentElement;

@@ -1,13 +1,18 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { DESK, DESK_MIN_HEIGHT, MAPS, PHONE, PHONE_BELOW, TABLET, TABLET_BELOW, WALL_MAX, layoutWall, revealStart, revealSteps, wallBleed, wallKind } from '../src/lib/lab-wall/layout';
-import type { WallKind } from '../src/lib/lab-wall/layout';
+import { DESK_MIN_HEIGHT, PHONE_BELOW, TABLET_BELOW, WALL_MAX, layoutWall as layoutWithMaps, revealStart, revealSteps, wallBleed, wallKind } from '../src/lib/lab-wall/layout';
+import type { WallBox, WallKind, WallMaps } from '../src/lib/lab-wall/layout';
 import type { Rect } from '../src/lib/lab-wall/layout';
+import { hangMaps } from '../src/lib/lab-wall/hang';
 import { MINI_IDS } from '../src/lib/lab-wall/minis';
-import { EARLY_ATTR, PAGE_MIN_VAR, RESERVE_INLINE, SM_BELOW, TILE_ATTR, TILE_CAP, XS_BELOW, holdBox, posterSrc, sizeClass } from '../src/lib/lab-wall/reserve';
+import { EARLY_ATTR, HANG_SELECTOR, PAGE_MIN_VAR, RESERVE_INLINE, SM_BELOW, TILE_ATTR, TILE_CAP, XS_BELOW, holdBox, isWallMaps, posterSrc, sizeClass } from '../src/lib/lab-wall/reserve';
+import { IDS, MAPS } from './helpers/lab-hang';
 
-const IDS = [...MINI_IDS] as string[];
+/** The wall laid out from the real hang (or the maps given). */
+const layoutWall = (ids: string[], b: WallBox, maps: WallMaps = MAPS) => layoutWithMaps(ids, b, maps);
+/** The page's hang block, as LabWall.astro writes it. */
+const hangBlock = (maps: WallMaps = MAPS) => ({ textContent: JSON.stringify(maps) });
 const WIDTHS = [1920, 1440, 1280, 1100, 1099, 1024, 820, 768, 720, 719, 430, 390, 360];
 /** The wall's box. The window is as wide as the wall (no scrollbar) up to WALL_MAX; past it the wall stops there, centred. */
 const box = (viewportWidth: number, width = Math.min(viewportWidth, WALL_MAX)) => ({ width, viewportWidth, viewportHeight: 900, topHeight: 120 });
@@ -16,8 +21,8 @@ const kindAt = (vw: number): WallKind => (vw < PHONE_BELOW ? 'phone' : vw < TABL
 const EPS = 1e-6;
 
 /**
- * The height the stylesheet gives the wall once the inline script (or measureWall) has run: a number on a phone or with a
- * spill row, and on desktop the row the page leaves it, which is the page's least height less everything above the wall
+ * The height the stylesheet gives the wall once the inline script (or measureWall) has run: a number on a tablet or a
+ * phone, and on desktop the row the page leaves it, which is the page's least height less everything above the wall
  * in the page (lab-wall.css: the page is a grid whose last row is the wall; border-box, so its bottom padding is inside).
  */
 function cssHeight(wall: { height?: string; minHeight?: string }, pageProps: Record<string, string>, wallTop: number, pageTop: number, padBottom = 0): number {
@@ -32,7 +37,7 @@ function overlap(a: Rect, b: Rect): boolean {
 function expectSound(ids: string[], width: number) {
   const { rects, height } = layoutWall(ids, box(width));
   const keys = Object.keys(rects);
-  for (const id of ids) expect(rects[id], `${id} at ${width}`).toBeDefined();
+  for (const id of ids) if (IDS.includes(id)) expect(rects[id], `${id} at ${width}`).toBeDefined();
   for (const id of keys) {
     const r = rects[id]!;
     expect(r.w, `${id} width`).toBeGreaterThan(0);
@@ -51,15 +56,14 @@ function expectSound(ids: string[], width: number) {
 }
 
 describe('lab wall layout', () => {
-  it('MINI_IDS and all three maps agree', () => {
+  it('hangs every listed piece in all three maps, and every miniature belongs to a listed piece', () => {
     const sorted = (a: string[]) => [...a].sort();
-    expect(sorted(Object.keys(DESK))).toEqual(sorted(IDS));
-    expect(sorted(Object.keys(TABLET))).toEqual(sorted(IDS));
-    expect(sorted(Object.keys(PHONE))).toEqual(sorted(IDS));
+    for (const kind of ['desk', 'tablet', 'phone'] as const) expect(sorted(Object.keys(MAPS[kind].cells)), kind).toEqual(sorted(IDS));
     expect(new Set(IDS).size).toBe(IDS.length);
-    expect(MAPS.desk.cells).toBe(DESK);
-    expect(MAPS.tablet.cells).toBe(TABLET);
-    expect(MAPS.phone.cells).toBe(PHONE);
+    for (const id of MINI_IDS) expect(IDS, id).toContain(id);
+    expect(isWallMaps(JSON.parse(JSON.stringify(MAPS)))).toBe(true);
+    expect(isWallMaps({ desk: MAPS.desk, tablet: MAPS.tablet })).toBe(false);
+    expect(isWallMaps(null)).toBe(false);
   });
 
   it('uses the phone map under 720, the tablet map from 720 to 1099 and the desktop map from 1100', () => {
@@ -111,105 +115,22 @@ describe('lab wall layout', () => {
     });
   }
 
-  it('leaves no hole: the cells of every map tile the mosaic exactly', () => {
-    for (const kind of KINDS) {
-      const spec = MAPS[kind];
-      const seen = new Map<string, string>();
-      for (const [id, [c, r, w, h]] of Object.entries(spec.cells)) {
-        expect(c + w, `${kind} ${id} right`).toBeLessThanOrEqual(spec.cols);
-        expect(r + h, `${kind} ${id} bottom`).toBeLessThanOrEqual(spec.rows);
-        for (let y = r; y < r + h; y++) {
-          for (let x = c; x < c + w; x++) {
-            const at = x + ',' + y;
-            expect(seen.has(at), `${kind}: ${id} overlaps ${seen.get(at)} at ${at}`).toBe(false);
-            seen.set(at, id);
-          }
-        }
-      }
-      expect(seen.size, `${kind} cells covered`).toBe(spec.cols * spec.rows);
-    }
-  });
-
-  // The hang's tiers (the founder's ruling): the Portal leads; then the three next; then the middle four; then the two smallest.
   const LEAD = 'bdl-010';
-  const SECOND = ['bdl-011', 'bdl-012', 'bdl-013'];
-  const MID = ['bdl-005', 'bdl-007', 'bdl-002', 'bdl-001'];
-  const SMALL = ['bdl-009', 'bdl-008']; // bdl-003 is hidden until it is built (founder, 11-24)
   const area = (r: Rect) => r.w * r.h;
 
-  it('hangs the tiers in every map: the Portal leads, then the three, then the middle four, then the two smallest', () => {
-    for (const kind of KINDS) {
-      const cells = MAPS[kind].cells;
-      const a = (id: string) => cells[id]![2] * cells[id]![3];
-      const min = (ids: string[]) => Math.min(...ids.map(a));
-      const max = (ids: string[]) => Math.max(...ids.map(a));
-      expect(a(LEAD), `${kind}: lead vs second`).toBeGreaterThan(max(SECOND));
-      expect(min(SECOND), `${kind}: second vs mid`).toBeGreaterThan(max(MID));
-      expect(min(MID), `${kind}: mid vs small`).toBeGreaterThan(max(SMALL));
-      // the lead is clearly the biggest, not a nose ahead
-      expect(a(LEAD), `${kind}: lead clearly bigger`).toBeGreaterThanOrEqual(1.5 * max(SECOND));
-    }
-  });
-
-  it('hangs the tiers in rendered pixels too, at every width: lead > second > mid > small, by rectangle area', () => {
+  it('gives the lead the biggest rectangle at every width, top left, and about 70% of a phone screen, full width', () => {
     for (const width of WIDTHS) {
       const { rects } = layoutWall(IDS, box(width));
-      const a = (id: string) => area(rects[id]!);
-      expect(a(LEAD), `lead at ${width}`).toBeGreaterThan(Math.max(...SECOND.map(a)));
-      expect(Math.min(...SECOND.map(a)), `second at ${width}`).toBeGreaterThan(Math.max(...MID.map(a)));
-      expect(Math.min(...MID.map(a)), `mid at ${width}`).toBeGreaterThan(Math.max(...SMALL.map(a)));
-    }
-  });
-
-  it('gives the Portal about 40% of the desktop wall, top left, and about 70% of a phone screen, first and full width', () => {
-    for (const vw of [1920, 1440, 1280, 1100]) {
-      const wall = Math.min(vw, WALL_MAX);
-      const L = layoutWall(IDS, { width: wall, viewportWidth: vw, viewportHeight: Math.round((vw * 9) / 16), topHeight: 200 });
-      const r = L.rects[LEAD]!;
-      const share = area(r) / (wall * L.height);
-      expect(share, `share at ${vw}`).toBeGreaterThan(0.36);
-      expect(share, `share at ${vw}`).toBeLessThan(0.46);
-      expect(r.x, `${vw}`).toBeLessThan(10);
-      expect(r.y, `${vw}`).toBeLessThan(10);
+      for (const id of IDS) if (id !== LEAD) expect(area(rects[LEAD]!), `${id} at ${width}`).toBeGreaterThan(area(rects[id]!));
+      expect(rects[LEAD]!.x, `${width}`).toBeLessThan(10);
+      expect(rects[LEAD]!.y, `${width}`).toBeLessThan(10);
     }
     for (const [vw, vh] of [[430, 932], [390, 844], [360, 800]] as const) {
       const L = layoutWall(IDS, { width: vw, viewportWidth: vw, viewportHeight: vh, topHeight: 200 });
       const r = L.rects[LEAD]!;
-      expect(r.y, `${vw}`).toBeLessThan(10);
       expect(r.w, `${vw} full width`).toBeCloseTo(vw - 12, 1);
       expect(r.h / vh, `${vw} share of the screen`).toBeGreaterThan(0.6);
       expect(r.h / vh, `${vw} share of the screen`).toBeLessThan(0.8);
-      // the three next are full width and shorter than the lead
-      for (const id of SECOND) {
-        expect(L.rects[id]!.w, `${id} at ${vw}`).toBeCloseTo(vw - 12, 1);
-        expect(L.rects[id]!.h, `${id} at ${vw}`).toBeLessThan(r.h);
-      }
-      const order = Object.entries(L.rects).sort((p, q) => p[1].y - q[1].y || p[1].x - q[1].x).map(([id]) => id);
-      expect(order[0]).toBe(LEAD);
-      // the rest go two-up: every one of them is half a width
-      for (const id of [...MID, ...SMALL]) expect(L.rects[id]!.w, `${id} at ${vw}`).toBeLessThan(vw / 2);
-    }
-  });
-
-  it('hangs the phone with the lead pieces full width and the rest two to a row between them, in tier order (task 144)', () => {
-    const LEADS = [LEAD, ...SECOND];
-    const cells = MAPS.phone.cells;
-    const cols = MAPS.phone.cols;
-    for (const id of Object.keys(cells)) expect(cells[id]![2], `${id} spans ${LEADS.includes(id) ? 'the width' : 'one column'}`).toBe(LEADS.includes(id) ? cols : 1);
-    for (const id of LEADS) expect(cells[id]![0], `${id} starts at the left edge`).toBe(0);
-    // the rest sit in rows of two: every row that holds a non-lead piece holds exactly two, side by side
-    const byRow = new Map<number, string[]>();
-    for (const [id, c] of Object.entries(cells)) if (!LEADS.includes(id)) byRow.set(c[1], [...(byRow.get(c[1]) ?? []), id]);
-    for (const [row, ids] of byRow) expect(ids.length, `row ${row}`).toBe(2);
-    // tier order down the wall: the Portal first, and a lead (or a pair) between the pairs, never two pairs of mids in a row
-    const down = Object.entries(cells).sort((p, q) => p[1][1] - q[1][1]).map(([id]) => id);
-    expect(down[0]).toBe(LEAD);
-    const spans = down.map((id) => (LEADS.includes(id) ? 'L' : 'p'));
-    expect(spans.join('').replace(/pp/g, 'P')).toBe('LLPLPLP');
-    // first paint and engine take their cells from this one table at every phone width
-    for (const vw of [390, 360]) {
-      const { rects } = layoutWall(IDS, box(vw));
-      for (const id of LEADS) expect(rects[id]!.w, `${id} at ${vw}`).toBeCloseTo(vw - 12, 1);
     }
   });
 
@@ -255,32 +176,19 @@ describe('lab wall layout', () => {
     expect(wallBleed(24, 390)).toBeCloseTo(24, 6);
   });
 
-  it('fills the viewport below the header on desktop, with a floor', () => {
+  it('fills the viewport below the header on desktop, with a floor, so a late font that moves the top moves nothing else (#338)', () => {
     expect(layoutWall(IDS, box(1440)).height).toBeCloseTo(900 - 120, 6);
     expect(layoutWall(IDS, { width: 1440, viewportWidth: 1440, viewportHeight: 400, topHeight: 120 }).height).toBeCloseTo(540, 6);
   });
 
-  for (const width of WIDTHS) {
-    it(`gives unknown ids spill rectangles that overlap nothing at ${width}`, () => {
+  it('gives an id the maps do not hold no rectangle, and moves nothing else', () => {
+    for (const width of WIDTHS) {
       const plain = layoutWall(IDS, box(width));
-      const two = [...IDS, 'bdl-900', 'bdl-901'];
-      const grown = expectSound(two, width);
-      expect(grown.height).toBeGreaterThan(plain.height);
-      // the mapped pieces stay exactly where they were
+      const grown = expectSound([...IDS, 'bdl-900'], width);
+      expect(grown.rects['bdl-900']).toBeUndefined();
+      expect(grown.height).toBe(plain.height);
       for (const id of IDS) expect(grown.rects[id]).toEqual(plain.rects[id]);
-      // the spill sits under the mosaic
-      const lowest = Math.max(...IDS.map((id) => plain.rects[id]!.y + plain.rects[id]!.h));
-      expect(grown.rects['bdl-900']!.y).toBeGreaterThanOrEqual(lowest);
-      expect(grown.rects['bdl-901']!.y).toBeGreaterThanOrEqual(lowest);
-    });
-  }
-
-  it('wraps a long spill into more rows and keeps everything inside', () => {
-    const many = [...IDS, ...Array.from({ length: 9 }, (_, i) => `bdl-9${i}0`)];
-    for (const width of WIDTHS) expectSound(many, width);
-    const a = layoutWall([...IDS, 'bdl-950'], box(1440)).height;
-    const b = layoutWall(many, box(1440)).height;
-    expect(b).toBeGreaterThan(a);
+    }
   });
 
   it('leaves the cell empty for a mapped id that is not in the list', () => {
@@ -293,14 +201,14 @@ describe('lab wall layout', () => {
   });
 
   it('ignores a repeated id and an id that only exists on the prototype', () => {
-    const { rects } = layoutWall([...IDS, 'bdl-900', 'bdl-900', 'constructor'], box(1440));
-    expect(Object.keys(rects)).toHaveLength(IDS.length + 2);
+    const { rects } = layoutWall([...IDS, IDS[0]!, 'constructor'], box(1440));
+    expect(Object.keys(rects)).toHaveLength(IDS.length);
   });
 });
 
 describe('the box held before the engine arrives', () => {
   /** Run the inline script against a stand-in page and return what it wrote on the wall. */
-  function reserve(opts: { view: string | null; windowWidth: number; windowHeight: number; wallTop: number; wallWidth: number; scrollY?: number; padLeft?: number; pageLeft?: number; pageTop?: number; padBottom?: number; ids?: string[]; clientWidth?: number }) {
+  function reserve(opts: { view: string | null; windowWidth: number; windowHeight: number; wallTop: number; wallWidth: number; scrollY?: number; padLeft?: number; pageLeft?: number; pageTop?: number; padBottom?: number; ids?: string[]; clientWidth?: number; maps?: WallMaps | null }) {
     const written: Record<string, string> = {};
     const props: Record<string, string> = {};
     const pageProps: Record<string, string> = {};
@@ -323,7 +231,7 @@ describe('the box held before the engine arrives', () => {
     };
     const data = { textContent: JSON.stringify((opts.ids ?? IDS).map((id) => ({ id }))) };
     const doc = {
-      querySelector: (s: string) => (s === '[data-lw="wall"]' ? wall : s === '[data-lw="data"]' ? data : null),
+      querySelector: (s: string) => (s === '[data-lw="wall"]' ? wall : s === '[data-lw="data"]' ? data : s === HANG_SELECTOR ? (opts.maps === null ? null : hangBlock(opts.maps)) : null),
       documentElement: { clientWidth: opts.clientWidth, getAttribute: (n: string) => (n === 'data-lab-view' ? opts.view : null) },
     };
     const win = { innerWidth: opts.windowWidth, innerHeight: opts.windowHeight, scrollY: opts.scrollY ?? 0 };
@@ -344,14 +252,22 @@ describe('the box held before the engine arrives', () => {
     }
   });
 
-  it('gives the wall a number of its own when a piece spills past the mosaic, and takes the page rule away', () => {
-    const ids = [...IDS, 'bdl-901', 'bdl-902'];
-    const got = reserve({ view: 'wall', windowWidth: 1440, windowHeight: 900, wallTop: 220, wallWidth: 1440, ids });
-    const want = layoutWall(ids, { width: 1440, viewportWidth: 1440, viewportHeight: 900, topHeight: 220 });
+  it('gives the wall a number of its own when the desktop hang is taller than the window, and takes the page rule away', () => {
+    const tall = hangMaps(Array.from({ length: 40 }, (_, i) => ({ id: 'p-' + String(i).padStart(2, '0'), date: new Date(Date.UTC(2026, 0, 60 - i)).toISOString().slice(0, 10), size: 'small' as const })));
+    const ids = Object.keys(tall.desk.cells);
+    expect(tall.desk.ratio).not.toBeNull();
+    const got = reserve({ view: 'wall', windowWidth: 1440, windowHeight: 900, wallTop: 220, wallWidth: 1440, ids, maps: tall });
+    const want = layoutWall(ids, { width: 1440, viewportWidth: 1440, viewportHeight: 900, topHeight: 220 }, tall);
     expect(want.fill).toBe(false);
     expect(parseFloat(got.written.height!)).toBeCloseTo(want.height, 6);
     expect(got.written.minHeight).toBe('0');
     expect(got.pageProps[PAGE_MIN_VAR]).toBeUndefined();
+  });
+
+  it('does nothing without a hang it can read: the engine lays the wall out when it arrives', () => {
+    const got = reserve({ view: 'wall', windowWidth: 1440, windowHeight: 900, wallTop: 220, wallWidth: 1440, maps: null });
+    expect(got.written).toEqual({});
+    expect(got.pageProps).toEqual({});
   });
 
   it('gives the wall a number for its height on a tablet, from the width alone, and takes the page rule away', () => {
@@ -434,7 +350,7 @@ describe('the box held before the engine arrives', () => {
     const doc = {
       body,
       fonts: { forEach: (cb: (f: unknown) => void) => { cb(loading); cb(loaded); } },
-      querySelector: (s: string) => (s === '[data-lw="wall"]' ? wall : null),
+      querySelector: (s: string) => (s === '[data-lw="wall"]' ? wall : s === HANG_SELECTOR ? hangBlock() : null),
       documentElement: { getAttribute: (n: string) => (n === 'data-lab-view' ? view : null) },
     };
     const win = { innerWidth: 1440, innerHeight: 900, scrollY: 0 };
@@ -535,7 +451,7 @@ describe('the framed tiles held before the engine arrives', () => {
     wall.removeAttribute = (n) => { delete wall.attrs[n]; };
     const data = { textContent: JSON.stringify(rowsFor(ids)) };
     const doc = {
-      querySelector: (q: string) => (q === '[data-lw="wall"]' ? wall : q === '[data-lw="data"]' ? data : null),
+      querySelector: (q: string) => (q === '[data-lw="wall"]' ? wall : q === '[data-lw="data"]' ? data : q === HANG_SELECTOR ? hangBlock() : null),
       createElement: (t: string) => fake(t),
       documentElement: { getAttribute: () => 'wall' },
     };
@@ -588,21 +504,19 @@ describe('the framed tiles held before the engine arrives', () => {
       for (const t of tiles) {
         const id = t.attrs[TILE_ATTR]!;
         const img = t.children[0]!.children.find((c) => c.className === 'lw-poster') as (Fake & { src?: string }) | undefined;
-        expect(img?.src, `${id} poster at ${ww}`).toBe(posterSrc(id, 'dark', kind));
+        // a piece with no miniature yet has no rest frame to show: its still fades in when the engine has it
+        expect(img?.src, `${id} poster at ${ww}`).toBe(MINI_IDS.includes(id as never) ? posterSrc(id, 'dark', kind) : undefined);
       }
     }
   });
 
-  it('gives a piece the maps do not know a spill cell and makes the box tall enough for it', () => {
-    const ids = [...IDS, 'bdl-901', 'bdl-902', 'bdl-903'];
-    for (const [ww, wh] of [[1440, 900], [820, 1180], [390, 844]] as const) {
-      const { wallHeight, tiles } = hang(ids, ww, wh, 220, ww);
-      const L = layoutWall(ids, { width: ww, viewportWidth: ww, viewportHeight: wh, topHeight: 220 });
-      expect(wallHeight(), `${ww}`).toBeCloseTo(L.height, 6);
-      expect(tiles).toHaveLength(ids.length);
-      const spilled = tiles.find((t) => t.attrs[TILE_ATTR] === 'bdl-903')!;
-      expect(px(spilled.style.top), `${ww}`).toBeCloseTo(L.rects['bdl-903']!.y, 1);
-    }
+  it('hangs a frame for a piece the maps do not hold without placing it, and moves nothing else', () => {
+    const ids = [...IDS, 'bdl-901'];
+    const { wallHeight, tiles } = hang(ids, 1440, 900, 220, 1440);
+    const L = layoutWall(IDS, { width: 1440, viewportWidth: 1440, viewportHeight: 900, topHeight: 220 });
+    expect(wallHeight()).toBeCloseTo(L.height, 6);
+    const stray = tiles.find((t) => t.attrs[TILE_ATTR] === 'bdl-901')!;
+    expect(stray.style.left).toBeUndefined();
   });
 
   it('hangs nothing for data it cannot read, and still sizes the box', () => {
@@ -665,8 +579,8 @@ describe('the framed tiles held before the engine arrives', () => {
         seen.add(`${want.xs}/${want.sm}`);
       }
     }
-    // the sweep crosses both thresholds, so it tests something
-    expect([...seen].sort()).toEqual(['false/false', 'false/true', 'true/true']);
+    // the sweep crosses the threshold the hang's tiles reach, so it tests something (no tile of today's hang is under XS_BELOW)
+    expect([...seen].sort()).toEqual(['false/false', 'false/true']);
     // wall.ts keeps no thresholds of its own
     const engine = readFileSync(fileURLToPath(new URL('../src/lib/lab-wall/wall.ts', import.meta.url)), 'utf8');
     expect(engine).toMatch(/sizeClass\(/);

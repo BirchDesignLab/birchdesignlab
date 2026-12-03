@@ -12,6 +12,7 @@ const experiment = {
   tech: ['webgl', 'svelte'],
   device: 'universal',
   howto: ['Type a seed and watch the bark regrow.'],
+  wall: { size: 'small' },
 };
 
 const study = {
@@ -24,7 +25,25 @@ const study = {
   client: 'Cheer and Chatter Social Club',
   liveUrl: 'https://cheerandchatter.com',
   hero: { src: './bdl-005/hero.png', alt: 'The Cheer and Chatter homepage.' },
+  wall: { size: 'small', featured: 3 },
 };
+
+describe('the wall fields', () => {
+  it('require a declared size on both branches', () => {
+    const { wall: _e, ...bareExperiment } = experiment;
+    const { wall: _s, ...bareStudy } = study;
+    expect(() => labSchema.parse(bareExperiment)).toThrow();
+    expect(() => labSchema.parse(bareStudy)).toThrow();
+    for (const size of ['small', 'medium', 'large']) expect(labSchema.parse({ ...experiment, wall: { size } }).wall.size).toBe(size);
+    expect(() => labSchema.parse({ ...experiment, wall: { size: 'huge' } })).toThrow();
+  });
+  it('take a featured spot as a positive whole number, and nothing else', () => {
+    expect(labSchema.parse(study).wall.featured).toBe(3);
+    expect(labSchema.parse(experiment).wall.featured).toBeUndefined();
+    for (const featured of [0, -1, 1.5, '1']) expect(() => labSchema.parse({ ...experiment, wall: { size: 'small', featured } })).toThrow();
+    expect(() => labSchema.parse({ ...experiment, wall: { size: 'small', order: 2 } })).toThrow();
+  });
+});
 
 describe('shared base', () => {
   it('accepts both branches and applies defaults', () => {
