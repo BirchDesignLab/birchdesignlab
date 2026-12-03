@@ -2,8 +2,10 @@
 import { TAU, clamp, ease, easeOut, mulberry32, rr } from '../draw';
 import { NO_INSET } from '../types';
 import type { Inset, Mini, MiniEnv, MiniFactory } from '../types';
+import { withCapture } from './shared';
 
-export const hint = 'Touch to replay';
+// the chip shows only on the open piece, which is the site's captured page (withCapture, #143)
+export const hint = 'Move to scroll';
 
 const factory: MiniFactory = (env: MiniEnv): Mini => {
   let W = 0, H = 0, I: Inset = NO_INSET, tc = -6.5;
@@ -87,4 +89,5 @@ const factory: MiniFactory = (env: MiniEnv): Mini => {
   };
 };
 
-export default factory;
+// on the wall, the cards and the ticket as they were; open, the site's own captured page (#143)
+export default withCapture('bdl-005', factory);

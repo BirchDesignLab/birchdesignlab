@@ -10,9 +10,25 @@ export interface Pointer {
   a: number;
 }
 
+/**
+ * A site's real page, captured top to bottom and cut into chunks (scripts/lab-wall/captures.mjs, captures.json), for the
+ * device the wall is on. The open piece scrolls through it and asks only for the chunks in view.
+ */
+export interface CaptureView {
+  /** The page's width and height in CSS px, as captured. */
+  w: number;
+  h: number;
+  /** Each chunk's height in CSS px, top to bottom. */
+  chunks: readonly number[];
+  /** Chunk n's picture once it has loaded, else null. Asking starts the load; the engine draws again when it lands. */
+  img(n: number): HTMLImageElement | null;
+}
+
 /** What a miniature may ask of the page. Images are the entry's own picture, if it has loaded. */
 export interface MiniEnv {
   img(id: string): HTMLImageElement | null;
+  /** The piece's captured page on this device, or null when it has none. */
+  capture?(id: string): CaptureView | null;
 }
 
 /** The box a miniature rests in: a tile on the desktop, tablet or phone wall, or the open piece. */
