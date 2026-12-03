@@ -211,7 +211,16 @@ export const LATE_RUNS = Math.max(1, Number(process.env.LATE_RUNS) || 16);
 export async function lateLoad({ w, view = null, scripts: re = ALL_JS, tag, run }) {
   const ctx = await context({ w, h: 900, scheme: 'dark', view });
   await ctx.addInitScript(() => {
+    // Since the presentation work of 12-03-26 the intro's sentence takes one line in both faces, so a font that lands no
+    // longer moves the wall's top and these cases would test nothing (top moved 0px, on main too). The reflow is made here
+    // instead: the sentence stands 24px taller (as two lines once did) until the web fonts have landed, and drops back in
+    // the task that tells the page they have, so the top rises 24px when it used to.
     window.__late = [];
+    const st = document.createElement('style');
+    st.textContent = 'html.lw-late-face .intro p { padding-top: 24px; }';
+    const arm = () => { const de = document.documentElement; if (!de) return false; de.classList.add('lw-late-face'); de.appendChild(st); return true; };
+    if (!arm()) { const mo = new MutationObserver(() => { if (arm()) mo.disconnect(); }); mo.observe(document, { childList: true }); }
+    document.fonts.addEventListener('loadingdone', () => document.documentElement.classList.remove('lw-late-face'));
     const read = (when) => {
       const el = document.querySelector('[data-lw=wall]');
       if (!el || getComputedStyle(el).display === 'none') return;
