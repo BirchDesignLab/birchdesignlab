@@ -440,30 +440,51 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
         const info = captureInfo(id, device);
         if (!info) return null;
         const pics: HTMLImageElement[] = [];
+        // a chunk is handed out only once it is decoded: drawImage would otherwise decode a 2048 px tall picture in the frame
+        // it first scrolls into, and the page would hitch
+        const ready: boolean[] = [];
         v = {
           w: info.w, h: info.h, chunks: info.chunks,
           img(n) {
             if (n < 0 || n >= info.chunks.length) return null;
             let im = pics[n];
             if (!im) {
-              im = new Image();
-              im.decoding = 'async';
-              // an open piece holding still draws its open frame again once a chunk lands
-              im.addEventListener('load', () => { const t = tiles.find((x) => x.e.id === id); if (t) t.need = true; });
-              im.src = captureSrc(id, device, n);
-              pics[n] = im;
+              const pic = new Image();
+              pic.decoding = 'async';
+              pic.src = captureSrc(id, device, n);
+              pics[n] = im = pic;
+              // the piece draws again once a chunk is ready, whether it holds still, plays or eases to rest
+              pic.decode().then(
+                () => { if (pics[n] !== pic) return; ready[n] = true; const t = tiles.find((x) => x.e.id === id); if (t) t.need = true; },
+                () => { /* a chunk that will not load leaves the page's ground showing in its place */ },
+              );
             }
-            return im.complete && im.naturalWidth ? im : null;
+            return ready[n] ? im : null;
           },
         };
+        captureKeys.set(key, { id, pics });
         captures.set(key, v);
       }
       return v;
     },
   };
   const captures = new Map<string, CaptureView>();
+  const captureKeys = new Map<string, { id: string; pics: HTMLImageElement[] }>();
   /** A site piece about to open: the top of its captured page starts loading now, so it is there when the flight lands. */
   const warmCapture = (s: Tile): void => { env.capture?.(s.e.id)?.img(0); };
+  /**
+   * A site piece no longer open lets its captured page go: a long page decoded on a phone is tens of MB, and the tile never
+   * draws it. Opening the piece again fetches it from the HTTP cache.
+   */
+  function dropCapture(s: Tile): void {
+    for (const [key, c] of captureKeys) {
+      if (c.id !== s.e.id) continue;
+      for (const im of c.pics) if (im) im.src = '';
+      c.pics.length = 0;
+      captureKeys.delete(key);
+      captures.delete(key);
+    }
+  }
 
   // ---- tiles ----
   const tiles: Tile[] = [];
@@ -1216,6 +1237,7 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
     current = null;
     s.open = false;
     s.played = false;
+    dropCapture(s);
     hideChip();
     s.el.classList.remove('lw-open');
     s.el.tabIndex = 0;
@@ -1289,6 +1311,7 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
     endGhosts();
     old.open = false;
     old.played = false;
+    dropCapture(old);
     old.leave = !calm;
     old.el.classList.remove('lw-open');
     old.el.tabIndex = 0;
@@ -1717,6 +1740,9 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
       } else if (!s.atRest) {
         // nothing keeps it awake: ease back to the rest frame, then stop drawing
         if (!s.fade && !beginRest(s)) continue;
+        // a picture that lands while it eases (a site piece's captured page, just after the flight) goes into the rest frame
+        // it is easing to, or the piece would come to rest on the frame drawn before it was here
+        if (s.need) { const pc = s.fade?.poster.getContext('2d'); if (pc && s.fade) s.fade.t = drawRest(s, s.fade.mini, pc); }
         s.mixA = Math.max(0, s.mixA - (dt * 1000) / REST_MS);
         blend(s, easeInOut(s.mixA));
         const f = s.fade;

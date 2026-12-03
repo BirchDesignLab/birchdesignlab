@@ -5,7 +5,7 @@
  */
 import { T, TAU, clamp, mulberry32, rr } from '../draw';
 import { NO_INSET } from '../types';
-import type { Inset, Mini, MiniEnv, MiniFactory, Pointer } from '../types';
+import type { CaptureView, Inset, Mini, MiniEnv, MiniFactory, Pointer } from '../types';
 
 type Ctx = CanvasRenderingContext2D;
 
@@ -146,6 +146,7 @@ export function pageMini(id: string, build: (c: Ctx, img: HTMLImageElement) => v
  */
 function capturePage(id: string, env: MiniEnv): Mini & { ready(): boolean } {
   let W = 0, H = 0, y = 0, dir = 1, pause = 2.2;
+  let last: CaptureView | null = null;
   const view = () => env.capture?.(id) ?? null;
   return {
     t0: 0,
@@ -156,6 +157,8 @@ function capturePage(id: string, env: MiniEnv): Mini & { ready(): boolean } {
       c.fillStyle = '#f5f1e8'; c.fillRect(0, 0, W, H);
       const v = view();
       if (!v) return;
+      // another page (the window crossed the phone width, or the piece was let go and opened again) starts at its top
+      if (v !== last) { last = v; y = 0; dir = 1; pause = 2.2; }
       const k = W / v.w, maxS = Math.max(0, v.h * k - H);
       if (p.a > 0.4) { y += (p.y * maxS - y) * (1 - Math.exp(-dt * 5)); pause = 1.2; dir = p.y > 0.5 ? 1 : -1; }
       else if (pause > 0) pause -= dt;
@@ -167,8 +170,11 @@ function capturePage(id: string, env: MiniEnv): Mini & { ready(): boolean } {
       let top = 0;
       v.chunks.forEach((ch0, n) => {
         const ch = ch0 * k;
-        // in view: drawn (a px of overlap, so no seam shows between chunks); within a screen below or above: loading
-        if (top < y + H && top + ch > y) { const im = v.img(n); if (im) c.drawImage(im, 0, Math.floor(top - y), W, Math.ceil(ch) + 1); }
+        // in view: drawn on whole px, edge to edge, so no seam shows between chunks; within a screen below or above: loading
+        if (top < y + H && top + ch > y) {
+          const im = v.img(n), y0 = Math.floor(top - y), y1 = Math.ceil(top + ch - y);
+          if (im) c.drawImage(im, 0, y0, W, y1 - y0);
+        }
         else if (top < y + 2 * H && top + ch > y - H) v.img(n);
         top += ch;
       });
@@ -212,8 +218,10 @@ export function withCapture(id: string, make: MiniFactory): MiniFactory {
       },
       draw(c, t, dt, p) {
         if (!open) { own.draw(c, t, dt, p); return; }
-        // a frame drawn at rest (dt 0) shows the page whole the moment it is here; a playing piece crossfades to it
-        if (ready()) mix = dt > 0 ? Math.min(1, mix + dt / CAPTURE_IN) : 1;
+        // a frame drawn at rest (dt 0) shows the page whole the moment it is here; a playing piece crossfades to it; a page not
+        // here (or gone: the window crossed the phone width) gives the box back to the piece's own miniature
+        if (!ready()) mix = 0;
+        else mix = dt > 0 ? Math.min(1, mix + dt / CAPTURE_IN) : 1;
         if (mix < 1) own.draw(c, t, dt, p);
         if (mix > 0) { c.save(); c.globalAlpha *= mix; page.draw(c, t, dt, p); c.restore(); }
       },

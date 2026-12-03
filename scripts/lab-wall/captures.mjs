@@ -59,7 +59,6 @@ for (const id of ids) {
     await page.waitForLoadState('networkidle');
     await page.waitForTimeout(600);
     const shot = await page.screenshot({ fullPage: true, type: 'png' });
-    const css = await page.evaluate(() => ({ w: document.documentElement.clientWidth, h: document.documentElement.scrollHeight }));
     await page.close();
 
     const meta = await sharp(shot).metadata();
@@ -75,7 +74,8 @@ for (const id of ids) {
       total += buf.length;
       console.log(`${id}-${device}-${n}.webp  ${meta.width}x${h}  ${(buf.length / 1024).toFixed(0)} KB`);
     }
-    manifest[id][device] = { w: css.w, h: Math.round(meta.height / d.dpr), dpr: d.dpr, chunks };
+    // the shot's own size, not the window's: a page wider than the window (a phone layout that overflows) is still drawn true
+    manifest[id][device] = { w: Math.round((meta.width / d.dpr) * 100) / 100, h: Math.round((meta.height / d.dpr) * 100) / 100, dpr: d.dpr, chunks };
   }
 }
 await browser.close();
