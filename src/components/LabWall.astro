@@ -6,7 +6,7 @@
  * Everything here is hidden until script runs (src/styles/lab-wall.css keys
  * on data-lab-view, which the inline line in the page sets before paint), so
  * a visitor without script gets the catalog list and nothing else. The tile
- * data is one JSON block, in the order the wall hangs them; the engine
+ * data is one JSON block, in the catalog's order; the engine
  * (src/lib/lab-wall/wall.ts) builds the tiles from it. Where each tile goes is
  * a second block: the three maps the hang (src/lib/lab-wall/hang.ts) works out
  * from the entries' wall fields at build. The elements are siblings of SpecimenCatalog's, so the page's
@@ -18,7 +18,7 @@ import { catalogSet } from '../lib/lab-sets';
 import { specimenLink } from '../lib/copy';
 import type { WallEntry } from '../lib/lab-wall/types';
 import { RESERVE_INLINE } from '../lib/lab-wall/reserve';
-import { checkPieces, hangMaps, orderPieces } from '../lib/lab-wall/hang';
+import { checkPieces, hangMaps } from '../lib/lab-wall/hang';
 import type { HangPiece } from '../lib/lab-wall/hang';
 import '../styles/lab-wall.css';
 
@@ -29,7 +29,8 @@ const { entries } = Astro.props;
 
 const KIND_LABEL = { experiment: 'Experiment', study: 'Study' } as const;
 
-// The hang: featured first, then newest first, each sized by its entry. The tiles, the arrows and the counter all go in this order.
+// The hang: featured first, then newest first, each sized by its entry. It places the tiles; the data (and so the arrows
+// and the counter) keeps the catalog's order, the same as the list.
 const pieces: HangPiece[] = entries.map((entry) => ({
   id: entry.id,
   date: entry.data.date.toISOString().slice(0, 10),
@@ -38,11 +39,8 @@ const pieces: HangPiece[] = entries.map((entry) => ({
 }));
 checkPieces(pieces);
 const maps = hangMaps(pieces);
-const byId = new Map(entries.map((entry) => [entry.id, entry]));
-const hung = orderPieces(pieces).map((p) => byId.get(p.id)!);
-
 const data: WallEntry[] = await Promise.all(
-  hung.map(async (entry): Promise<WallEntry> => {
+  entries.map(async (entry): Promise<WallEntry> => {
     const { designation, title, summary, date, status, thumb } = entry.data;
     const live = status === 'live';
     const kind = catalogSet(entry.data);

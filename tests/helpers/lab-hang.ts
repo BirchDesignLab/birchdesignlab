@@ -21,6 +21,6 @@ export function realPieces(): HangPiece[] {
 }
 
 export const PIECES = realPieces();
-/** The listed ids in hang order: the order of the page's data block. */
+/** The listed ids in hang order (the page's data block keeps the catalog's order; for the layout the order does not matter). */
 export const IDS = orderPieces(PIECES).map((p) => p.id);
 export const MAPS = hangMaps(PIECES);

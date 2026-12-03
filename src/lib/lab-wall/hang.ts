@@ -174,8 +174,8 @@ export function hangMaps(pieces: readonly HangPiece[]): Record<WallKind, MapSpec
 }
 
 /**
- * The hang for a page whose hang block could not be read: every id small, in the order given (the data block's, which is
- * already the hang order), so the wall is still sound.
+ * The hang for a page whose hang block could not be read: every id small, in the order given (the data block's), so the
+ * wall is still sound.
  */
 export function fallbackMaps(ids: readonly string[]): Record<WallKind, MapSpec> {
   const n = ids.length;
