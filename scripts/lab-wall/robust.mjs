@@ -3,7 +3,7 @@
 //   BASE=http://localhost:4400 node scripts/lab-wall/robust.mjs           the quick run: the wall's core, about 70 seconds
 //   BASE=http://localhost:4400 node scripts/lab-wall/robust.mjs --full    every check (or FULL=1), about 2.5 minutes; before a PR that touches the wall
 //   SUITES=desktop,late ...   only these suites (names below; --list prints them with what each covers)
-//   JOBS=<n> ...              suites run side by side in this many browsers (default: the cores less four, at most 12); the timing-sensitive ones run alone after
+//   JOBS=<n> ...              suites run side by side in this many browsers (default: the cores less four, at most 12); the timing-sensitive ones run alone first
 //   LATE_RUNS=<n> ...         runs per late-font case (16 in the full run, 3 in the quick one)
 //   SHOTS=<dir> ...           also writes screenshots there (never into the repository unless you point it there)
 //
@@ -96,7 +96,8 @@ function run(s) {
   });
 }
 
-// The side-by-side suites first, a pool of JOBS; then the timing-sensitive ones, one at a time. Output is printed suite by suite in
+// The timing-sensitive suites first, one at a time, while the machine is quiet (pace measured a 141ms task when it ran straight
+// after the pool); then the rest side by side, a pool of JOBS. Output is printed suite by suite in
 // the table's order as soon as every suite before it has finished, so the lines read in the same order every run.
 const results = new Map();
 let shown = 0;
@@ -108,12 +109,12 @@ const flush = () => {
     shown++;
   }
 };
+for (const s of picked.filter((x) => x.alone)) { results.set(s.name, await run(s)); flush(); }
 const free = picked.filter((s) => !s.alone);
 const queue = [...free].sort((a, b) => (b.weight || 0) - (a.weight || 0)); // the longest first, so the pool ends together
 await Promise.all(Array.from({ length: Math.min(JOBS, queue.length) }, async () => {
   while (queue.length) { const s = queue.shift(); results.set(s.name, await run(s)); flush(); }
 }));
-for (const s of picked.filter((x) => x.alone)) { results.set(s.name, await run(s)); flush(); }
 flush();
 
 const all = [...results.values()];
