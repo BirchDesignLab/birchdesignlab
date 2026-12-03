@@ -27,8 +27,10 @@ import { hasMini, loadMini } from './minis';
 import type { LoadedMini } from './minis';
 import { counterLabel, hashFor, idFromHash, inFilter, readFilter, stepTarget, tryLine } from './model';
 import type { Filter, View } from './model';
+import { captureInfo, captureSrc } from './captures';
+import type { CaptureDevice } from './captures';
 import { NO_INSET } from './types';
-import type { HintAt, Inset, Mini, MiniEnv, Pointer, RestSize, WallEntry } from './types';
+import type { CaptureView, HintAt, Inset, Mini, MiniEnv, Pointer, RestSize, WallEntry } from './types';
 
 export type { View } from './model';
 
@@ -429,7 +431,39 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
       }
       return im.complete && im.naturalWidth ? im : null;
     },
+    // a site piece's captured page, in chunks, for the device the wall is on (captures.ts); a chunk loads when it is asked for
+    capture(id) {
+      const device: CaptureDevice = isPhone ? 'phone' : 'desk';
+      const key = id + '-' + device;
+      let v = captures.get(key);
+      if (!v) {
+        const info = captureInfo(id, device);
+        if (!info) return null;
+        const pics: HTMLImageElement[] = [];
+        v = {
+          w: info.w, h: info.h, chunks: info.chunks,
+          img(n) {
+            if (n < 0 || n >= info.chunks.length) return null;
+            let im = pics[n];
+            if (!im) {
+              im = new Image();
+              im.decoding = 'async';
+              // an open piece holding still draws its open frame again once a chunk lands
+              im.addEventListener('load', () => { const t = tiles.find((x) => x.e.id === id); if (t) t.need = true; });
+              im.src = captureSrc(id, device, n);
+              pics[n] = im;
+            }
+            return im.complete && im.naturalWidth ? im : null;
+          },
+        };
+        captures.set(key, v);
+      }
+      return v;
+    },
   };
+  const captures = new Map<string, CaptureView>();
+  /** A site piece about to open: the top of its captured page starts loading now, so it is there when the flight lands. */
+  const warmCapture = (s: Tile): void => { env.capture?.(s.e.id)?.img(0); };
 
   // ---- tiles ----
   const tiles: Tile[] = [];
@@ -1101,6 +1135,7 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
     s.leave = false;
     s.v = { sc: 1, dim: 0 };
     holdStill(s);
+    warmCapture(s);
     hintEl?.classList.add('lw-gone');
     root.classList.add('lw-locked');
     layout();
@@ -1262,6 +1297,7 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
     n.leave = false;
     n.v = { sc: 1, dim: 0 };
     holdStill(n);
+    warmCapture(n);
     writeInset(n.el);
     n.el.classList.add('lw-open');
     n.el.removeAttribute('tabindex');

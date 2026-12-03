@@ -1,6 +1,6 @@
 /** BDL-008 Magnolia and Mane: a page that reads itself. Ported from the mockup's spec-b.js. */
 import { clamp, rr } from '../draw';
-import { bar, framed, heading, pageMini, per } from './shared';
+import { bar, framed, heading, pageMini, per, withCapture } from './shared';
 import type { Detail } from './shared';
 
 export const hint = 'Move to scroll';
@@ -64,8 +64,8 @@ export const detail: Detail = {
   },
 };
 
-// open, the page scrolls in the room the controls leave it (framed)
-export default framed(pageMini('bdl-008', (c, img) => {
+// open, the site's own captured page scrolls in the room the controls leave it (withCapture, #143); the drawn page below stands in until it lands
+export default withCapture('bdl-008', framed(pageMini('bdl-008', (c, img) => {
   c.fillStyle = '#f5f1e8'; c.fillRect(0, 0, 1200, 1760);
   c.save(); c.beginPath(); c.rect(0, 0, 1200, 700); c.clip(); c.drawImage(img, 0, 0, 1200, 750); c.restore();
   heading(c, 'What we are known for', 80, 800, 60, '#1f1b15');
@@ -82,4 +82,4 @@ export default framed(pageMini('bdl-008', (c, img) => {
   heading(c, 'Hours', 80, 1600, 40, '#1f1b15');
   for (let i = 0; i < 3; i++) bar(c, 80, 1630 + i * 34, 420 - i * 60, 12, 'rgba(31,27,21,.14)');
   heading(c, 'EN   VI', 980, 1600, 30, '#5a5244');
-}, 1760, detail));
+}, 1760, detail)));
