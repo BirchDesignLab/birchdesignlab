@@ -105,6 +105,23 @@ describe('the hang: the rule', () => {
     }
   });
 
+  it('never gives an older piece more room than a newer one of the same size: the slack goes to the newest band', () => {
+    // (one size throughout: all small at any count, which is where old pieces end up; medium and large while none has aged.
+    // Where a band mixes sizes, its shorter member takes the band's height, so sizes are compared within one size only.)
+    const sets = [PIECES, ...[3, 5, 7, 9, 11, 13, 17, 23, 31].map((n) => synth(n, 0, ['small'])), ...[2, 3, 4, 5, 6].flatMap((n) => [synth(n, 0, ['medium']), synth(n, 0, ['large'])]), synth(20, 3, ['small'])];
+    for (const pieces of sets) {
+      const maps = hangMaps(pieces);
+      const ordered = orderPieces(pieces).filter((p) => p.featured === undefined);
+      for (const kind of KINDS) {
+        const bySize = new Map<Size, string[]>();
+        ordered.forEach((p, rank) => { const s = hangSize(p.size, rank); bySize.set(s, [...(bySize.get(s) ?? []), p.id]); });
+        for (const ids of bySize.values()) for (let i = 1; i < ids.length; i++) {
+          expect(area(maps[kind].cells[ids[i]!]!), `${kind}, ${pieces.length} pieces: ${ids[i]} vs newer ${ids[i - 1]}`).toBeLessThanOrEqual(area(maps[kind].cells[ids[i - 1]!]!));
+        }
+      }
+    }
+  });
+
   it('lets old pieces shrink: one size smaller for every AGE_STEP newer pieces ahead of them', () => {
     expect(AGE_STEP).toBe(6);
     expect(hangSize('large', 0)).toBe('large');

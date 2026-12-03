@@ -29,23 +29,26 @@ const SANS = '"Archivo Variable",Archivo,"Segoe UI",system-ui,sans-serif';
 const MONO = '"JetBrains Mono Variable","JetBrains Mono","Cascadia Mono",Consolas,monospace';
 const fontFor = (mono: boolean, px: number) => (mono ? '500 ' : '700 ') + px + 'px ' + (mono ? MONO : SANS);
 
-/** Pre-blurred word sprites, one set per eye colour, at a few blur levels: real defocus without per-frame filters (as the page does). */
+/**
+ * Pre-blurred word sprites, one set per eye colour, at the blur levels past the first: real defocus without per-frame
+ * filters (as the page does). A term in focus (level 0) is set as text instead, so it is sharp at any size and pixel ratio.
+ */
 const FS = 30, LEVELS = [0, 4, 9];
-let sprites: HTMLCanvasElement[][][] | null = null;
-function buildSprites(): HTMLCanvasElement[][][] {
+let sprites: Array<Array<Array<HTMLCanvasElement | null>>> | null = null;
+function buildSprites(): Array<Array<Array<HTMLCanvasElement | null>>> {
   const m = document.createElement('canvas').getContext('2d')!;
   const canFilter = 'filter' in m;
   return VOCAB.map(([t, mono]) => {
     m.font = fontFor(mono, FS);
     const tw = Math.ceil(m.measureText(t).width);
     return [WARM, COOL].map((col) => LEVELS.map((b) => {
+      if (b === 0) return null;
       const pad = Math.ceil(b * 1.6 + 6), cv = document.createElement('canvas');
       cv.width = tw + pad * 2; cv.height = Math.ceil(FS * 1.3) + pad * 2;
       const x = cv.getContext('2d')!;
       x.font = fontFor(mono, FS); x.fillStyle = col; x.textAlign = 'center'; x.textBaseline = 'middle';
       const px = cv.width / 2, py = cv.height / 2;
-      if (b === 0) x.fillText(t, px, py);
-      else if (canFilter) { x.filter = `blur(${b / 2}px)`; x.fillText(t, px, py); }
+      if (canFilter) { x.filter = `blur(${b / 2}px)`; x.fillText(t, px, py); }
       else { x.globalAlpha = 0.18; for (let j = 0; j < 12; j++) { const a = (j / 12) * Math.PI * 2; x.fillText(t, px + Math.cos(a) * b * 0.6, py + Math.sin(a) * b * 0.6); } }
       return cv;
     }));
@@ -54,8 +57,46 @@ function buildSprites(): HTMLCanvasElement[][][] {
 
 type P3 = { x: number; y: number; z: number };
 
+/** The wordmark at a few blur levels (as a share of the most it blurs), pre-rendered per box so a frame only draws pictures. */
+const MARK_LEVELS = [0, 0.5, 1];
+interface Mark { core: HTMLCanvasElement[]; warm: HTMLCanvasElement[]; cool: HTMLCanvasElement[]; w: number; h: number }
+function buildMark(W: number, wordPx: number, dpr: number): Mark {
+  const h = Math.ceil(wordPx * 1.7), w = Math.ceil(W);
+  const probe = document.createElement('canvas').getContext('2d')!;
+  probe.font = `850 ${wordPx}px ${SANS}`;
+  const txt = 'parallax', track = wordPx * 0.025;
+  const widths = [...txt].map((ch) => probe.measureText(ch).width);
+  const total = widths.reduce((a, b) => a + b, 0) - track * (txt.length - 1);
+  const canFilter = 'filter' in probe;
+  const one = (paint: (i: number) => string, blur: number, glow: boolean) => {
+    const cv = document.createElement('canvas');
+    cv.width = Math.max(1, Math.round(w * dpr)); cv.height = Math.max(1, Math.round(h * dpr));
+    const x = cv.getContext('2d')!;
+    x.setTransform(dpr, 0, 0, dpr, 0, 0);
+    x.font = `850 ${wordPx}px ${SANS}`; x.textBaseline = 'alphabetic';
+    if (canFilter && blur > 0.05) x.filter = `blur(${blur.toFixed(2)}px)`;
+    let lx = (w - total) / 2;
+    const y = h * 0.5 + wordPx * 0.32;
+    for (let i = 0; i < txt.length; i++) {
+      x.fillStyle = paint(i);
+      if (glow) { x.shadowColor = paint(i); x.shadowBlur = wordPx * 0.25; }
+      x.fillText(txt[i]!, lx, y);
+      lx += widths[i]! - track;
+    }
+    return cv;
+  };
+  const most = wordPx * 0.085;
+  const alt = (i: number) => (i % 2 ? WARM : COOL);
+  return {
+    core: MARK_LEVELS.map((l) => one(alt, l * most * 0.28, l < 0.25)),
+    warm: MARK_LEVELS.map((l) => one(() => WARM, l * most * 0.2, false)),
+    cool: MARK_LEVELS.map((l) => one(() => COOL, l * most * 0.2, false)),
+    w, h,
+  };
+}
+
 const factory: MiniFactory = (): Mini => {
-  let W = 0, H = 0;
+  let W = 0, H = 0, DPR = 1, mark: Mark | null = null;
   const rnd = mulberry32(7);
   const words = VOCAB.map(() => ({ x: (rnd() * 2 - 1) * 4.6, y: (rnd() * 2 - 1) * 1.9, z: ZMIN + rnd() * (ZMAX - ZMIN) }));
   const dots: P3[] = Array.from({ length: 170 }, () => ({ x: (rnd() * 2 - 1) * 4.4, y: (rnd() * 2 - 1) * 2.4, z: ZMIN + rnd() * (ZMAX - ZMIN) }));
@@ -63,40 +104,32 @@ const factory: MiniFactory = (): Mini => {
   let tCur = TITLE_T, angle = 0.35, wordPx = 40;
   const rot = (p: P3, ca: number, sa: number): P3 => { const dz = p.z - ZC; return { x: p.x * ca - dz * sa, y: p.y, z: ZC + p.x * sa + dz * ca }; };
 
-  /** The wordmark: crisp alternating letters on the plane, warm and cool copies split and blurred off it. */
+  /** The wordmark: crisp alternating letters on the plane, warm and cool copies split and blurred off it (as the page sets it). */
   function wordmark(c: CanvasRenderingContext2D, conv: number) {
+    if (!mark && typeof document !== 'undefined') mark = buildMark(W, wordPx, DPR);
+    if (!mark) return;
     const n = clamp((1 / conv - 1 / TITLE_Z) / DIFF_MAX, -1, 1), a = Math.abs(n);
     const d = n * wordPx * 0.085, f = 1 - 0.9 * smooth(0.015, 0.38, a), g = smooth(0, 0.18, a);
-    c.font = `850 ${wordPx}px ${SANS}`;
-    c.textBaseline = 'alphabetic'; c.textAlign = 'left';
-    const txt = 'parallax';
-    const widths = [...txt].map((ch) => c.measureText(ch).width);
-    const total = widths.reduce((s, w) => s + w, 0) - wordPx * 0.025 * (txt.length - 1);
-    const y = H * 0.5 + wordPx * 0.32;
-    let x = (W - total) / 2;
-    for (let i = 0; i < txt.length; i++) {
-      const ch = txt[i]!, col = i % 2 ? WARM : COOL;
-      if (g > 0.01) {
-        c.save(); c.globalCompositeOperation = 'lighter'; c.globalAlpha = g * 0.9;
-        if ('filter' in c) c.filter = `blur(${(a * wordPx * 0.085 * 0.2).toFixed(2)}px)`;
-        c.fillStyle = WARM; c.fillText(ch, x - d, y);
-        c.fillStyle = COOL; c.fillText(ch, x + d, y);
-        c.restore();
-      }
-      c.save();
-      c.globalAlpha = f;
-      if ('filter' in c && a > 0.02) c.filter = `blur(${(a * wordPx * 0.085 * 0.28).toFixed(2)}px)`;
-      c.shadowColor = col; c.shadowBlur = f * wordPx * 0.25;
-      c.fillStyle = col; c.fillText(ch, x, y);
-      c.restore();
-      x += widths[i]! - wordPx * 0.025;
+    // the blur level nearest to how far off the plane the title is
+    let li = 0;
+    MARK_LEVELS.forEach((l, i) => { if (Math.abs(l - a) < Math.abs(MARK_LEVELS[li]! - a)) li = i; });
+    const y = H * 0.5 - mark.h * 0.5;
+    c.save();
+    if (g > 0.01) {
+      c.globalCompositeOperation = 'lighter'; c.globalAlpha = g * 0.9;
+      c.drawImage(mark.warm[li]!, -d, y, mark.w, mark.h);
+      c.drawImage(mark.cool[li]!, d, y, mark.w, mark.h);
+      c.globalCompositeOperation = 'source-over';
     }
+    c.globalAlpha = f;
+    c.drawImage(mark.core[li]!, 0, y, mark.w, mark.h);
+    c.restore();
   }
 
   return {
     t0: 0,
-    resize(w, h) {
-      W = w; H = h;
+    resize(w, h, dpr) {
+      W = w; H = h; DPR = dpr || 1; mark = null;
       // the wordmark as wide as the page sets it against its hero: about three quarters of the width, never taller than a third of the box
       wordPx = Math.max(18, Math.min(W * 0.2, H * 0.34));
     },
@@ -138,15 +171,16 @@ const factory: MiniFactory = (): Mini => {
           const wantB = (Bw * FS) / size;
           let li = 0, best = 1e9;
           LEVELS.forEach((lv, L) => { const dd = Math.abs(lv - wantB); if (dd < best) { best = dd; li = L; } });
-          const spr = sprites[w.i]![ci]![li]!;
+          const spr = sprites[w.i]![ci]![li] ?? null;
           const nearW = 1 - (w.z - ZMIN) / (ZMAX - ZMIN);
-          const dw = (spr.width * size) / FS, dh = (spr.height * size) / FS;
+          const dw = spr ? (spr.width * size) / FS : size * 4, dh = spr ? (spr.height * size) / FS : size;
           // a clear zone around the wordmark, as the page keeps one: terms fade as they reach it
           const gapY = Math.abs(wy - H * 0.5) - wordPx * 0.75, gapX = Math.abs(wx - W * 0.5) - W * 0.42;
           const cf = 0.05 + 0.95 * smooth(0, 18, Math.max(gapY, gapX, 0));
           c.globalAlpha = clamp((0.34 + 0.6 * nearW) / (1 + Bw * 0.06), 0.08, 1) * cf;
           if (c.globalAlpha < 0.03) continue;
-          c.drawImage(spr, wx - dw / 2, wy - dh / 2, dw, dh);
+          if (spr) c.drawImage(spr, wx - dw / 2, wy - dh / 2, dw, dh);
+          else { c.font = fontFor(VOCAB[w.i]![1], size); c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(VOCAB[w.i]![0], wx, wy); }
         }
       }
       c.restore();

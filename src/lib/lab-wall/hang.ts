@@ -144,23 +144,17 @@ export function hangCells(ordered: readonly HangPiece[], kind: WallKind): { cell
   const dated = ordered.filter((p) => p.featured === undefined).map((p, rank) => ({ id: p.id, size: hangSize(p.size, rank) }));
   const rest = [...over, ...dated];
 
-  // Bands: as many pieces as fit the row at the widths their sizes ask for, in order.
+  // Bands: as many pieces as fit the row at the widths their sizes ask for, keeping the order. They are packed from the
+  // oldest end, so the one band that does not fill its row, and is stretched to fill it, is the newest: the room left
+  // over goes to the newest pieces, never to the oldest.
   type P = (typeof rest)[number];
   const fits = (b: P[]) => b.reduce((a, p) => a + R.width[p.size], 0) <= R.cols;
   const bands: P[][] = [];
-  for (const p of rest) {
-    const last = bands[bands.length - 1];
-    if (last && fits([...last, p])) last.push(p);
-    else bands.push([p]);
-  }
-  // A last band that fills less than 60% of its row would be stretched to the full width: share the last two bands out
-  // evenly instead, when both halves still fit, so the oldest pieces are not the widest.
-  const tail = bands[bands.length - 1];
-  if (bands.length > 1 && tail && tail.reduce((a, p) => a + R.width[p.size], 0) < 0.6 * R.cols) {
-    const both = [...bands[bands.length - 2]!, ...tail];
-    const half = Math.ceil(both.length / 2);
-    const a = both.slice(0, half), b = both.slice(half);
-    if (b.length && fits(a) && fits(b)) bands.splice(bands.length - 2, 2, a, b);
+  for (let i = rest.length - 1; i >= 0; i--) {
+    const p = rest[i]!;
+    const first = bands[0];
+    if (first && fits([p, ...first])) first.unshift(p);
+    else bands.unshift([p]);
   }
   for (const b of bands) lay(b.map((p) => p.id), b.map((p) => R.width[p.size]), Math.max(...b.map((p) => R.height[p.size])));
   return { cells, rows: row };

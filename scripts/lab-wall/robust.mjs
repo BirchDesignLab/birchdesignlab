@@ -1353,7 +1353,16 @@ const LATE_RUNS = Math.max(1, Number(process.env.LATE_RUNS) || 16);
 async function lateLoad({ w, view = null, scripts: re = ALL_JS, tag, run }) {
   const ctx = await context({ w, h: 900, scheme: 'dark', view });
   await ctx.addInitScript(() => {
+    // Since the presentation work of 12-03-26 the intro's sentence takes one line in both faces, so a font that lands no
+    // longer moves the wall's top and these cases would test nothing (top moved 0px, on main too). The reflow is made here
+    // instead: the sentence stands 24px taller (as two lines once did) until the web fonts have landed, and drops back in
+    // the task that tells the page they have, so the top rises 24px when it used to.
     window.__late = [];
+    const st = document.createElement('style');
+    st.textContent = 'html.lw-late-face .intro p { padding-top: 24px; }';
+    const arm = () => { const de = document.documentElement; if (!de) return false; de.classList.add('lw-late-face'); de.appendChild(st); return true; };
+    if (!arm()) { const mo = new MutationObserver(() => { if (arm()) mo.disconnect(); }); mo.observe(document, { childList: true }); }
+    document.fonts.addEventListener('loadingdone', () => document.documentElement.classList.remove('lw-late-face'));
     const read = (when) => {
       const el = document.querySelector('[data-lw=wall]');
       if (!el || getComputedStyle(el).display === 'none') return;
@@ -2517,13 +2526,13 @@ for (const id of ['bdl-011', 'bdl-010']) {
 }
 
 // ---------- the phone (task 144) ----------
-// The phone map hangs the lead pieces (the Portal, then the Portal-era 011, 012, 013) full width and the rest two to a row between them,
+// The phone map hangs the featured pieces, and the large and medium ones, full width and the small ones two to a row (the hang, #152),
 // and the first paint (the inline script, reserve.ts) hangs the same boxes the engine does. The open piece's Back, counter and arrows are
 // one thumb bar at the foot of the window with a peek of the next piece under them: every target 44px, inside the window, under the
 // words' card and so under the piece room and the chip; the peek names the next piece and a tap on it steps there. The site header on
 // /lab/ is one line under 480px and every other page's is as it was.
 {
-  const LEADS = ['bdl-010', 'bdl-011', 'bdl-012', 'bdl-013'];
+  const LEADS = ['bdl-010', 'bdl-014', 'bdl-005']; // the featured row (12-03-26, #152): full width on the phone
   const hitsBox = (a, b) => a.l < b.r && b.l < a.r && a.t < b.b && b.t < a.b;
   const tileBoxes = (page, sel) => page.evaluate((sel) => Object.fromEntries([...document.querySelectorAll(sel)].map((t) => [t.getAttribute('data-lw-id') || t.getAttribute('aria-label'), [t.offsetLeft, t.offsetTop, t.offsetWidth, t.offsetHeight]])), sel);
 
@@ -2557,14 +2566,18 @@ for (const id of ['bdl-011', 'bdl-010']) {
       }
       ok(Object.keys(reserved).length === rows.length && worst <= 1 && Math.abs(wallH0 - wallH1) <= 1, `phone ${w}: the first paint's tiles are where the engine puts them (worst ${worst}px over ${rows.length} tiles; the wall ${wallH0} to ${wallH1})`);
       const wallW = await page.evaluate(() => document.querySelector('[data-lw=wall]').offsetWidth);
+      // which pieces span the width is the hang's call (src/lib/lab-wall/hang.ts): the featured, large and medium pieces, and a
+      // small one that has no partner; the page carries the map it made
+      const phoneMap = await page.evaluate(() => JSON.parse(document.querySelector('[data-lw=hang]').textContent).phone);
       const why = [];
       for (const e of rows) {
         const b = mounted[e.id] || mounted[titleOf[e.id]];
         const full = Math.abs(b[2] - (wallW - 12)) <= 1;
-        if (LEADS.includes(e.id) && !full) why.push(`${e.id} (a lead) is ${b[2]}px of ${wallW}`);
-        if (!LEADS.includes(e.id) && b[2] > wallW / 2) why.push(`${e.id} (not a lead) is ${b[2]}px of ${wallW}`);
+        const wide = phoneMap.cells[e.id] && phoneMap.cells[e.id][2] === phoneMap.cols;
+        if (wide && !full) why.push(`${e.id} (full width in the hang) is ${b[2]}px of ${wallW}`);
+        if (!wide && b[2] > wallW / 2) why.push(`${e.id} (half a row in the hang) is ${b[2]}px of ${wallW}`);
       }
-      ok(why.length === 0, `phone ${w}: the lead pieces (Portal, Field Guide, Data Map, Drawing Set) are full width and every other piece is half a row${why.length ? ': ' + why.join('; ') : ''}`);
+      ok(why.length === 0 && LEADS.every((id) => phoneMap.cells[id]?.[2] === phoneMap.cols), `phone ${w}: the pieces the hang spans across the phone are full width (the Portal and the featured among them) and every other piece is half a row${why.length ? ': ' + why.join('; ') : ''}`);
       ok(own.length === 0 || own.every((x) => !/pageerror/.test(x)), `phone ${w}: no page error while the engine arrives`);
       await ctx.close();
     }
