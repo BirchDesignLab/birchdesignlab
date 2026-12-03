@@ -6,8 +6,10 @@
  * Everything here is hidden until script runs (src/styles/lab-wall.css keys
  * on data-lab-view, which the inline line in the page sets before paint), so
  * a visitor without script gets the catalog list and nothing else. The tile
- * data is one JSON block; the engine (src/lib/lab-wall/wall.ts) builds the
- * tiles from it. The elements are siblings of SpecimenCatalog's, so the page's
+ * data is one JSON block, in the order the wall hangs them; the engine
+ * (src/lib/lab-wall/wall.ts) builds the tiles from it. Where each tile goes is
+ * a second block: the three maps the hang (src/lib/lab-wall/hang.ts) works out
+ * from the entries' wall fields at build. The elements are siblings of SpecimenCatalog's, so the page's
  * grid can seat them (see lab-wall.css).
  */
 import type { CollectionEntry } from 'astro:content';
@@ -16,6 +18,8 @@ import { catalogSet } from '../lib/lab-sets';
 import { specimenLink } from '../lib/copy';
 import type { WallEntry } from '../lib/lab-wall/types';
 import { RESERVE_INLINE } from '../lib/lab-wall/reserve';
+import { checkPieces, hangMaps, orderPieces } from '../lib/lab-wall/hang';
+import type { HangPiece } from '../lib/lab-wall/hang';
 import '../styles/lab-wall.css';
 
 interface Props {
@@ -25,8 +29,20 @@ const { entries } = Astro.props;
 
 const KIND_LABEL = { experiment: 'Experiment', study: 'Study' } as const;
 
+// The hang: featured first, then newest first, each sized by its entry. The tiles, the arrows and the counter all go in this order.
+const pieces: HangPiece[] = entries.map((entry) => ({
+  id: entry.id,
+  date: entry.data.date.toISOString().slice(0, 10),
+  size: entry.data.wall.size,
+  ...(entry.data.wall.featured !== undefined ? { featured: entry.data.wall.featured } : {}),
+}));
+checkPieces(pieces);
+const maps = hangMaps(pieces);
+const byId = new Map(entries.map((entry) => [entry.id, entry]));
+const hung = orderPieces(pieces).map((p) => byId.get(p.id)!);
+
 const data: WallEntry[] = await Promise.all(
-  entries.map(async (entry): Promise<WallEntry> => {
+  hung.map(async (entry): Promise<WallEntry> => {
     const { designation, title, summary, date, status, thumb } = entry.data;
     const live = status === 'live';
     const kind = catalogSet(entry.data);
@@ -48,6 +64,7 @@ const data: WallEntry[] = await Promise.all(
 
 // Inside a <script> block a "<" could end the block early; JSON reads the escape back as the same character.
 const json = JSON.stringify(data).replace(/</g, String.fromCharCode(92) + 'u003c');
+const hangJson = JSON.stringify(maps).replace(/</g, String.fromCharCode(92) + 'u003c');
 
 const ARROW = 'M7 17 17 7M8 7h9v9';
 ---
@@ -62,6 +79,7 @@ const ARROW = 'M7 17 17 7M8 7h9v9';
 </div>
 
 <script type="application/json" data-lw="data" is:inline set:html={json}></script>
+<script type="application/json" data-lw="hang" is:inline set:html={hangJson}></script>
 <div class="lw-wall" data-lw="wall" role="group" aria-label="The pieces in the Lab, each running live"></div>
 {/* In the first paint, before any module has arrived, this sizes the wall's box to what the engine will give it and hangs a
     framed, captioned tile in each cell, from the data above (src/lib/lab-wall/reserve.ts); the engine adopts them. It sits

@@ -18,6 +18,7 @@ export const MINI_IDS = [
   'bdl-011',
   'bdl-012',
   'bdl-013',
+  'bdl-014',
 ] as const;
 
 export type MiniId = (typeof MINI_IDS)[number];
@@ -43,6 +44,7 @@ const LOADERS: Record<MiniId, () => Promise<Module>> = {
   'bdl-011': () => import('./bdl-011'),
   'bdl-012': () => import('./bdl-012'),
   'bdl-013': () => import('./bdl-013'),
+  'bdl-014': () => import('./bdl-014'),
 };
 
 /** True for an id that has a miniature. */

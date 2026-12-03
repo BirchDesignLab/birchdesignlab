@@ -1,6 +1,23 @@
 # Lab wall: the rule-driven hang (#152, folds in #338)
 
-Plan, 12-03-26. Status: **waiting on the founder's go** (three calls at the end).
+Plan, 12-03-26. Status: **go given 12-03-26**; the founder's calls are below and override anything in the plan that
+disagrees with them.
+
+## The founder's calls (12-03-26)
+
+- **A featured row, then the rest chronological.** The featured pieces sit in their own row; everything else follows in
+  date order, newest first, and the reading order is never shuffled to pack the tiles.
+- **Entry size is declared when the entry is made**: `wall.size: small | medium | large`, required. Starting values:
+  small for 001, 002, 005, 006, 007, 008, 009 (and the hidden 003); medium for 011; large for 010, 012, 013, 014.
+  Featured: 010 (1), 014 (2), 005 (3).
+- **Parallax's miniature is grabbed from its page**: the hero (the stereo field of terms and the focus plane that
+  sharpens the wordmark) ported to a canvas miniature, `src/lib/lab-wall/minis/bdl-014.ts`.
+- **Chronological wins**: no look-ahead pairing; within a band, widths follow size, and a piece only ever sits after
+  every newer piece. Old pieces shrink by stepping down one size for every six newer pieces ahead of them.
+
+What changed from the draft below: the desktop has a featured row (lead two shares, the others one) rather than a lead
+spanning two bands; the desktop's row count is the sum of its bands (14 today) rather than a fixed 12; the phone pairs
+in strict order (a lone small piece at a break goes full width).
 
 ## The rule (founder, 12-03-26)
 
