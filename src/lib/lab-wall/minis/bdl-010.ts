@@ -14,8 +14,12 @@ export function hintAt(_w: number, h: number): HintAt | null {
 
 type Portal = { to: number; t0: number; x: number; y: number };
 
+/** Played on its own (no pointer or finger on it: the phone's middle tile, a focused tile), it holds a style this long
+    before stepping to the next (#346: the wall's own wander once crossed a style about every 1.3s on phones). */
+const AUTO_STEP = 7;
+
 const factory: MiniFactory = (): Mini => {
-  let W = 0, H = 0, I: Inset = NO_INSET, cur = 0, portal: Portal | null = null, nextAuto = 5.2;
+  let W = 0, H = 0, I: Inset = NO_INSET, cur = 0, portal: Portal | null = null, nextAuto = AUTO_STEP;
   const go = (to: number, t: number, x: number, y: number) => { if (portal) cur = portal.to; portal = { to, t0: t, x, y }; };
   return {
     t0: 0,
@@ -24,8 +28,9 @@ const factory: MiniFactory = (): Mini => {
     rest() { return 0; },
     draw(c, t, _dt, p) {
       const want = Math.min(5, Math.floor(p.x * 6));
-      if (p.a > 0.5) { const tgt = portal ? (portal as Portal).to : cur; if (want !== tgt) { go(want, t, p.x * W, p.y * H); nextAuto = t + 6; } }
-      else if (t > nextAuto && !portal) { go((cur + 1) % 6, t, W * 0.5, H * 0.55); nextAuto = t + 5.6; }
+      // the pointer chooses the style only when it is a real one: the wall's wander on an undriven tile is not a choice
+      if (p.driven && p.a > 0.5) { const tgt = portal ? (portal as Portal).to : cur; if (want !== tgt) { go(want, t, p.x * W, p.y * H); nextAuto = t + AUTO_STEP; } }
+      else if (t > nextAuto && !portal) { go((cur + 1) % 6, t, W * 0.5, H * 0.55); nextAuto = t + AUTO_STEP; }
       SCHOOLS[cur]!.d(c, W, H, t);
       const pt = portal as Portal | null;
       if (pt) {

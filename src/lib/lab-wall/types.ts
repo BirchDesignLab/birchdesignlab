@@ -8,6 +8,9 @@ export interface Pointer {
   tx: number;
   ty: number;
   a: number;
+  /** A real pointer or finger is on the piece (wall.ts sets it each frame). Without it an awake piece is playing on its own:
+      the phone's middle tile, a focused tile. A piece that answers a pointer by changing what it shows checks this, not `a`. */
+  driven?: boolean;
 }
 
 /**

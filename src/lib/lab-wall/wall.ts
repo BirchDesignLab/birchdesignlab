@@ -1756,6 +1756,7 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
       if (driven && !s.driven) s.mini.enter?.(p, s.clock);
       s.intent = awake;
       s.driven = driven;
+      p.driven = driven;
       if (awake) {
         // the live miniature sits at its rest frame: it plays on from there, no jump
         if (s.atRest) { s.atRest = false; s.mixA = 1; }
