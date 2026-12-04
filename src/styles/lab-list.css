@@ -84,12 +84,27 @@ html[data-lab-view='wall'] .filter { display: none; }
 .card h2, .card h3 { margin: 0; display: flex; align-items: center; min-height: 1.5em; }
 .card h2 a, .card h3 a { color: var(--mark); text-decoration: none; }
 .card h2 a::after, .card h3 a::after { content: ''; position: absolute; inset: 0; }
-/* The one hover signal: the title takes an underline. The one focus signal: a
-   ring round the whole card. */
+/* The hover signal: the title takes an underline and the picture lifts off the
+   field (#147). The lift is `translate`, a property of its own, so it never
+   fights the entrance's transform (lab-presentation-client.ts); the lit Portal
+   keeps its glow and only lifts. The one focus signal: a ring round the whole card. */
+.card .thumb, .card .portal-thumb {
+  transition: translate var(--dur-1) var(--ease-weighted), box-shadow var(--dur-1) var(--ease-weighted), border-color var(--dur-1) var(--ease-weighted);
+}
 @media (hover: hover) and (pointer: fine) {
   .card:hover h2 a, .card:hover h3 a,
   .card:hover h2 a > span, .card:hover h3 a > span {
     text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 0.2em;
+  }
+  .card:hover .thumb, .card:hover .portal-thumb { translate: 0 -4px; }
+  .card:hover .thumb, .card:not(.lit):hover .portal-thumb {
+    border-color: var(--mark-muted);
+    box-shadow: 0 14px 28px -16px rgb(0 0 0 / 0.55);
+  }
+  /* a shadow is lost on the dark field: the frame's edge brightens instead */
+  :root:not([data-scheme='light']) .card:hover .thumb,
+  :root:not([data-scheme='light']) .card:not(.lit):hover .portal-thumb {
+    border-color: color-mix(in srgb, var(--mark) 60%, transparent);
   }
 }
 .card h2 a:focus-visible, .card h3 a:focus-visible { outline: none; }

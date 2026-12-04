@@ -1644,7 +1644,8 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
     raf = 0;
     if (!shouldRun()) return;
     raf = requestAnimationFrame(tick);
-    const dt = Math.min((now - lastNow) / 1000 || 0.016, 0.05);
+    // (a wake from an event in the same frame sets lastNow a hair after this frame's time: never a negative step)
+    const dt = Math.max(0, Math.min((now - lastNow) / 1000 || 0.016, 0.05));
     lastNow = now;
     const vw = root.clientWidth, vh = window.innerHeight;
     const cr = wallEl.getBoundingClientRect(), cw = cr.width, ch = cr.height;
