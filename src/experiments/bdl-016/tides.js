@@ -1,0 +1,87 @@
+/**
+ * BDL-016 glue over the Year of the Tides engine (engine/src/*.js, copied unchanged by scripts/lab/port-tides.mjs).
+ * Pure: no DOM and no loading, so a probe can run it in Node with the same data the page imports.
+ */
+import { computeHourly, series } from './engine/src/data.js';
+import { yearSpan, layout, fieldGrid, turns, MOON_DAY_H, HOUR, DAY } from './engine/src/field.js';
+import { fourOf, formFactor, tideKind } from './engine/src/swatch.js';
+
+export { MOON_DAY_H, HOUR, DAY, turns, layout };
+
+/** stations-7.json rows to objects. */
+export const stationsOf = (j) => j.stations.map(([id, name, state, lat, lng, tz, label]) => ({ id, name, state, lat, lng, tz, label }));
+
+/**
+ * One station's year, as the app computes it: hourly values from NOAA's harmonic constants (the engine's computeHourly),
+ * from a few days before the year in local standard time to a few days past it, so rows that bleed off a print's edge
+ * still have water under them.
+ */
+export function makeYear(station, harmonics, yr = 2027) {
+  const packed = harmonics.stations[station.id];
+  const span = yearSpan(station, yr), t0 = Math.floor(span.start / DAY) * DAY - 4 * DAY, days = span.days + 10;
+  const s = series(station, t0, computeHourly(harmonics.names, packed, t0, days), harmonics.fetched, 'computed');
+  const four = fourOf(harmonics.names, packed);
+  return { station, span, s, constituents: (packed.length - 1) / 3, kind: four ? tideKind(formFactor(four)) : '', fetched: harmonics.fetched };
+}
+
+/** The print's grid for a row length in hours (24 clock day .. 24.8412 moon day), over the year or a shorter span. */
+export function grid(Y, rowH, cols = 128, span = null) {
+  const lay = layout(span ? { ...Y.span, ...span } : Y.span, rowH);
+  return { lay, grid: fieldGrid(Y.s, lay, cols) };
+}
+
+/**
+ * A print's grid over any span with its levels set to a stretch of time's own range (norm, {start, end}) rather than
+ * the year's: a month prints to its own range, as the app prints each place to its own.
+ */
+export function gridIn(Y, rowH, cols, span, norm) {
+  const lay = layout({ ...Y.span, ...span }, rowH);
+  let lo = Infinity, hi = -Infinity;
+  for (let t = norm.start; t <= norm.end; t += 10 * 60e3) { const v = Y.s.feet(t); if (v < lo) lo = v; if (v > hi) hi = v; }
+  const f = new Float32Array(lay.rows * cols), b = new Uint8Array(lay.rows * cols), k = 1 / (hi - lo || 1);
+  for (let r = 0; r < lay.rows; r++) for (let c = 0; c < cols; c++) {
+    const v = Math.min(1, Math.max(0, (Y.s.feet(lay.timeAt(r, c / (cols - 1))) - lo) * k)), i = r * cols + c;
+    f[i] = v; b[i] = Math.round(v * 255);
+  }
+  return { lay, grid: { cols, rows: lay.rows, f, b }, lo, hi };
+}
+
+/** January, in local standard time: the span the January and cut screens print. */
+export const january = (Y) => ({ start: Y.span.start, end: Y.span.start + 31 * DAY });
+
+/**
+ * How much later each row's highest water comes than the row before's, measured off the rows themselves (minutes, the
+ * median over the rows). Real for whatever place and row length is showing.
+ */
+export function measuredSlip(Y, lay) {
+  const C = 480, peaks = [];
+  for (let r = 0; r < lay.rows; r++) {
+    let best = -Infinity, bi = 0; const v = new Float32Array(C);
+    for (let c = 0; c < C; c++) { v[c] = Y.s.feet(lay.timeAt(r, c / C)); if (v[c] > best) { best = v[c]; bi = c; } }
+    const l = v[(bi + C - 1) % C], m = v[bi], n = v[(bi + 1) % C], den = l - 2 * m + n, off = den ? 0.5 * (l - n) / den : 0;
+    peaks.push((bi + off) / C);
+  }
+  const rowMin = lay.rowH * 60, d = [];
+  for (let r = 1; r < peaks.length; r++) { let x = peaks[r] - peaks[r - 1]; if (x > 0.5) x -= 1; if (x < -0.5) x += 1; d.push(x * rowMin); }
+  d.sort((p, q) => p - q);
+  return d[d.length >> 1];
+}
+
+/**
+ * One calendar day (local standard time, day 0 = Jan 1): how far the water rises and falls (highest minus lowest, sampled
+ * every 10 minutes) and how many highs it has (the engine's turns()).
+ */
+export function dayOf(Y, d) {
+  const t0 = Y.span.start + d * DAY;
+  let lo = Infinity, hi = -Infinity;
+  for (let k = 0; k <= 144; k++) { const v = Y.s.feet(t0 + k * 10 * 60e3); if (v < lo) lo = v; if (v > hi) hi = v; }
+  const ts = turns(Y.s, t0, t0 + DAY - 1);
+  return { range: hi - lo, hi, lo, highs: ts.filter((p) => p.high).length, ts };
+}
+
+/** The sweep: worst hourly difference from NOAA per station, after and before the fix. j = sweep-2027.json. */
+export function sweepStats(j) {
+  const rows = j.rows.filter((r) => r[4] != null);
+  const by = (k) => { const s = [...rows].sort((a, b) => a[k] - b[k]); return { worst: s[s.length - 1], median: s[s.length >> 1][k], over: s.filter((r) => r[k] > 0.05).length }; };
+  return { n: rows.length, after: by(3), before: by(4) };
+}

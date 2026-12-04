@@ -55,6 +55,8 @@ const shots = {
   // The hero with the title in focus (the page's resting state); the field
   // animates for 8s after load, so give it time to settle a little.
   'bdl-014': { url: `${BASE}/lab/bdl-014/`, wait: 2500 },
+  // The year printed: a real hold on the sun (3.2 s), the words lifted and washed to paper.
+  'bdl-016': { url: `${BASE}/lab/bdl-016/`, wait: 3200, pre: async (page) => { const b = await page.locator('#tdSun').boundingBox(); await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2); await page.mouse.down(); await page.waitForTimeout(3500); await page.mouse.up(); } },
 };
 const want = process.argv.slice(2);
 const ids = want.length ? want : [...Object.keys(shots), 'bdl-011'];

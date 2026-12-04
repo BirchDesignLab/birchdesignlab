@@ -1,0 +1,333 @@
+---
+/**
+ * BDL-016, Year of the Tides. A year of predicted tides printed as a sun print (cyanotype photogram), hung in the Lab.
+ *
+ * Five full-bleed prints, one control each: the year (hold the sun), January at St. Louis Bay (drag the sun down the
+ * strip), Eastport cut by the clock or the moon (the sun slider), the 1,255-station check (hold the sun on the fix), and
+ * the close (copy the commands). Every print is computed in the browser with the project's own engine and drawn by its
+ * own shader (engine/, copied by scripts/lab/port-tides.mjs), plus a photogram mask so the type can shade the coat.
+ *
+ * Styles are global and scoped under .td because stage.js builds the marks (months, moons, day numbers) where Astro's
+ * scoped attributes never reach.
+ */
+import '@fontsource-variable/league-spartan/wght.css';
+import '@fontsource/ibm-plex-mono/400.css';
+import '@fontsource/ibm-plex-mono/500.css';
+
+---
+{/* Every screen is a full-bleed print, so the folded wall label docks in the specimen strip (rule at the foot). */}
+<script is:inline>
+  if (window.innerWidth > 720) {
+    var tdLabel = document.querySelector('details.label');
+    if (tdLabel) tdLabel.removeAttribute('open');
+  }
+</script>
+
+<div class="td" id="td">
+<script is:inline>document.currentScript.parentElement.classList.add('td-js');</script>
+
+<!-- ============ 1. the year: the coat, the objects on it, the sun ============ -->
+<section class="bleed hero" id="tdHero" aria-label="Year of the Tides: the year as a sun print">
+  <canvas class="print" id="tdHeroCv" role="img" aria-label="The 2027 tides at St. Louis Bay, Mississippi, one row a moon day, January at the top and December at the foot, new and full moons down the right edge. The sheet is still unexposed."></canvas>
+  <div class="light" aria-hidden="true"></div>
+  <div class="marks" id="tdMarks" aria-hidden="true"></div>
+  <div class="lay">
+    <p class="top soft"><span>St. Louis Bay, 2027</span></p>
+    <div class="mid">
+      <p class="title" id="tdTitle"><span class="o"><span class="g">Year of</span><span class="s" aria-hidden="true">Year of</span></span> <span class="o"><span class="g">the Tides</span><span class="s" aria-hidden="true">the Tides</span></span></p>
+      <p class="lede soft" id="tdLede">A year of predicted tides at one place, printed as a sun print. Where the water stands high the paper stays pale; where it falls away it prints deep blue.</p>
+    </div>
+    <div class="foot">
+      <button type="button" class="sunbtn fresh" id="tdSun"><span class="disc" aria-hidden="true"><svg viewBox="0 0 108 108"><circle class="arc" cx="54" cy="54" r="50" pathLength="1" stroke-dasharray="0 1"/></svg></span><span class="sunwords soft"><span class="lbl" id="tdSunLbl">Hold the sun on it</span><span class="state" id="tdSunState" aria-live="polite">Or tap once. The sheet is still unexposed.</span></span></button>
+      <p class="meta soft" id="tdMeta">St. Louis Bay entrance, Mississippi, NOAA station 8747437. All of 2027, worked out in your browser from 32 tidal constituents. One row a moon day, 24 hours 50 minutes.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ============ 2. January at St. Louis Bay: one tide a day ============ -->
+<section class="bleed jan" id="tdJan" aria-labelledby="tdJanH">
+  <canvas class="print" id="tdJanCv" role="img" aria-label="January 2027 at St. Louis Bay, Mississippi, as a sun print, one row a calendar day, Jan 1 at the top."></canvas>
+  <canvas class="over" id="tdJanOv" aria-hidden="true"></canvas>
+  <div class="marks" id="tdJanMarks" aria-hidden="true"></div>
+  <div class="lay">
+    <div class="head">
+      <h2 id="tdJanH">One tide a day</h2>
+      <p class="say">January at St. Louis Bay, a row a day. One tide a day here, sized by the moon's swing north and south, not by new or full moon: the quiet days, Jan 13 and Jan 26, come as the moon crosses the equator.</p>
+    </div>
+    <div class="read">
+      <p class="big" id="tdJanBig">3.0 ft</p>
+      <p class="sub" id="tdJanSub" aria-live="polite">Jan 20. The water rises and falls 3.0 ft, in one tide.</p>
+    </div>
+    <p class="hint" id="tdJanHint"><span class="desk">Drag the sun down the strip, or click a day</span><span class="tap">Drag the sun, or tap a day</span></p>
+  </div>
+  <div class="dayhandle" id="tdDay" role="slider" tabindex="0" aria-label="Day of January" aria-valuemin="1" aria-valuemax="31" aria-valuenow="20" aria-valuetext="Jan 20, the water rises and falls 3.0 ft"><span class="disc"></span></div>
+</section>
+
+<!-- ============ 3. Eastport: cut by the clock, or by the moon ============ -->
+<section class="bleed cut" id="tdCut" aria-labelledby="tdCutH">
+  <canvas class="print" id="tdCutCv" role="img" aria-label="January 2027 at Eastport, Maine, as a sun print, cut into rows of 24 hours."></canvas>
+  <div class="lay">
+    <div class="head">
+      <h2 id="tdCutH">Cut by the clock, or by the moon</h2>
+      <p class="say">St. Louis Bay gets one tide a day. Eastport, Maine gets two, so it keeps the moon's clock best. Cut its January at 24 hours and high water slips later every row. Pull the sun to 24:50, a moon day, and it stands still.</p>
+    </div>
+    <div class="read">
+      <p class="big" id="tdCutBig">24:00</p>
+      <p class="sub" id="tdCutSub" aria-live="polite">31 rows of a clock day.</p>
+    </div>
+    <div class="track" id="tdTrack">
+      <button type="button" class="end" data-v="0" aria-pressed="true">Clock day</button>
+      <label class="vh" for="tdRow">Row length, from a clock day of 24 hours to a moon day of 24 hours 50 minutes</label>
+      <span class="rail"><input type="range" id="tdRow" min="0" max="1000" step="20" value="0" aria-valuetext="24 hours, a clock day"></span>
+      <button type="button" class="end" data-v="1000" aria-pressed="false">Moon day</button>
+    </div>
+  </div>
+</section>
+
+<!-- ============ 4. the check: 1,255 stations ============ -->
+<section class="bleed sweep" id="tdSweep" aria-labelledby="tdSweepH">
+  <canvas class="print" id="tdSweepCv" role="img" aria-label="1,255 tide stations as pale specks, placed by their worst hourly difference from NOAA's predictions for 2027, on a log scale. Before the fix."></canvas>
+  <div class="axis" id="tdAxis" aria-hidden="true"></div>
+  <div class="lay">
+    <div class="head">
+      <h2 id="tdSweepH">Checked at 1,255 places</h2>
+      <p class="say">Each speck is one NOAA station: its worst hour of 2027 against NOAA's own published predictions. Before the fix, the worst missed by 1.51 ft. The fix works each year out NOAA's way, holding each tide's node factor for the year.</p>
+    </div>
+    <div class="read">
+      <p class="big" id="tdSweepBig">1.51 ft</p>
+      <p class="sub" id="tdSweepSub" aria-live="polite">Before the fix. Worst: Anchorage, Knik Arm, Alaska. 959 stations off by more than 0.05 ft.</p>
+    </div>
+    <div class="foot">
+      <button type="button" class="sunbtn fresh" id="tdFix"><span class="disc" aria-hidden="true"><svg viewBox="0 0 108 108"><circle class="arc" cx="54" cy="54" r="50" pathLength="1" stroke-dasharray="0 1"/></svg></span><span class="sunwords"><span class="lbl" id="tdFixLbl">Hold the sun on the fix</span><span class="state" id="tdFixState" aria-live="polite">Or tap once.</span></span></button>
+    </div>
+  </div>
+</section>
+
+<!-- ============ 5. the close: print your own coast ============ -->
+<section class="bleed close" id="tdClose" aria-labelledby="tdCloseH">
+  <canvas class="print" id="tdCloseCv" aria-hidden="true"></canvas>
+  <div class="lay">
+    <div class="head">
+      <h2 id="tdCloseH">Print your own coast</h2>
+      <p class="say">The full tool takes any of 1,255 places and any year from 1900 to 2100, with a poster to save. It is not hosted yet. It runs on your own machine, with Node and no install step.</p>
+    </div>
+    <div class="cmds">
+      <pre id="tdCmds"><code>git clone https://github.com/<wbr>BirchDesignLab/yearOfTheTides
+cd yearOfTheTides
+node scripts/serve.mjs app 5174</code></pre>
+      <div class="row">
+        <button type="button" class="pill" id="tdCopy" data-copy="tdCmds">Copy the three lines</button>
+        <span class="then">Then open localhost:5174.</span>
+      </div>
+      <a class="gh" href="https://github.com/BirchDesignLab/yearOfTheTides">The code on GitHub</a>
+    </div>
+    <p class="credit">Every print on this page is worked out in your browser with the tool's own engine and drawn by its own shader; we added one thing, the photogram mask, so the type can shade the coat. Tide data: NOAA CO-OPS harmonic constants, fetched 2026-11-23. NOAA does not endorse this project. Moon: astronomy-engine. Tides: the neaps predictor. MIT licence. Predictions, not measurements. Not for navigation.</p>
+  </div>
+</section>
+</div>
+
+<script>
+  import { mount } from './stage.js';
+  mount();
+</script>
+
+<style is:global>
+.td{--blue:#0a1e4a;--mid:#165490;--cream:#f4efe3;--paper:#ece6d8;--coat:#d6db6b;--object:#1f2631;--sun:#ffe7a8;
+  --disp:"League Spartan Variable","Arial Black",system-ui,sans-serif;--mono:"IBM Plex Mono",ui-monospace,Consolas,monospace;
+  --padT:76px;--padX:96px;--padR:96px;--padB:calc(3.5rem + 26px);
+  --halo:0 0 2px rgba(10,30,74,.95),0 0 10px rgba(10,30,74,.9);
+  position:relative;background:var(--blue);color:var(--cream);font:400 16px/1.55 var(--mono);overflow-x:clip;-webkit-text-size-adjust:100%}
+.td *{box-sizing:border-box}
+.td :where(p,h2,pre){margin:0}
+.td :where(h2){font-family:inherit;line-height:inherit}
+.td img,.td svg,.td canvas{max-width:none}
+.td a{color:inherit}
+.td :focus-visible{outline:3px solid var(--cream);outline-offset:4px}
+.td .vh{position:absolute!important;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.td button{font-family:var(--mono);-webkit-tap-highlight-color:transparent}
+
+/* every screen is a full-bleed print */
+.td .bleed{position:relative;min-height:600px;overflow:hidden;isolation:isolate;background:var(--blue)}
+.td .bleed > canvas{position:absolute;inset:0;width:100%;height:100%;display:block;z-index:0}
+.td .bleed > canvas.over{z-index:1;pointer-events:none}
+.td .lay{position:relative;z-index:3;min-height:max(600px,100vh);min-height:max(600px,100svh);display:grid;padding:var(--padT) var(--padR) var(--padB) var(--padX);pointer-events:none}
+.td .lay > *{pointer-events:auto}
+.td h2{font:800 clamp(40px,4.6vw,68px)/.95 var(--disp);letter-spacing:-.015em;text-transform:uppercase;max-width:15ch;text-shadow:var(--halo)}
+.td .say{margin-top:16px;max-width:46ch;font-size:16px;line-height:1.6;text-shadow:var(--halo)}
+.td .big{font:800 clamp(72px,9.6vw,150px)/.82 var(--disp);letter-spacing:-.03em;text-transform:uppercase;font-variant-numeric:tabular-nums;text-shadow:var(--halo);white-space:nowrap}
+.td .sub{margin-top:14px;max-width:34ch;font-size:16px;line-height:1.5;text-shadow:var(--halo)}
+
+/* ---- 1. the year ---- */
+.td .hero{background:var(--coat);color:var(--object)}
+.td .hero .lay{grid-template-rows:auto 1fr auto;--padT:28px}
+.td .top{display:flex;justify-content:flex-end;font:500 13px/1.3 var(--mono);letter-spacing:.04em;text-transform:uppercase}
+.td .mid{align-self:center}
+.td .title{margin:0;font:800 clamp(76px,13vw,206px)/.84 var(--disp);letter-spacing:-.025em;text-transform:uppercase;max-width:11ch}
+.td .title .o + .o{margin-top:.04em}
+.td .o{position:relative;display:block}
+.td .o .g{display:block;color:transparent}
+.td .o .s{position:absolute;inset:0;display:block;color:var(--object);filter:drop-shadow(5px 9px 6px rgba(20,24,10,.38));transition:transform .45s ease-out,opacity .3s ease,filter .45s ease}
+.td.lifted .hero .o .s{transform:translate(-14px,-30px) rotate(-1.2deg);opacity:0;filter:drop-shadow(26px 44px 26px rgba(20,24,10,.18));transition:transform 1.5s cubic-bezier(.3,.1,.2,1),opacity 1.3s ease,filter 1.5s ease}
+.td .lede{margin-top:34px;max-width:48ch;font-size:16px;line-height:1.6}
+.td .foot{display:flex;justify-content:space-between;align-items:flex-end;gap:24px}
+.td .meta{max-width:38ch;font-size:16px;line-height:1.55;text-align:left}
+/* the small type: dark on the coat, cream with a deep halo the moment light falls */
+.td .soft{transition:color .35s ease,text-shadow .35s ease}
+.td .hero .soft.lit{color:var(--cream);text-shadow:var(--halo)}
+
+/* the marks laid on the coat: months down the left, moons down the right, the key at the strip's head */
+.td .marks{position:absolute;inset:0;z-index:2;pointer-events:none}
+.td .mo{position:absolute;left:28px;font:500 13px/1 var(--mono);letter-spacing:.04em;text-transform:uppercase;transform:translateY(-50%)}
+.td .moon{position:absolute;width:16px;height:16px;margin:-8px 0 0 -8px}
+.td .moon .s{position:absolute;inset:0;border-radius:50%;display:block;transition:transform .45s ease-out,opacity .3s ease}
+.td .moon.n .s{background:var(--object);box-shadow:3px 6px 5px rgba(20,24,10,.38)}
+.td .moon.f .s{border:3px solid var(--object);box-shadow:3px 6px 5px rgba(20,24,10,.3)}
+.td.lifted .hero .moon .s{transform:translate(-8px,-16px);opacity:0;transition:transform 1.5s cubic-bezier(.3,.1,.2,1),opacity 1.3s ease}
+.td .key{position:absolute;display:flex;align-items:center;gap:8px;font:500 13px/1 var(--mono);letter-spacing:.04em;text-transform:uppercase;transform:translate(-100%,-50%)}
+.td .key .moon{position:relative;margin:0}
+
+/* the sun: hold to expose */
+.td .sunbtn{display:flex;align-items:center;gap:18px;background:none;border:0;padding:0;color:inherit;text-align:left;cursor:pointer;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;border-radius:60px}
+.td .disc{position:relative;flex:none;width:92px;height:92px;border-radius:50%;background:radial-gradient(circle,#fff8dc 0 34%,var(--sun) 35% 52%,rgba(255,231,168,0) 70%);box-shadow:0 0 0 1.5px rgba(31,38,49,.55);transition:transform .16s ease-out}
+.td .disc svg{position:absolute;inset:-8px;width:108px;height:108px;transform:rotate(-90deg);overflow:visible}
+.td .disc .arc{fill:none;stroke:var(--object);stroke-width:3;stroke-linecap:butt}
+.td .sunbtn.held .disc,.td .sunbtn:active .disc{transform:scale(.94)}
+.td .sunbtn.fresh .disc{animation:td-breathe 2.6s ease-in-out infinite}
+@keyframes td-breathe{50%{box-shadow:0 0 0 1.5px rgba(31,38,49,.55),0 0 0 16px rgba(255,231,168,.24)}}
+.td .sunwords{display:block}
+.td .lbl{display:block;font:500 15px/1.3 var(--mono);letter-spacing:.04em;text-transform:uppercase}
+.td .state{display:block;margin-top:6px;font-size:16px;line-height:1.45;min-height:2.9em;max-width:30ch}
+.td .hero .sunbtn:focus-visible{outline-color:var(--blue)}
+.td .hero .sunbtn.lit:focus-visible{outline-color:var(--cream)}
+.td .hero .sunbtn.lit .disc .arc{stroke:var(--cream)}
+.td .hero .sunbtn.lit{color:var(--cream)}
+.td .hero .sunbtn.lit .sunwords{text-shadow:var(--halo)}
+.td .light{position:absolute;inset:0;z-index:1;pointer-events:none;background:radial-gradient(120% 90% at 22% 100%,rgba(255,236,190,.55),rgba(255,236,190,.12) 45%,transparent 70%);opacity:0;transition:opacity .35s ease;mix-blend-mode:soft-light}
+.td.held .light{opacity:1}
+@media (hover: hover) and (pointer: fine){.td .sunbtn:hover .disc{box-shadow:0 0 0 3px rgba(31,38,49,.75)}}
+
+/* ---- the print screens share one grid: head top left, readout, control at the foot ---- */
+.td .jan .lay,.td .cut .lay,.td .sweep .lay{grid-template-columns:minmax(0,1fr) auto;grid-template-rows:auto 1fr auto;column-gap:40px}
+.td .head{grid-column:1;grid-row:1}
+.td .read{grid-column:2;grid-row:1;text-align:right;justify-self:end}
+.td .read .sub{margin-left:auto}
+
+/* ---- 2. January ---- */
+.td .jan .lay{--padR:150px}
+.td .jan .read{grid-column:1;grid-row:2;align-self:end;margin-bottom:28px;text-align:left;justify-self:start}
+.td .jan .read .sub{margin-left:0}
+.td .hint{grid-column:1 / -1;grid-row:3;align-self:end;font:500 15px/1.3 var(--mono);letter-spacing:.04em;text-transform:uppercase;text-shadow:var(--halo)}
+.td .hint .tap{display:none}
+@media (hover: none){.td .hint .tap{display:inline}.td .hint .desk{display:none}}
+.td .jan > canvas.print{cursor:pointer;touch-action:pan-y}
+/* the words over January pass a tap or a click through to the print under them */
+.td .jan .head,.td .jan .read,.td .jan .hint{pointer-events:none}
+.td .dn{position:absolute;font:500 13px/1 var(--mono);transform:translate(-100%,-50%);text-shadow:var(--halo);opacity:.72;font-variant-numeric:tabular-nums}
+.td .dn.on{opacity:1;font-weight:500;color:var(--sun)}
+.td .jan .moon .s{background:var(--cream)}
+.td .jan .moon.f .s{background:none;border-color:var(--cream)}
+.td .jan .moon.n .s,.td .jan .moon.f .s{box-shadow:0 0 6px rgba(10,30,74,.9)}
+.td .ml{position:absolute;font:500 13px/1 var(--mono);letter-spacing:.04em;text-transform:uppercase;transform:translate(-100%,-50%);text-shadow:var(--halo);white-space:nowrap}
+.td .dayhandle{position:absolute;z-index:4;left:0;top:0;width:52px;height:52px;margin:-26px 0 0 -26px;border-radius:50%;cursor:grab;touch-action:none;-webkit-tap-highlight-color:transparent;outline-offset:3px}
+.td .dayhandle .disc{position:absolute;inset:0;width:52px;height:52px;background:radial-gradient(circle,#fff8dc 0 40%,var(--sun) 41% 62%,rgba(255,231,168,0) 72%);box-shadow:0 0 26px rgba(255,231,168,.55)}
+.td .dayhandle.fresh .disc{animation:td-pull 2.4s ease-in-out infinite}
+.td .dayhandle:active{cursor:grabbing}
+@keyframes td-pull{50%{box-shadow:0 0 0 14px rgba(255,231,168,.22),0 0 26px rgba(255,231,168,.55)}}
+
+/* ---- 3. the cut ---- */
+.td .track{grid-column:1 / -1;grid-row:3;align-self:end;display:grid;grid-template-columns:auto 1fr auto;gap:18px;align-items:center;border-radius:40px}
+.td .rail{display:block;position:relative;border-radius:30px}
+.td .rail:has(input:focus-visible){outline:3px solid var(--cream);outline-offset:4px}
+.td input[type=range]{-webkit-appearance:none;appearance:none;display:block;width:100%;height:60px;background:transparent;margin:0;cursor:ew-resize;touch-action:pan-y}
+.td input[type=range]:focus,.td input[type=range]:focus-visible{outline:none}
+.td input[type=range]::-webkit-slider-runnable-track{height:2px;background:var(--cream);box-shadow:var(--halo)}
+.td input[type=range]::-moz-range-track{height:2px;background:var(--cream)}
+.td input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:52px;height:52px;margin-top:-25px;border-radius:50%;border:0;background:radial-gradient(circle,#fff8dc 0 40%,var(--sun) 41% 62%,rgba(255,231,168,0) 72%);box-shadow:0 0 30px rgba(255,231,168,.55)}
+.td input[type=range]::-moz-range-thumb{width:52px;height:52px;border:0;border-radius:50%;background:radial-gradient(circle,#fff8dc 0 40%,var(--sun) 41% 62%,rgba(255,231,168,0) 72%);box-shadow:0 0 30px rgba(255,231,168,.55)}
+.td .track:not(.touched) input[type=range]::-webkit-slider-thumb{animation:td-pull 2.4s ease-in-out infinite}
+.td .track:not(.touched) input[type=range]::-moz-range-thumb{animation:td-pull 2.4s ease-in-out infinite}
+.td .end{background:transparent;border:1.5px solid rgba(244,239,227,.7);color:var(--cream);font:500 14px/1 var(--mono);letter-spacing:.04em;text-transform:uppercase;min-height:44px;padding:0 18px;border-radius:999px;cursor:pointer;white-space:nowrap;background:rgba(10,30,74,.55)}
+.td .end[aria-pressed=true]{background:var(--cream);color:var(--blue);border-color:var(--cream)}
+.td .end:active{transform:translateY(1px)}
+@media (hover: hover) and (pointer: fine){.td .end:hover{border-color:var(--cream)}}
+
+/* ---- 4. the check ---- */
+.td .sweep .lay{grid-template-rows:auto minmax(240px,1fr) auto}
+.td .sweep .foot{grid-column:1 / -1;grid-row:3}
+.td .sweep .disc .arc{stroke:var(--cream)}
+.td .sweep .sunwords{text-shadow:var(--halo)}
+.td .axis{position:absolute;inset:0;z-index:2;pointer-events:none}
+.td .tick{position:absolute;transform:translateX(-50%);font:500 13px/1 var(--mono);letter-spacing:.04em;text-transform:uppercase;text-shadow:var(--halo);white-space:nowrap}
+.td .tick::before{content:"";position:absolute;left:50%;bottom:calc(100% + 6px);width:1px;height:8px;background:var(--cream)}
+.td .rule{position:absolute;width:0;border-left:2px dashed var(--coat)}
+.td .rule span{position:absolute;left:8px;top:-4px;font:500 13px/1 var(--mono);letter-spacing:.04em;text-transform:uppercase;color:var(--coat);text-shadow:var(--halo);white-space:nowrap}
+.td .axcap{position:absolute;font:500 13px/1.3 var(--mono);letter-spacing:.04em;text-transform:uppercase;text-shadow:var(--halo);transform:translateX(-100%);white-space:nowrap}
+
+/* ---- 5. the close ---- */
+.td .close .lay{grid-template-rows:auto 1fr auto}
+.td .cmds{align-self:center;max-width:640px;margin:32px 0}
+.td pre{font:400 16px/1.9 var(--mono);white-space:pre-wrap;overflow-wrap:break-word;text-shadow:var(--halo)}
+.td .cmds .row{display:flex;flex-wrap:wrap;align-items:center;gap:12px 18px;margin-top:18px}
+.td .pill{background:var(--cream);color:var(--blue);border:0;font:500 15px/1 var(--mono);letter-spacing:.04em;text-transform:uppercase;min-height:48px;padding:0 22px;border-radius:999px;cursor:pointer}
+.td .pill:active{transform:translateY(1px)}
+.td .then{font-size:16px;text-shadow:var(--halo)}
+.td .gh{display:inline-flex;align-items:center;min-height:44px;margin-top:14px;font:500 15px/1 var(--mono);letter-spacing:.04em;text-transform:uppercase;text-underline-offset:6px;text-shadow:var(--halo)}
+@media (hover: hover) and (pointer: fine){.td .pill:hover{background:#fff}.td .gh:hover{text-decoration-thickness:2px}}
+.td .credit{max-width:78ch;font-size:16px;line-height:1.6;text-shadow:var(--halo)}
+
+/* the 2D fallback has no mask: the title is set in cream once the objects lift */
+.td.td-flat.lifted .hero .o .g{color:var(--cream);text-shadow:var(--halo)}
+.td.td-flat{--halo:0 0 2px #0a1e4a,0 0 8px #0a1e4a,0 0 18px #0a1e4a,0 0 30px rgba(10,30,74,.9)}
+
+@media (max-width: 760px){
+.td{--padT:66px;--padX:18px;--padR:18px;--padB:calc(3.5rem + 18px)}
+.td .hero .lay{--padX:46px;--padR:44px;--padT:18px}
+.td .title{font-size:22vw;line-height:.84}
+.td .lede{margin-top:18px}
+.td .foot{flex-direction:column;align-items:flex-start;gap:12px}
+.td .hero .foot{gap:0}
+.td .meta{display:none}
+.td .disc{width:76px;height:76px}
+.td .disc svg{width:92px;height:92px}
+.td .mo{left:10px;font-size:12px}
+.td .moon{width:12px;height:12px;margin:-6px 0 0 -6px}
+.td .moon.f .s{border-width:2px}
+.td .key{font-size:12px;gap:6px}
+.td .state{min-height:2.9em}
+.td h2{font-size:38px}
+.td .say{margin-top:12px}
+.td .big{font-size:76px}
+.td .jan .lay,.td .cut .lay,.td .sweep .lay{grid-template-columns:1fr;grid-template-rows:auto auto 1fr auto}
+.td .read,.td .jan .read{grid-column:1;grid-row:2;text-align:left;justify-self:start;align-self:start;margin-top:20px}
+.td .read .sub{margin-left:0}
+.td .jan .lay{--padR:96px}
+.td .hint,.td .track,.td .sweep .foot{grid-row:4}
+.td .sweep .lay{grid-template-rows:auto auto minmax(200px,1fr) auto}
+.td .track{grid-template-columns:1fr 1fr;row-gap:6px}
+.td .track .rail{grid-column:1 / -1;grid-row:1}
+.td .track .end:last-of-type{justify-self:end}
+.td pre{font-size:14px}
+.td .ml{display:none}
+}
+@media (max-width: 380px){
+.td .hero .top{padding-bottom:30px}
+.td .end{padding:0 12px;font-size:13px}
+}
+
+/* ---- Lab fit ---- */
+html:has(#td) body{background:#0a1e4a}
+html:has(#td) .hatch,html:has(#td) details.label,html:has(#td) details.plate{
+  --field:#0a1e4a;--mark:#f4efe3;--mark-muted:#d9d4c6;--accent:#d6db6b;--link:#d6db6b;
+  --line:color-mix(in srgb,#f4efe3 22%,transparent);
+  --line-accent:color-mix(in srgb,#d6db6b 45%,transparent);
+}
+/* while folded the wall label docks in the specimen strip (every screen here is a print with words at its foot) */
+@media (min-width: 721px){
+  html:has(#td) details.label{left:auto;right:var(--space-4);z-index:21}
+  html:has(#td) details.label:not([open]){bottom:.4rem;right:3.75rem}
+  html:has(#td) details.label:not([open]) summary{padding-block:.45rem}
+}
+@media (max-width: 720px){
+  .td .hero .lay{min-height:max(560px,calc(100svh - 3.25rem - 48px))}
+}
+</style>
