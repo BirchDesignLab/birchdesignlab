@@ -53,8 +53,23 @@ html[data-lab-view='wall'] .filter { display: none; }
   max-width: 40rem;
   padding-bottom: var(--space-7);
 }
+/* From 48rem, one piece a row (founder, 12-04-26): the picture about 55% wide, the words beside it, and the sides take
+   turns down the page. The turns count the pieces the filter shows, so a filtered List still alternates. */
 @media (min-width: 48rem) {
-  .catalog { grid-template-columns: repeat(2, minmax(0, 1fr)); max-width: none; }
+  .catalog { max-width: none; }
+  .catalog .card {
+    display: grid; grid-template-columns: minmax(0, 55fr) minmax(0, 45fr);
+    column-gap: var(--space-6); align-items: center;
+  }
+  .catalog .card > .text { margin-top: 0; }
+  .catalog:not([data-filter='experiment']):not([data-filter='study']) .card:nth-child(even of .card),
+  .catalog[data-filter='experiment'] .card:nth-child(even of [data-type='experiment']),
+  .catalog[data-filter='study'] .card:nth-child(even of [data-type='study']) {
+    grid-template-columns: minmax(0, 45fr) minmax(0, 55fr);
+  }
+  .catalog:not([data-filter='experiment']):not([data-filter='study']) .card:nth-child(even of .card) > .text,
+  .catalog[data-filter='experiment'] .card:nth-child(even of [data-type='experiment']) > .text,
+  .catalog[data-filter='study'] .card:nth-child(even of [data-type='study']) > .text { order: -1; }
 }
 .catalog[data-filter='experiment'] .card[data-type='study'],
 .catalog[data-filter='study'] .card[data-type='experiment'] { display: none; }
