@@ -27,16 +27,13 @@ const working = entries.filter((e) => e.data.status === 'live').length;
   {entries.map((entry) => <SpecimenCard entry={entry} level="h2" />)}
 </div>
 
-{/* The Lab's texture and row entrances (src/lib/lab-presentation.ts). At the
-    shipped setting of none and still this draws nothing and fetches nothing. */}
+{/* The Lab's texture and row entrances (src/lib/lab-presentation.ts). At motion 0
+    this fetches nothing; the rows wait for the window by IntersectionObserver, which
+    also sees rows the filter moves. */}
 <script>
-  import { initLabPresentation, refreshEntrances } from '../lib/lab-presentation-client';
+  import { initLabPresentation } from '../lib/lab-presentation-client';
 
   initLabPresentation('.catalog .card');
-  // The filter moves rows without a scroll; look again once it has.
-  document.addEventListener('click', (e) => {
-    if ((e.target as HTMLElement).closest('.filter a')) requestAnimationFrame(refreshEntrances);
-  });
 </script>
 
 {filterable && (

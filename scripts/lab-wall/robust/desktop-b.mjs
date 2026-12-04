@@ -212,12 +212,65 @@ import { URL, errs, ok, wait, shot, watch, context, data, labelOf, rects, dev, s
       await ctx.close();
     }
   }
-  { // the loop: it stops when the tab is hidden, when the list shows and when the wall is scrolled away, and it resumes
+  { // Tab walks the tiles in reading order (top edge, then left edge), on the hang the page made and after the window
+    // crosses into another hang and back (#148)
+    const order = () => page.evaluate(() => {
+      const els = [...document.querySelectorAll('[data-lw=wall] > .lw-tile')];
+      const box = (el) => el.getBoundingClientRect();
+      const seen = els.slice().sort((a, b) => (Math.abs(box(a).top - box(b).top) > 1 ? box(a).top - box(b).top : box(a).left - box(b).left));
+      return { dom: els.map((e) => e.getAttribute('aria-label')), seen: seen.map((e) => e.getAttribute('aria-label')), seenClass: document.querySelector('[data-lw=wall]').classList.contains('lw-seen') };
+    });
+    { // a fresh load: the page hung the tiles in that order already, so the engine moves none and the load fade plays
+      const c2 = await context();
+      const p2 = await c2.newPage();
+      await settle(p2);
+      const moved = await p2.evaluate(() => document.querySelector('[data-lw=wall]').classList.contains('lw-seen'));
+      ok(!moved, 'a fresh load: the engine moved no tile, so the load fade was left to play');
+      await c2.close();
+    }
+    let o = await order();
+    ok(o.dom.join('|') === o.seen.join('|'), `desk 1440: the tiles' DOM (Tab) order is their reading order${o.dom.join('|') === o.seen.join('|') ? '' : ': ' + o.dom.join(', ')}`);
+    for (const [w, h] of [[900, 1100], [390, 844], [1440, 900]]) {
+      await page.setViewportSize({ width: w, height: h });
+      await wait(page, 900);
+      o = await order();
+      ok(o.dom.join('|') === o.seen.join('|'), `after a resize to ${w}: the Tab order is the reading order${o.dom.join('|') === o.seen.join('|') ? '' : ': ' + o.dom.join(', ')}`);
+    }
+    // Tab from the first tile lands on the second in reading order
+    await page.focus(`[aria-label="${o.seen[0]}"]`);
+    await page.keyboard.press('Tab');
+    const next = await page.evaluate(() => document.activeElement?.getAttribute('aria-label'));
+    ok(next === o.seen[1], `Tab from the first tile goes to the next one on the wall (${next})`);
+    await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await wait(page, 300);
+  }
+  { // the loop: it sleeps when the wall is at rest, stops when the tab is hidden, when the list shows and when the wall is
+    // scrolled away, and it resumes (#149). "Runs" is with a tile lit under the mouse: at rest nothing asks for a frame.
     await page.evaluate(() => window.scrollTo(0, 0));
     await wait(page, 500);
     const frames = async (ms) => { const a = await page.evaluate(() => window.__raf); await wait(page, ms); return (await page.evaluate(() => window.__raf)) - a; };
+    await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
+    await page.mouse.move(4, 4);
+    await wait(page, 1200);
+    const atRest = await frames(700);
+    ok(atRest <= 2, `the loop sleeps when the wall is at rest (${atRest} frames in 700ms)`);
+    // a tile with a miniature, whole in the window (a still tile only swells, then rests)
+    const lit = await page.evaluate(() => {
+      const t = [...document.querySelectorAll('.lw-tile')].find((el) => { const r = el.getBoundingClientRect(); return el.querySelector('canvas') && r.top > 0 && r.bottom < innerHeight; });
+      const r = t.getBoundingClientRect();
+      return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+    });
+    await page.mouse.move(lit.x, lit.y, { steps: 4 });
+    await wait(page, 200);
     const running = await frames(600);
-    ok(running >= 10, `the loop runs on the wall (${running} frames in 600ms)`);
+    ok(running >= 10, `the loop runs with a tile lit (${running} frames in 600ms)`);
+    await page.mouse.move(4, 4);
+    await wait(page, 1200);
+    const restAgain = await frames(700);
+    ok(restAgain <= 2, `and sleeps again once the tile has eased back to rest (${restAgain} frames in 700ms)`);
+    await page.mouse.move(lit.x, lit.y, { steps: 4 });
+    await wait(page, 200);
     await page.evaluate(() => {
       Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
       Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
@@ -256,6 +309,9 @@ import { URL, errs, ok, wait, shot, watch, context, data, labelOf, rects, dev, s
     ok(inList <= 2, `the loop sleeps in the List (${inList} frames in 600ms)`);
     await page.click('[data-lw-view=wall]');
     await wait(page, 900);
+    // the click left the mouse on the switch: back over the tile, which wakes it
+    await page.mouse.move(lit.x, lit.y, { steps: 4 });
+    await wait(page, 200);
     const wallAgain = await frames(600);
     ok(wallAgain >= 10, `the loop runs again on the Wall (${wallAgain} frames in 600ms)`);
     // a hidden page with a piece open: the open piece sleeps too, and wakes

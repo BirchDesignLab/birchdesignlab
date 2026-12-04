@@ -56,8 +56,6 @@ export function currentPresentation(): LabPresentation {
 const TEXT = ':scope > .text > *, :scope [data-lab-text] > *';
 const PICTURE = '.thumb, .portal-thumb, [data-lab-thumb]';
 
-let refresh: (() => void) | undefined;
-
 /**
  * Play the entrance on some rows. With `scroll`, each row waits until it is
  * on screen (rows already there go at once); without, they all go now, which
@@ -99,21 +97,23 @@ export async function playEntrance(rows: HTMLElement[], p: LabPresentation, { sc
     rows.forEach((row, i) => build(row).delay(i * stagger * 2).play());
     return;
   }
-  const { ScrollTrigger } = await import('gsap/ScrollTrigger');
-  gsap.registerPlugin(ScrollTrigger);
+  // An IntersectionObserver, not ScrollTrigger: ScrollTrigger keeps an empty animation-frame loop running for as long as
+  // it is enabled (its Safari workaround), so the List spent a frame every vsync forever after the last row came in.
+  // The observer runs nothing between crossings, notices rows the catalog filter moves, and lets go once every row has
+  // played. A row starts when its top passes 90% of the window ('top 90%'); one already scrolled past starts at once.
   const waiting = new Map(rows.map((row) => [row, build(row)]));
-  ScrollTrigger.batch(rows, {
-    start: 'top 90%',
-    once: true,
-    onEnter: (batch) => batch.forEach((row, i) => waiting.get(row as HTMLElement)?.delay(i * stagger * 2).play()),
-  });
-  refresh = () => ScrollTrigger.refresh();
-}
-
-/** Rows moved without a scroll (the catalog filter): look again at which are
-    on screen. Does nothing until an entrance has been set up. */
-export function refreshEntrances() {
-  refresh?.();
+  const seen = new IntersectionObserver((entries) => {
+    const go = entries
+      .filter((e) => e.isIntersecting || (e.boundingClientRect.height > 0 && e.boundingClientRect.bottom <= 0))
+      .map((e) => e.target as HTMLElement);
+    go.forEach((row, i) => {
+      waiting.get(row)?.delay(i * stagger * 2).play();
+      waiting.delete(row);
+      seen.unobserve(row);
+    });
+    if (!waiting.size) seen.disconnect();
+  }, { rootMargin: '0px 0px -10% 0px' });
+  rows.forEach((row) => seen.observe(row));
 }
 
 /** A Lab listing page: wear the current setting and bring the rows in. */
