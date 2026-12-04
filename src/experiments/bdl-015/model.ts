@@ -1,0 +1,407 @@
+/**
+ * BDL-015 Tare: the page's numbers and words. Pure (no DOM), so the page renders its first frame at build time from
+ * the same code the stage runs in the browser.
+ *
+ * Every price, figure and line format here is Tare's own code, ported by scripts/lab/port-tare.mjs into ./tare/. What
+ * is ours is the DEMO data those functions run on: one Opus 5.5 session poured call by call, and one invented fleet
+ * afternoon. The page labels both as demo.
+ *
+ * Facts the fleet leans on (Tare repo):
+ *   tare/skills/lean-manager/SKILL.md: run the manager on Sonnet, send a real ruling to a one-shot Opus subagent; "The
+ *     lean target is a context of about 300k tokens: a fresh session whose state lives in files starts near 100k";
+ *     hand over at a task or wave boundary; the developer merges every PR.
+ *   docs/features/inbox-batcher.md and inbox-batcher/index.tsx: while the manager is idle a lane message is held; the
+ *     held messages go as one digest when the oldest has waited 10 minutes or when 4 are held, and an urgent or
+ *     blocked one delivers at once, taking everything held with it.
+ *   docs/features/sdd.md: a clean task costs 4 agents.
+ */
+import { LIST_PRICES } from './tare/prices.js';
+import { LINE, SCALE, MINUTE, growthPerCall, callsToLine, warmthOf } from './tare/scale.js';
+import { callCost } from './tare/pricing.js';
+import { tok, usd, dur, statusText, nextCallCost, handoffCost } from './tare/format.js';
+import { restText } from './tare/gauge.js';
+import { digestText, bandText, statusText as inboxStatusText, isUrgent } from './tare/inbox.js';
+import { postLine } from './tare/board.js';
+import { FIELDS, OPTION_LINE } from './tare/lane-message.js';
+import { COMMON_ROLES } from './tare/roles.js';
+import { SOURCE } from './tare/source.js';
+
+export { LINE, SCALE, tok, usd, dur, restText, SOURCE };
+
+export const OPUS = 'claude-opus-5-5';
+export const SONNET = 'claude-sonnet-5-5';
+export const HAIKU = 'claude-haiku-5-5';
+type Model = typeof OPUS | typeof SONNET | typeof HAIKU;
+const NAME: Record<Model, string> = { [OPUS]: 'Opus 5.5', [SONNET]: 'Sonnet 5.5', [HAIKU]: 'Haiku 5.5' };
+export const modelName = (m: Model): string => NAME[m];
+
+interface Price { in: number; out: number; read: number }
+const rowOf = (m: string): Price => (LIST_PRICES as unknown as ReadonlyArray<readonly [RegExp, Price]>).find(([re]) => re.test(m))![1];
+/** `$4` or `$0.10`, per million tokens. */
+export const perM = (n: number): string => (n < 1 ? `$${n.toFixed(2)}` : `$${n}`);
+export const rates = (m: Model): Price => rowOf(m);
+
+/* ---------------- core: one Opus 5.5 session, poured call by call ---------------- */
+
+// DEMO: each call's new tokens (written to a 1h cache) and its output are invented; the price of each is Tare's
+// callCost on Tare's price table. 20 calls that end at 309k, past the 300k line.
+const DEMO_CALLS: ReadonlyArray<readonly [number, number]> = [
+  [27_100, 900], [6_200, 1_400], [11_800, 1_100], [9_400, 2_600], [14_200, 900], [21_000, 1_800], [8_300, 700],
+  [17_600, 2_200], [12_400, 1_300], [9_900, 1_600], [24_800, 1_100], [13_100, 2_400], [10_700, 900], [16_300, 1_700],
+  [11_200, 1_200], [19_500, 2_000], [12_900, 800], [15_400, 1_500], [8_800, 1_900], [9_400, 1_100],
+];
+
+export interface Call { n: number; read: number; wrote: number; output: number; ctx: number; cost: number; session: number; status: string; rest: string }
+
+/** A ledger as much as statusText reads of one, for a session with these calls. */
+const glance = (ctx: number, costs: number[], session: number, cacheLeftMs: number) => ({
+  ledger: { engine: { ctxTokens: ctx, costUsd: session, rateLimits: [] }, last: { mainCosts: costs }, totals: { cost: session } },
+  month: null, monthKey: '2026-12', budget: 0, isWorking: false, cacheLeftMs,
+});
+
+export const SESSION: Call[] = (() => {
+  let ctx = 0, session = 0;
+  const costs: number[] = [], ctxs: number[] = [];
+  return DEMO_CALLS.map(([wrote, output], i) => {
+    const read = ctx;
+    const cost = callCost(LIST_PRICES, OPUS, { input_tokens: 0, cache_creation_input_tokens: wrote, cache_read_input_tokens: read, output_tokens: output }, '1h');
+    ctx += wrote + output;
+    session += cost;
+    costs.push(cost); ctxs.push(ctx);
+    return {
+      n: i + 1, read, wrote, output, ctx, cost, session,
+      status: statusText(glance(ctx, costs, session, 60 * MINUTE)),
+      rest: restText(ctx, callsToLine(ctx, growthPerCall(ctxs.slice(-9)))),
+    };
+  });
+})();
+
+export const LAST = SESSION[SESSION.length - 1]!;
+/** The next call on the poured session, warm and cold, and Tare's handoff estimate there. */
+export const NEXT = nextCallCost(LIST_PRICES, OPUS, LAST.ctx, '1h') as { warm: number; cold: number };
+export const HANDOFF = handoffCost(LIST_PRICES, OPUS, LAST.ctx) as number;
+
+/**
+ * The band's alarm rows, in the formats band.tsx documents at its head (JSX there, so written out here):
+ *   over the line                    332k · 32k past the line · Hand off · $0.15 · Compact · Hide
+ *   over the line, the cache cooling 332k · cools in 3:39 · Hand off · $0.15 (cold $2.60) · Compact · Hide
+ */
+export const lineRow = (model: Model, ctx: number): string =>
+  `${tok(ctx)} · ${tok(ctx - LINE)} past the line · Hand off · ${usd(handoffCost(LIST_PRICES, model, ctx))} · Compact · Hide`;
+export const mmss = (ms: number): string => { const s = Math.max(0, Math.round(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+export const coolingRow = (model: Model, ctx: number, leftMs: number): string =>
+  `${tok(ctx)} · cools in ${mmss(leftMs)} · Hand off · ${usd(handoffCost(LIST_PRICES, model, ctx))} (cold ${usd(nextCallCost(LIST_PRICES, model, ctx, '1h').cold)}) · Compact · Hide`;
+
+/** The poured session left idle `minutes` on a one-hour cache: what sits beside the prompt and what the band says. */
+export const idleAt = (minutes: number) => {
+  const left = (60 - minutes) * MINUTE;
+  const warmth = warmthOf(left, '1h') as 'warm' | 'cooling' | 'cold';
+  const beside = warmth === 'warm' ? [`cache ${dur(left)}`, `next ${usd(NEXT.warm)}`] : warmth === 'cooling' ? [`cache ${mmss(left)}`, `cold ${usd(NEXT.cold)}`] : ['cache cold', `cold ${usd(NEXT.cold)}`];
+  const band = warmth === 'warm' ? lineRow(OPUS, LAST.ctx) : warmth === 'cooling' ? coolingRow(OPUS, LAST.ctx, left) : `Cold: the next call writes all ${tok(LAST.ctx)} to the cache again, about ${usd(NEXT.cold)}.`;
+  return { warmth, beside, band, left };
+};
+
+/** The handoff probe, scripts/probes/handoff-fork/RESULTS.md: token counts measured once at 300k; prices are our arithmetic. */
+export const PROBE = (() => {
+  const fork = { read: 288_808, wrote: 13_261, output: 4_551, seconds: 41 };
+  const cold = { read: 56_280, wrote: 245_786, output: 4 };
+  const price = (u: { read: number; wrote: number; output: number }) =>
+    callCost(LIST_PRICES, OPUS, { input_tokens: 0, cache_creation_input_tokens: u.wrote, cache_read_input_tokens: u.read, output_tokens: u.output }, '1h') as number;
+  return { fork: { ...fork, cost: price(fork) }, cold: { ...cold, cost: price(cold) } };
+})();
+
+/* ---------------- flow: the slips, priced against the poured session ---------------- */
+
+/** The README's sample lines, and what each did to the next call on the poured 309k session. */
+export const SLIPS = [
+  { name: 'papercut', what: 'An Edit that missed only by line endings is matched and applied, not retried.', line: 'papercut: old_string differed from the file only in line endings; matched one place and applied it', row: 'a retried Edit', kind: 'skipped' },
+  { name: 'turf', what: 'Another live session touched the file you are about to build on.', line: 'turf: the session on lane-a touched src/a.ts 3m ago in this work tree: re-read it before building on it.', row: 'a build on a stale file, then a redo', kind: 'skipped' },
+  { name: 'checks', what: 'Your tests ran when the turn ended, failed, and started one follow-up turn.', line: 'checks: `npm test` failed (exit 1); follow-up turn 1 of 1 started (it costs tokens you did not type).', row: 'the follow-up turn checks started', kind: 'spent' },
+  { name: 'condense', what: 'A long passing run reaches the model as its head and tail.', line: '... 287 lines left out by tare condense; full output: ~/.claude/tare/condense/<session>/3.txt ...', row: '287 lines kept out of every later call', kind: 'kept' },
+] as const;
+
+/* ---------------- fleet: one DEMO afternoon, 14:00 to 15:00 ---------------- */
+
+export const T0 = Date.UTC(2026, 11, 4, 14, 0);
+export const END = 60;
+export const CHOICE_AT = 40;
+export const HOLD = 10; // inboxBatcherHoldMinutes default
+export const MAX_HELD = 4; // inboxBatcherMaxHeld default
+export type Path = 'handover' | 'keep';
+export const clock = (m: number): string => new Date(T0 + m * MINUTE).toISOString().slice(11, 16);
+const at = (m: number): number => T0 + m * MINUTE;
+
+type Keys = ReadonlyArray<readonly [number, number]>;
+export interface Session { id: string; model: Model; branch: string; keys: Keys; keep?: Keys }
+
+/** Each session's context over the afternoon, in tokens, minute by value. Lanes start near 100k (lean-manager). */
+export const SESSIONS: Session[] = [
+  { id: 'manager', model: SONNET, branch: 'main', keys: [[0, 96e3], [14, 96e3], [14.5, 99e3], [27, 99e3], [27.5, 104e3], [43, 104e3], [43.5, 109e3], [60, 109e3]] },
+  { id: 'lane-a', model: SONNET, branch: 'feat/parser-errors', keys: [[0, 100e3], [9, 128e3], [14.5, 128e3], [38, 196e3], [43.5, 196e3], [57, 240e3], [60, 240e3]] },
+  { id: 'lane-b', model: OPUS, branch: 'feat/cache-key',
+    keys: [[0, 100e3], [17, 138e3], [27.5, 138e3], [40, 285e3], [43.3, 285e3], [43.4, 101e3], [52, 129e3], [60, 129e3]],
+    keep: [[0, 100e3], [17, 138e3], [27.5, 138e3], [40, 285e3], [43.5, 285e3], [48, 309e3], [54, 331e3], [60, 352e3]] },
+  { id: 'lane-c', model: SONNET, branch: 'feat/fixtures', keys: [[0, 100e3], [14, 118e3], [14.5, 118e3], [33, 188e3], [43.5, 188e3], [60, 214e3]] },
+];
+
+const interp = (keys: Keys, m: number): number => {
+  if (m <= keys[0]![0]) return keys[0]![1];
+  for (let i = 1; i < keys.length; i++) {
+    const [b, vb] = keys[i]!;
+    if (m <= b) {
+      const [a, va] = keys[i - 1]!;
+      // a handover is a step: the old session holds its context until the fresh one starts, never anything between
+      if (vb < va - 50e3) return m < b ? va : vb;
+      return va + (vb - va) * ((m - a) / (b - a));
+    }
+  }
+  return keys[keys.length - 1]![1];
+};
+export const ctxAt = (s: Session, m: number, path: Path): number => Math.round(interp(path === 'keep' && s.keep ? s.keep : s.keys, m));
+
+/** The demo shas, 40 hex each, as the lane message's HEAD wants them. */
+const HEAD: Record<string, string> = {
+  'lane-a': '9b2d41c07e6f35a8d1c4e2b7f90a6d3c58e1b4a2',
+  'lane-b': '4e1c9a27b0d35f8e6a1c2d94b7f03e58a6c1d2b9',
+  'lane-c': 'c7f30e9a12b84d6f5e0a39c1d7b2e48f6a90c3d1',
+};
+
+interface Msg { lane: string; state: string; ask: string; options: ReadonlyArray<readonly [string, string]>; evidence: string; reply: string; replyKeep?: string; ruling?: boolean; stamp: readonly [string, string]; stampKeep?: readonly [string, string] }
+export const MSGS: Record<string, Msg> = {
+  a1: { lane: 'lane-a', ask: 'finished, next job', state: 'T3 done: parse errors carry line and column; 31 tests green',
+    options: [['Take T4 next', 'same files; the plan marks it independent of lane-b'], ['Stop here', 'write the handoff now; T4 waits']],
+    evidence: 'docs/plans/parser.md#t3', reply: 'lane-a takes T4.', stamp: ['T4 NEXT', 'lane-a takes T4'] },
+  c1: { lane: 'lane-c', ask: 'blocked', state: 'fixture server will not start; 0 of 12 integration tests ran',
+    options: [['Kill the stale run on port 4102 and retry', 'nothing else uses that port'], ['Move this lane to port 4103', 'one line in the brief']],
+    evidence: 'scripts/scratch/lane-c/server.log', reply: 'lane-c: the port is held by a stale run; kill it and retry.', stamp: ['KILL AND RETRY', 'answered at once'] },
+  b1: { lane: 'lane-b', ask: 'ruling needed', state: 'cache key moved to config; 31 tests green, 1 red (session reuse)',
+    options: [['Key by repo and branch', 'reuse survives a rebase; one migration line'], ['Key by head sha', 'exact, but every commit starts cold']],
+    evidence: 'test/cache.test.ts:88', reply: 'Ruling: key the cache by repo and branch.', ruling: true, stamp: ['RULED', 'repo and branch'] },
+  c2: { lane: 'lane-c', ask: 'push request', state: 'T7 complete through sdd-task: review clean, gate green; 4 agents, budget lean',
+    options: [['Push and open the PR', 'the developer merges'], ['Hold the push', 'T8 first']], evidence: 'git log -1 feat/fixtures', reply: 'Push approved.', stamp: ['PUSH OK', 'you merge'] },
+  a2: { lane: 'lane-a', ask: 'push request', state: 'T3 and T4 complete; 44 tests green',
+    options: [['Push and open the PR', 'the developer merges'], ['Hold the push', 'wait for the cache key']], evidence: 'git log -2 feat/parser-errors', reply: 'Push approved.', stamp: ['PUSH OK', 'you merge'] },
+  b2: { lane: 'lane-b', ask: 'push request', state: 'T5 complete through sdd-task: review clean, gate green; 4 agents, budget lean',
+    options: [['Push, then hand over', 'a task boundary; a fresh lane-b starts from the handoff'], ['Push and keep going', 'T6 on this context']],
+    evidence: 'git log -1 feat/cache-key', reply: 'Push approved. Then write docs/handoffs/12-04-26-lane-b.md and stop.', replyKeep: 'Push approved. Take T6.',
+    stamp: ['PUSH, HAND OVER', 'at the boundary'], stampKeep: ['PUSH, KEEP GOING', 'T6 on 285k'] },
+  b3: { lane: 'lane-b', ask: 'finished, next job', state: 'read docs/handoffs/12-04-26-lane-b.md; T6 done; 12 tests green',
+    options: [['Take T8', 'the next task the plan gives this lane'], ['Stop here', 'nothing else is ready']], evidence: 'docs/plans/parser.md#t6', reply: '', stamp: ['HELD', 'manager asleep'] },
+  a3: { lane: 'lane-a', ask: 'finished, next job', state: 'T3 and T4 merged; T9 is next in the plan',
+    options: [['Take T9', 'same files as T4'], ['Stop here', 'write the handoff now']], evidence: 'docs/plans/parser.md#t9', reply: '', stamp: ['HELD', 'manager asleep'] },
+};
+
+/** One option line, set the way lean-lane-message's template sets ` 1. <option> (recommended): <consequence>`. */
+const optionLine = (i: number, [opt, then]: readonly [string, string]): string =>
+  OPTION_LINE.replace('1.', `${i + 1}.`).replace('<option>', opt).replace(i === 0 ? '<consequence>' : ' (recommended)', i === 0 ? then : '').replace('<consequence>', then);
+
+/** The whole lane message, its fields in the template's order. */
+export const msgText = (key: string): string => {
+  const m = MSGS[key]!;
+  const v: Record<string, string> = { LANE: m.lane, BRANCH: SESSIONS.find((s) => s.id === m.lane)!.branch, HEAD: HEAD[m.lane]!, STATE: m.state, ASK: m.ask, EVIDENCE: m.evidence };
+  return (FIELDS as string[]).map((f) => (f === 'OPTIONS' ? ['OPTIONS:', ...m.options.map((o, i) => optionLine(i, o))].join('\n') : `${f}: ${v[f]}`)).join('\n');
+};
+
+/** When each lane stops and sends its one message. b3 only exists if lane-b handed over. */
+const SENDS: ReadonlyArray<{ t: number; key: string; path?: Path }> = [
+  { t: 9, key: 'a1' }, { t: 14, key: 'c1' }, { t: 17, key: 'b1' }, { t: 33, key: 'c2' }, { t: 38, key: 'a2' }, { t: 40, key: 'b2' },
+  { t: 52, key: 'b3', path: 'handover' }, { t: 57, key: 'a3' },
+];
+const MERGES = [{ t: 47, lane: 'lane-c', branch: 'feat/fixtures' }, { t: 51, lane: 'lane-b', branch: 'feat/cache-key' }, { t: 54, lane: 'lane-a', branch: 'feat/parser-errors' }];
+
+export type Ev =
+  | { t: number; kind: 'brief' }
+  | { t: number; kind: 'msg'; key: string; urgent: boolean }
+  | { t: number; kind: 'wake'; keys: string[]; why: 'urgent' | 'due' | 'full' }
+  | { t: number; kind: 'reply'; keys: string[] }
+  | { t: number; kind: 'handoff' }
+  | { t: number; kind: 'cross' }
+  | { t: number; kind: 'merge'; lane: string; branch: string }
+  | { t: number; kind: 'end' };
+
+/**
+ * The afternoon as events, with inbox-batcher's rule run over the sends: a message is held while the manager sleeps;
+ * the held messages go as one digest when the oldest has waited HOLD minutes or MAX_HELD are held; an urgent one
+ * (isUrgent, Tare's own test) goes at once with everything held. The manager answers each wake half a minute later.
+ */
+export const events = (path: Path): Ev[] => {
+  const out: Ev[] = [{ t: 0, kind: 'brief' }];
+  let held: Array<{ key: string; t: number }> = [];
+  const wake = (t: number, why: 'urgent' | 'due' | 'full') => {
+    const keys = held.map((h) => h.key);
+    out.push({ t, kind: 'wake', keys, why }, { t: t + 0.5, kind: 'reply', keys });
+    held = [];
+  };
+  for (const s of SENDS.filter((x) => !x.path || x.path === path)) {
+    if (held.length && held[0]!.t + HOLD <= s.t) wake(held[0]!.t + HOLD, 'due');
+    const urgent = isUrgent(msgText(s.key)) as boolean;
+    out.push({ t: s.t, kind: 'msg', key: s.key, urgent });
+    held.push({ key: s.key, t: s.t });
+    if (urgent) wake(s.t, 'urgent');
+    else if (held.length >= MAX_HELD) wake(s.t, 'full');
+  }
+  if (held.length && held[0]!.t + HOLD <= END) wake(held[0]!.t + HOLD, 'due');
+  if (path === 'handover') out.push({ t: 43.3, kind: 'handoff' });
+  else {
+    const b = SESSIONS[2]!;
+    let m = CHOICE_AT;
+    while (m < END && ctxAt(b, m, 'keep') <= LINE) m += 0.05;
+    out.push({ t: Math.round(m * 100) / 100, kind: 'cross' });
+  }
+  for (const g of MERGES) out.push({ t: g.t, kind: 'merge', lane: g.lane, branch: g.branch });
+  out.push({ t: END, kind: 'end' });
+  return out.sort((a, b) => a.t - b.t);
+};
+const EVENTS: Record<Path, Ev[]> = { handover: events('handover'), keep: events('keep') };
+export const eventsOf = (path: Path): Ev[] => EVENTS[path];
+
+/* ---------------- lane-b from 14:40: each path priced, call by call (demo arithmetic) ---------------- */
+
+// DEMO arithmetic at list prices, on Tare's callCost: lane-b makes one main call a demo minute while it works, each
+// reading the context it had and writing what it grew by, with 1k of output. On the hand-over path, the handoff is
+// Tare's own estimate (handoffCost), and the fresh lane-b's first call writes its whole 101k start to a cold cache.
+const OUT = 1_000;
+const pathCalls = (path: Path): Array<{ t: number; cost: number }> => {
+  const b = SESSIONS[2]!;
+  const calls: Array<{ t: number; cost: number }> = [];
+  const call = (read: number, wrote: number) =>
+    callCost(LIST_PRICES, OPUS, { input_tokens: 0, cache_creation_input_tokens: Math.max(0, wrote), cache_read_input_tokens: read, output_tokens: OUT }, '1h') as number;
+  if (path === 'keep') {
+    for (let m = 44; m <= END; m++) { const prev = ctxAt(b, m - 1, 'keep'), now = ctxAt(b, m, 'keep'); calls.push({ t: m, cost: call(prev, now - prev - OUT) }); }
+  } else {
+    calls.push({ t: 43.3, cost: handoffCost(LIST_PRICES, OPUS, 285e3) as number });
+    calls.push({ t: 44, cost: call(0, ctxAt(b, 44, 'handover')) });
+    for (let m = 45; m <= END; m++) { const prev = ctxAt(b, m - 1, 'handover'), now = ctxAt(b, m, 'handover'); calls.push({ t: m, cost: call(prev, now - prev - OUT) }); }
+  }
+  return calls;
+};
+const PATH_CALLS: Record<Path, Array<{ t: number; cost: number }>> = { handover: pathCalls('handover'), keep: pathCalls('keep') };
+/** What lane-b has spent since 14:40 at minute m on this path. */
+export const pathSpent = (path: Path, m: number): number => PATH_CALLS[path].filter((c) => c.t <= m).reduce((s, c) => s + c.cost, 0);
+/** lane-b's next call at the end of each path, from a warm cache. */
+export const pathNext = (path: Path): number => nextCallCost(LIST_PRICES, OPUS, ctxAt(SESSIONS[2]!, END, path), '1h').warm as number;
+
+/* ---------------- the whole fleet at one minute ---------------- */
+
+export interface Feed { id: string; model: Model; ctx: number; state: string; next: number; over: boolean; band: string | null }
+export interface Frame {
+  m: number; clock: string; feeds: Feed[]; messages: number; wakes: number; merges: number; mergedBy: string[];
+  held: string[]; awake: boolean; inbox: string; band: string | null; board: string[]; log: string[];
+  last: Ev | null; slip: { head: string; ask: string; text: string; stamp: readonly [string, string] } | null; caption: string;
+  spent: number; pathNext: number;
+}
+
+const heldItem = (key: string, t: number) => ({ key, label: MSGS[key]!.lane, at: at(t), text: msgText(key), urgent: isUrgent(msgText(key)) as boolean });
+
+const stateOf = (id: string, m: number, path: Path, evs: Ev[]): string => {
+  if (id === 'lane-b' && path === 'handover' && m >= 43.3 && m < 46) return 'fresh';
+  const mine = evs.filter((e): e is Extract<Ev, { kind: 'msg' }> => e.kind === 'msg' && MSGS[e.key]!.lane === id);
+  const last = mine[mine.length - 1];
+  if (!last) return 'working';
+  const answered = evs.some((e) => e.kind === 'reply' && e.keys.includes(last.key));
+  if (!answered && MSGS[last.key]!.reply !== '') return last.urgent ? 'blocked' : 'waiting';
+  if (!answered) return 'waiting';
+  return 'working';
+};
+
+const WORDS = ['no', 'one', 'two', 'three', 'four'];
+/** One sentence per event, for a visitor who has never seen a lane message. */
+export const captionOf = (e: Ev | null, path: Path): string => {
+  if (!e || e.kind === 'brief') return '14:00. The manager briefs three lanes, then goes to sleep. Each lane starts near 100k, with its state in files.';
+  switch (e.kind) {
+    case 'msg': {
+      const m = MSGS[e.key]!;
+      if (e.urgent) return `${m.lane} is blocked: it skips the queue and wakes the manager at once.`;
+      if (e.key === 'a1') return 'lane-a finished T3 and sent one message. The manager sleeps on: the message waits.';
+      if (e.key === 'b1') return 'lane-b needs a ruling. Its message waits. The manager sleeps on.';
+      if (e.key === 'c2') return 'lane-c finished T7 and asks to push. The message waits.';
+      if (e.key === 'a2') return 'lane-a asks to push too. Two messages wait. The manager sleeps on.';
+      if (e.key === 'b2') return 'lane-b is at 285k with T5 done: a task boundary, near the line. Your call.';
+      if (e.key === 'b3') return 'The fresh lane-b finished T6 on a small context, and its message waits.';
+      return 'lane-a asks for its next job. It waits for the next digest.';
+    }
+    case 'wake':
+      if (e.why === 'urgent') return 'lane-c is blocked: it skips the queue and wakes the manager at once. lane-a’s waiting message rides along.';
+      return e.keys.length === 1 ? 'Ten minutes up: the manager wakes for lane-b’s message alone.' : `Ten minutes up: ${WORDS[e.keys.length] ?? e.keys.length} messages, one wake.`;
+    case 'reply':
+      if (e.keys.includes('b1')) return 'The ruling goes to a one-shot Opus subagent. The manager itself stays on Sonnet.';
+      if (e.keys.includes('b2')) return path === 'keep' ? 'Pushes approved. lane-b takes T6 on the same context.' : 'Pushes approved. lane-b is told to write its handoff and stop.';
+      return 'One wake, two answers: lane-a takes T4, and lane-c kills the stale run and retries.';
+    case 'handoff': return 'lane-b writes its state to a file and stops. A fresh lane-b starts near 100k and reads that file first.';
+    case 'cross': return 'lane-b crosses the 300k line. Every call now re-reads all of it at Opus prices.';
+    case 'merge':
+      return e.lane === 'lane-c' ? 'You merge lane-c’s pull request. Merging is the one job that stays yours.'
+        : e.lane === 'lane-b' ? 'You merge lane-b’s pull request.' : 'You merge lane-a’s. Three pull requests, all merged by you.';
+    case 'end': return path === 'keep' ? 'lane-b kept going: every call now re-reads 352k at Opus prices.' : 'lane-b handed over: it ends the hour fresh, at 129k.';
+  }
+};
+
+export const frameAt = (m: number, path: Path): Frame => {
+  const evs = eventsOf(path).filter((e) => e.t <= m);
+  let held: Array<{ key: string; t: number }> = [];
+  let messages = 0, wakes = 0, lastWake: Extract<Ev, { kind: 'wake' }> | null = null, lastReply: Extract<Ev, { kind: 'reply' }> | null = null;
+  const mergedBy: string[] = [];
+  for (const e of evs) {
+    if (e.kind === 'msg') { messages++; held.push({ key: e.key, t: e.t }); }
+    if (e.kind === 'wake') { wakes++; lastWake = e; held = held.filter((h) => !e.keys.includes(h.key)); }
+    if (e.kind === 'reply') lastReply = e;
+    if (e.kind === 'merge') mergedBy.push(e.branch);
+  }
+  const now = at(m);
+  const awake = !!lastWake && m - lastWake.t < 1.2;
+  const items = held.map((h) => heldItem(h.key, h.t));
+  const feeds: Feed[] = SESSIONS.map((s) => {
+    const ctx = ctxAt(s, m, path);
+    const state = s.id === 'manager' ? (awake ? 'awake' : 'asleep') : stateOf(s.id, m, path, evs);
+    return { id: s.id, model: s.model, ctx, state, next: nextCallCost(LIST_PRICES, s.model, ctx, '1h').warm as number, over: ctx > LINE, band: ctx > LINE ? lineRow(s.model, ctx) : null };
+  });
+  // the manager's turn for the latest wake, in Tare's formats: the digest's head, get_usage, the one-shot ruling, each reply
+  const log: string[] = [];
+  if (lastWake && m - lastWake.t < 6) {
+    const wakeItems = lastWake.keys.map((k) => heldItem(k, eventsOf(path).find((x) => x.kind === 'msg' && x.key === k)!.t));
+    log.push((digestText(wakeItems, at(lastWake.t)) as string).split('\n\n')[0]!);
+    if (lastWake.keys.includes('b2')) log.push(`get_usage(lane-b): ${tok(285e3)} context`);
+    if (lastReply && lastReply.t >= lastWake.t) for (const k of lastReply.keys) {
+      const g = MSGS[k]!;
+      if (g.ruling) log.push(`Agent(tare:opus-low): one-shot ruling on ${g.lane}'s two options`);
+      log.push(`SendMessage(${g.lane}): ${path === 'keep' && g.replyKeep ? g.replyKeep : g.reply}`);
+    }
+  }
+  const BOARD = [
+    { t: 27.5, at: at(27.5), sessionId: 'm', label: 'manager', branch: 'main', kind: 'ruling', text: 'Key the cache by repo and branch.' },
+    ...(path === 'handover' ? [{ t: 43.3, at: at(43.3), sessionId: 'b', label: 'lane-b', branch: 'feat/cache-key', kind: 'done', text: 'handoff docs/handoffs/12-04-26-lane-b.md' }] : []),
+  ];
+  const board = BOARD.filter((p) => p.t <= m).map((p) => postLine(p, now) as string);
+  // the slip in the printer: the latest message, held or answered, or the handoff
+  const lastEv = evs[evs.length - 1] ?? null;
+  const msgs = evs.filter((e): e is Extract<Ev, { kind: 'msg' }> => e.kind === 'msg');
+  const lastMsg = msgs[msgs.length - 1];
+  let slip: Frame['slip'] = null;
+  const handoff = evs.find((e) => e.kind === 'handoff');
+  if (handoff && m - handoff.t < 3) {
+    slip = { head: `${clock(43.3)} UTC, lane-b hands over`, ask: 'wrote docs/handoffs/12-04-26-lane-b.md', text: 'wrote docs/handoffs/12-04-26-lane-b.md\n\nA fresh lane-b starts near 100k\nand reads it first.', stamp: ['HANDOFF', 'state in a file'] };
+  } else if (lastMsg) {
+    const g = MSGS[lastMsg.key]!;
+    const answered = evs.some((e) => e.kind === 'reply' && e.keys.includes(lastMsg.key));
+    const stamp = answered ? (path === 'keep' && g.stampKeep ? g.stampKeep : g.stamp) : lastMsg.urgent ? (['NOT HELD', 'blocked goes at once'] as const) : (['HELD', 'manager asleep'] as const);
+    slip = { head: `${clock(lastMsg.t)} UTC, from ${g.lane}`, ask: `ASK: ${g.ask}`, text: msgText(lastMsg.key), stamp };
+  }
+  const captionEv = [...evs].reverse().find((e) => e.kind !== 'end' || m >= END) ?? null;
+  return {
+    m, clock: clock(m), feeds, messages, wakes, merges: mergedBy.length, mergedBy,
+    held: held.map((h) => h.key), awake, inbox: inboxStatusText(true, items, HOLD * MINUTE, now) as string,
+    band: items.length ? (bandText(items, HOLD * MINUTE, now) as string) : null,
+    board, log, last: lastEv, slip, caption: captionOf(captionEv, path),
+    spent: m >= CHOICE_AT ? pathSpent(path, m) : 0, pathNext: pathNext(path),
+  };
+};
+
+/* ---------------- seats ---------------- */
+
+const MODEL_OF: Record<string, Model> = { haiku: HAIKU, sonnet: SONNET, opus: OPUS };
+/** The seats a clean sdd-task run fills (docs/features/sdd.md: implementer, verifyHead, reviewer, gate) and the ruler, from COMMON_ROLES. */
+export const SEATS = (['implementer', 'reviewer', 'ruler', 'gate', 'verifyHead'] as const).map((role) => {
+  const r = (COMMON_ROLES as Record<string, { model: string; effort?: string }>)[role]!;
+  const model = MODEL_OF[r.model]!;
+  return { role, model, effort: r.effort ?? null, price: rates(model) };
+});

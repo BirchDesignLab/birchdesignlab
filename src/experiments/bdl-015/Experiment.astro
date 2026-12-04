@@ -1,0 +1,668 @@
+---
+/**
+ * BDL-015, Tare. The showcase page for Tare, our open-source plugin for Claude Code: it prices every call (core),
+ * catches the slips that cost round trips (flow) and runs a manager session over small lanes (fleet).
+ *
+ * Night is a thermal camera and day is thermal paper: Tare's own Thermal look, its palettes ported by
+ * scripts/lab/port-tare.mjs into ./tare/thermal.css. Every price, figure and line format comes from Tare's code in
+ * ./tare/ (same script); the session and the fleet afternoon they run on are demo data, labelled on the page.
+ *
+ * The first frame is rendered here at build time from model.ts and views.ts, so the receipt, the rates, the feeds at
+ * 14:00 and the first slip are on the page with JavaScript off; stage.js takes it from there. Styles are global and
+ * scoped under .tare because stage.js builds markup where Astro's scoped attributes never reach.
+ */
+import '@fontsource/dela-gothic-one/400.css';
+import '@fontsource/vt323/400.css';
+import '@fontsource-variable/public-sans';
+import './tare/thermal.css';
+import {
+  SESSION, LAST, NEXT, HANDOFF, PROBE, SESSIONS, SEATS, OPUS, SONNET, END, CHOICE_AT,
+  frameAt, idleAt, modelName, rates, perM, tok, usd, clock,
+} from './model';
+import { rampCss, topOf } from './heat';
+import { feedHead, feedFoot, feedFallback, stripCss, marks, rowVal, slipHtml, youHtml, pslipHtml, tallyRow } from './views';
+
+const f0 = frameAt(0, 'handover');
+const idle0 = idleAt(8);
+const m0 = marks('handover', false);
+const HERO_BASE = 0.08, FEED_BASE = 0.1;
+const pc = (v: number) => `${(v * 100).toFixed(2)}%`;
+const opus = rates(OPUS), sonnet = rates(SONNET);
+const ticks = [0, 100e3, 200e3, 300e3, 400e3];
+const n = (x: number) => Math.round(x).toLocaleString('en-US');
+const seatRows: Array<[string, string, string | null]> = [
+  ['manager session', SONNET, null],
+  ['ruling, one-shot', OPUS, null],
+  ...SEATS.map((s) => [s.role, s.model, s.effort] as [string, string, string | null]),
+];
+const axis = [0, 15, 30, 45, 60];
+---
+{/* The wall label is fixed over the bottom-left corner; short of a very wide screen it would sit over the page's
+    copy, so it starts folded. Same rule as BDL-012, BDL-013 and BDL-014. */}
+<script is:inline>
+  if (window.innerWidth < 1760) {
+    var trLabel = document.querySelector('details.label');
+    if (trLabel) trLabel.removeAttribute('open');
+  }
+</script>
+
+<div class="tare" id="tare">
+<script is:inline>
+  (function (el) {
+    el.classList.add('tare-js');
+    // on a phone the wall label and the back pill sit above the stage: the hero fills what is left of the screen
+    el.style.setProperty('--tr-top', Math.round(el.getBoundingClientRect().top + window.scrollY) + 'px');
+  })(document.currentScript.parentElement);
+</script>
+
+<!-- ===================== hero: one camera, one session, then four ===================== -->
+<section class="hero" id="tr-hero" aria-label="Introduction">
+  <a class="gh" href="https://github.com/BirchDesignLab/tare">GitHub</a>
+  <div class="hcopy">
+    <p class="h1">One hot session, or <em>a cool fleet.</em></p>
+    <p class="sub">Tare prices every Claude Code call, then helps you split the work.</p>
+  </div>
+  <figure class="cam">
+    <div class="frame" id="tr-frame" role="img" aria-label="Thermal view of one session: empty, on a scale from 0 to 400k tokens with the 300k line marked.">
+      <canvas id="tr-heat" aria-hidden="true"></canvas>
+      <div class="scale" aria-hidden="true" style={`background:${rampCss()}`}>
+        {ticks.map((v) => <i style={`top:${pc(topOf(v, HERO_BASE))}`}>{v ? tok(v) : '0'}</i>)}
+      </div>
+      <div class="lm" aria-hidden="true" style={`top:${pc(topOf(300e3, HERO_BASE))}`}><span>300k line</span></div>
+      <div class="ghost" id="tr-ghost" aria-hidden="true" style={`top:${pc(topOf(LAST.ctx, HERO_BASE))}`}><span>the pour ends here</span></div>
+      <div class="tags" id="tr-tags" aria-hidden="true"></div>
+      <span class="chip" aria-hidden="true">DEMO · {modelName(OPUS)}</span>
+    </div>
+    <figcaption class="legend"><span class="ramp" style={`background:${rampCss('90deg')}`} aria-hidden="true"></span>Height and heat are both context, on Tare's one scale from 0 to 400k tokens. A column that reaches the dashed line glows yellow; past it, white.</figcaption>
+  </figure>
+  <div class="ctl js-only">
+    <button type="button" class="btn" id="tr-pour">Pour one session</button>
+    <button type="button" class="btn line" id="tr-zero" hidden>Start over</button>
+  </div>
+  <div class="read" id="tr-read">
+    <span class="st" id="tr-st">0 of 300k · 300k to the line</span>
+    <span class="rs" id="tr-rs">One press pours a demo session on {modelName(OPUS)} to the line, in about three seconds.</span>
+  </div>
+</section>
+
+<div class="day">
+<!-- ===================== core: every call has a price ===================== -->
+<section class="sec" id="tr-core" aria-labelledby="tr-core-h">
+  <div class="wrap">
+    <h2 id="tr-core-h">Every call has a price</h2>
+    <p class="lead">Core, the first level, prices each model call in a local ledger at list price, and draws the context on one scale with the line at 300k. Here is the poured session as a receipt: what each call read from the cache, what it wrote, and what it cost.</p>
+    <div class="grid2">
+      <div class="receipt">
+        <h3>{SESSION.length} calls, {modelName(OPUS)}</h3>
+        <p class="sm"><span class="demo">DEMO</span> calls. Each price is Tare's own formula on its own table: {perM(opus.in)} per M in, {perM(opus.in * 2)} per M written to a 1h cache, {perM(opus.read)} per M read, {perM(opus.out)} per M out.</p>
+        <table class="calls">
+          <thead><tr><th scope="col">call</th><th scope="col">read</th><th scope="col">wrote</th><th scope="col">out</th><th scope="col">price</th></tr></thead>
+          <tbody>
+            {SESSION.map((c) => <tr class={c.ctx > 300e3 ? 'over' : undefined}><td>{c.n}</td><td>{tok(c.read)}</td><td>{tok(c.wrote)}</td><td>{(c.output / 1000).toFixed(1)}k</td><td>{usd(c.cost)}</td></tr>)}
+          </tbody>
+          <tfoot><tr><td>total</td><td></td><td></td><td></td><td>{usd(LAST.session)}</td></tr></tfoot>
+        </table>
+        <p class="rstatus"><span class="lab">The status entry after the last call:</span>{LAST.status}</p>
+      </div>
+      <div class="idle">
+        <h3>Leave it idle, or hand it off</h3>
+        <p>The same {tok(LAST.ctx)} session on a one-hour cache. Drag to step away from the desk: beside the prompt, the next call's price turns from warm to cold.</p>
+        <input class="range" type="range" id="tr-idle" min="0" max="65" value="8" aria-label="Minutes idle" aria-describedby="tr-idle-out">
+        <div class="ticks" aria-hidden="true"><span style="left:0">0 min</span><span style="left:calc(15px + (100% - 30px) * .4615)">30</span><span style="left:calc(15px + (100% - 30px) * .7692)">50</span><span style="left:calc(15px + (100% - 30px) * .9231)">60</span></div>
+        <div class="beside" id="tr-beside">{idle0.beside.map((b) => <span>{b}</span>)}</div>
+        <p class="bandrow" id="tr-band">{idle0.band}</p>
+        <p class="note" id="tr-idle-out">8 minutes idle. The band's row is printed here as text; in Claude Code its words are buttons. Its Hand off {usd(HANDOFF)} is Tare's estimate: a cache read plus 3k of output.</p>
+        <div class="cut" aria-hidden="true"></div>
+        <h4>Hand off, measured once at 300k</h4>
+        <p>Tare writes the handoff from the warm cache, then a fresh session starts. The repo measured that once, on a real session cut at 300k, against resuming the same session cold.</p>
+        <div class="cmp">
+          <div><b>Hand off from the warm cache</b><span>read {n(PROBE.fork.read)}</span><span>wrote {n(PROBE.fork.wrote)}</span><span>{PROBE.fork.seconds} s</span><span class="big">{usd(PROBE.fork.cost)}</span></div>
+          <div><b>Resume the same session cold</b><span>read {n(PROBE.cold.read)}</span><span>wrote {n(PROBE.cold.wrote)}</span><span aria-hidden="true">&nbsp;</span><span class="big hot">{usd(PROBE.cold.cost)}</span></div>
+        </div>
+        <p class="note">Token counts from <a href="https://github.com/BirchDesignLab/tare/blob/master/scripts/probes/handoff-fork/RESULTS.md">the probe's results</a>, whose own words are "about an eighth". The dollars are our arithmetic at {modelName(OPUS)} list prices; the largest part of the hand-off's is the 13k it wrote.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ===================== flow: the slips ===================== -->
+<section class="sec flow" id="tr-flow" aria-labelledby="tr-flow-h">
+  <div class="wrap roll">
+    <div class="rtext">
+      <h2 id="tr-flow-h">The slips that cost round trips</h2>
+      <p class="lead">Flow, the second level, catches the small mistakes that make the model try again, and prints one line where it caught them. The lines are sample output from Tare's README.</p>
+      <button type="button" class="btn js-only" id="tr-print">Print the next slip <span class="k">3 more</span></button>
+      <div class="tally">
+        <h3>What each slip did to the next call</h3>
+        <ol id="tr-tally" set:html={tallyRow(0)}></ol>
+        <p class="note">Priced on the poured {tok(LAST.ctx)} session: one more call, read from a warm cache, is {usd(NEXT.warm)} at {modelName(OPUS)} list price (Tare's nextCallCost). Demo arithmetic, not a measured saving.</p>
+      </div>
+      <p class="note">radar, fanout, shadow-undo and handoff are in flow too.</p>
+    </div>
+    <div class="printer">
+      <div class="slot" aria-hidden="true"></div>
+      <div class="pile" id="tr-pile"><div class="pslip" set:html={pslipHtml(0)}></div></div>
+    </div>
+  </div>
+</section>
+</div>
+
+<!-- ===================== fleet: four feeds ===================== -->
+<section class="fleet" id="tr-fleet" aria-labelledby="tr-fleet-h">
+  <div class="wrap">
+    <div class="fhead">
+      <h2 id="tr-fleet-h">Four feeds. One manager asleep.</h2>
+      <div>
+        <p class="lead">At the fleet level, one manager session runs a few lanes. Each lane works one task, then stops with one short message. The manager sleeps while messages wait, answers them in one go, and sleeps again. You only merge.</p>
+        <p class="note"><span class="demo">DEMO</span> One invented afternoon in Tare's real formats, on the hero's 300k scale. At 14:40 you choose for lane-b.</p>
+      </div>
+    </div>
+
+    <div class="board" id="tr-board">
+        <div class="choice" id="tr-choice" role="group" aria-labelledby="tr-ch-h" hidden>
+          <h3 id="tr-ch-h" tabindex="-1">lane-b is at 285k, with T5 done</h3>
+          <p>A task boundary, near the line. The manager skill: <q>Hand over at a logical point (task or wave boundary), never mid-task</q>, and its lean target is about 300k. It is soft: the lines are plus or minus 10%.</p>
+          <div class="opts">
+            <button type="button" class="opt" data-path="handover"><b>Hand over now</b><span>State into a file. A fresh lane-b starts near 100k. By 15:00 its next call is <em id="tr-p-h"></em>.</span></button>
+            <button type="button" class="opt keep" data-path="keep"><b>Keep going</b><span>T6 on this context. By 15:00 its next call is <em id="tr-p-k"></em>.</span></button>
+          </div>
+          <p class="note">Play on, and it hands over. Prices are lane-b's next call from a warm cache, {modelName(OPUS)} list price.</p>
+        </div>
+
+      <div class="left">
+        <div class="feeds" id="tr-feeds">
+          {f0.feeds.map((f) => (
+            <div class="feed" data-id={f.id}>
+              <canvas aria-hidden="true"></canvas>
+              <div class="fb" aria-hidden="true" style={feedFallback(f.ctx, FEED_BASE)}></div>
+              <div class="lm" aria-hidden="true" style={`top:${pc(topOf(300e3, FEED_BASE))}`}></div>
+              <div class="h" set:html={feedHead(f)}></div>
+              <div class="f" set:html={feedFoot(f)}></div>
+            </div>
+          ))}
+          <button type="button" class="go js-only" id="tr-go">Play the afternoon<small>14:00 to 15:00, about 16 seconds</small></button>
+          <div class="end" id="tr-end" hidden></div>
+        </div>
+
+        <div class="bar" id="tr-bar">
+          <button type="button" class="btn js-only" id="tr-play">Play</button>
+          <span class="clock" id="tr-clock">{f0.clock}</span>
+          <span class="mini" id="tr-mini">{f0.messages} messages · {f0.wakes} wakes</span>
+          <button type="button" class="btn line js-only" id="tr-rew" hidden>Back to 14:40</button>
+        </div>
+
+        <div class="tl" id="tr-tl" role="slider" tabindex="0" aria-label="Time in the demo afternoon, 14:00 to 15:00" aria-valuemin="0" aria-valuemax="60" aria-valuenow="0" aria-valuetext="14:00, no lane messages yet">
+          <div class="rows">
+            {SESSIONS.map((s, i) => (
+              <>
+                <span class="rn">{s.id}</span>
+                <div class="strip" data-id={s.id} style={`background:${stripCss(s.id, 'handover', s.id === 'lane-b' ? CHOICE_AT : null)}`} set:html={m0[s.id]}></div>
+                <span class="rv" data-id={s.id}>{rowVal(f0.feeds[i]!)}</span>
+              </>
+            ))}
+          </div>
+          <div class="tlo" aria-hidden="true">
+            <div class="mask" id="tr-mask"></div>
+            <div class="cm" style={`left:${pc(CHOICE_AT / END)}`}><span>14:40</span></div>
+            <div class="ph" id="tr-ph"><span id="tr-ph-t">{clock(0)}</span></div>
+          </div>
+          <div class="axis" aria-hidden="true"><span></span><div>{axis.map((m) => <span>{clock(m)}</span>)}</div><span></span></div>
+        </div>
+        <p class="legend"><span class="ramp" style={`background:${rampCss('90deg')}`} aria-hidden="true"></span>Heat is context, 0 to 400k. <span class="key"><i class="k-msg"></i>a lane message <i class="k-wake"></i>the manager wakes <i class="k-pr"></i>you merge</span> <span class="rates">{modelName(SONNET)} {perM(sonnet.in)}, {modelName(OPUS)} {perM(opus.in)} per M input tokens.</span><span class="hint js-only">Drag the rows, or use the arrow keys, to move through the hour.</span></p>
+        <p class="caption" id="tr-cap" aria-live="polite">{f0.caption}</p>
+      </div>
+
+      <div class="side">
+        <div class="counts">
+          <div class="count"><b id="tr-c-msg">{f0.messages}</b><span>lane messages</span></div>
+          <div class="count"><b id="tr-c-wake">{f0.wakes}</b><span>times the manager woke</span></div>
+          <div class="count path" id="tr-c-path" hidden><b id="tr-c-spent">$0.00</b><span>lane-b since 14:40</span></div>
+        </div>
+        <div class="you" id="tr-you" set:html={youHtml(0)}></div>
+        <div class="printer small">
+          <div class="slot" aria-hidden="true"></div>
+          <div class="tslip" id="tr-slip" set:html={slipHtml(f0, false)}></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="honest">
+      <div><h3>The manager reads, never asks</h3><p>It reads each lane's context with get_usage. The skill's own example: a lane said about 50% when get_usage said 29%.</p></div>
+      <div><h3>Blocked goes at once</h3><p>Messages wait up to 10 minutes, or until 4 are held. A blocked or urgent one wakes the manager straight away, and the waiting ones go with it.</p></div>
+      <div><h3>What is not claimed</h3><p>The fleet skills are instructions the model follows or not, and the lines are soft. What a fleet saves is not measured yet.</p></div>
+    </div>
+  </div>
+</section>
+
+<div class="day">
+<!-- ===================== seats ===================== -->
+<section class="sec" id="tr-seats" aria-labelledby="tr-seats-h">
+  <div class="wrap grid2">
+    <div>
+      <h2 id="tr-seats-h">Every seat has a price</h2>
+      <p class="lead">Inside a lane, sdd-task runs each plan task through seats, each on a model picked on purpose. A clean task costs four agents: implementer, reviewer, gate and verifyHead. The ruler joins when a ruling is needed. The manager stays on {modelName(SONNET).split(' ')[0]} and sends a real ruling to a one-shot {modelName(OPUS).split(' ')[0]} subagent.</p>
+    </div>
+    <table class="rate">
+      <caption class="vh">Seats and their list prices per million tokens</caption>
+      <thead><tr><th scope="col">Seat</th><th scope="col">Model, effort</th><th scope="col" class="n">In, per M</th><th scope="col" class="n">Out, per M</th></tr></thead>
+      <tbody>
+        {seatRows.map(([r, m, e]) => { const p = rates(m as typeof OPUS); return <tr><td>{r}</td><td>{modelName(m as typeof OPUS)}{e ? `, ${e}` : ''}</td><td class="n">{perM(p.in)}</td><td class="n">{perM(p.out)}</td></tr>; })}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<!-- ===================== close ===================== -->
+<section class="sec close" id="tr-close" aria-labelledby="tr-close-h">
+  <div class="wrap">
+    <h2 id="tr-close-h">Two lines to install. One to raise the level.</h2>
+    <p class="lead">Start a session and core is on. When you want flow, or the manager and its lanes, raise the level from inside a session.</p>
+    <div class="install">
+      <ol class="term" aria-label="Commands for Tare, in order">
+        <li><code id="tr-c1">claude plugin marketplace add BirchDesignLab/tare</code><button type="button" data-copy="tr-c1">Copy</button></li>
+        <li><code id="tr-c2">claude plugin install tare@tare</code><button type="button" data-copy="tr-c2">Copy</button></li>
+        <li class="in"><code id="tr-c3">/tare level fleet</code><button type="button" data-copy="tr-c3">Copy</button></li>
+      </ol>
+      <div class="vows">
+        <p><b>No server, no telemetry.</b> Its own model calls go through Claude Code and are priced in the ledger.</p>
+        <p><b>No overall saving is claimed.</b> A census of real sessions has not shown a clear win yet. The meter is there so you can measure your own.</p>
+      </div>
+    </div>
+    <p class="note">The first two lines run in a terminal; the third inside a session. <code>/tare</code> says what is on, and why.</p>
+    <div class="cta"><a class="btn" href="https://github.com/BirchDesignLab/tare">View on GitHub</a><a class="btn line" href="https://github.com/BirchDesignLab/tare/blob/master/docs/README.md">Read the docs</a></div>
+    <div class="facts">
+      <div><h3>Needs</h3><ul><li>Claude Code 2.1.331 or later.</li><li>git for radar, turf and shadow-undo; gh is optional.</li><li>Built and checked on Windows 11. macOS and Linux are not checked yet.</li></ul></div>
+      <div><h3>Starts turns you did not type</h3><ul><li>radar's wake-up when a PR or CI you have a stake in has news.</li><li>inbox-batcher's digest, in a manager session.</li><li>checks' follow-up turn, when you set a done command and its tests fail.</li></ul></div>
+      <div><h3>Read more</h3><ul><li><a href="https://github.com/BirchDesignLab/tare/blob/master/docs/features/inbox-batcher.md">inbox-batcher</a>: the held messages and the digest.</li><li><a href="https://github.com/BirchDesignLab/tare/blob/master/docs/features/sdd.md">sdd</a>: the seats, and what is not measured.</li><li><a href="https://github.com/BirchDesignLab/tare/blob/master/tare/skills/lean-manager/SKILL.md">lean-manager</a>: the manager's rules.</li></ul></div>
+    </div>
+  </div>
+</section>
+</div>
+
+<footer class="foot">
+  <div class="wrap"><span>Tare 1.6.1, MIT license.</span><a href="https://github.com/BirchDesignLab/tare">github.com/BirchDesignLab/tare</a></div>
+</footer>
+<p class="vh" id="tr-say" aria-live="polite"></p>
+</div>
+
+<script>
+  import { mount } from './stage.js';
+  mount();
+</script>
+
+<style is:global>
+.tare{
+  --g:var(--n-ground);--g2:var(--n-card);--ink:var(--n-ink);--soft:var(--n-ink-soft);--mut:var(--n-ink-muted);--hair:var(--n-hair);
+  --amb:var(--n-warm);--cool:var(--n-cold);--line:var(--n-danger);--fresh:var(--n-good);
+  --day:var(--d-ground);--paper:var(--d-card);--dink:var(--d-ink);--dsoft:var(--d-ink-soft);--dmut:var(--d-ink-muted);--dhair:var(--d-hair);--red:var(--d-accent);
+  --disp:"Dela Gothic One",Impact,sans-serif;--body:"Public Sans Variable","Public Sans",system-ui,sans-serif;--px:"VT323",Consolas,monospace;
+  --strip:3.5rem;
+  position:relative;background:var(--g);color:var(--ink);font-family:var(--body);font-size:17px;line-height:1.55;-webkit-text-size-adjust:100%;overflow-x:clip;
+}
+.tare *{box-sizing:border-box}
+.tare [hidden]{display:none!important}
+.tare :where(p,ul,ol,h2,h3,h4,figure,table,pre){margin:0}
+.tare a{color:inherit;text-decoration-thickness:1px;text-underline-offset:.2em}
+.tare a:active{opacity:1}
+.tare button{font:inherit;color:inherit}
+.tare img,.tare svg,.tare canvas{max-width:none}
+.tare :focus-visible{outline:3px solid #fff6dc;outline-offset:3px}
+.tare .day :focus-visible{outline-color:var(--dink)}
+.tare .vh{position:absolute!important;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);clip-path:inset(50%);white-space:nowrap}
+.tare:not(.tare-js) .js-only{display:none!important}
+.tare .wrap{width:min(1360px,calc(100% - 48px));max-width:none;margin:0 auto;padding-inline:0}
+.tare h2{font-family:var(--disp);font-weight:400;font-size:clamp(40px,5vw,76px);line-height:.98;margin:0 0 20px;letter-spacing:-.01em;max-width:16ch;text-wrap:balance}
+.tare h3{font-family:var(--disp);font-weight:400;line-height:1.1}
+.tare .lead{font-size:clamp(17px,1.4vw,20px);max-width:62ch;margin:0 0 14px;color:var(--soft)}
+.tare .note{font-size:15px;color:var(--mut);max-width:70ch}
+.tare .demo{display:inline-block;font-family:var(--px);font-size:19px;line-height:1;padding:3px 7px 2px;background:var(--ink);color:var(--g);vertical-align:1px}
+.tare .btn{display:inline-flex;align-items:center;justify-content:center;gap:10px;min-height:52px;padding:0 24px;border-radius:6px;border:0;background:var(--amb);color:#1d0f2e;font-weight:700;font-size:17px;cursor:pointer;text-decoration:none;white-space:nowrap;transition:background-color .16s ease-out,transform .16s ease-out}
+.tare .btn .k{font-family:var(--px);font-size:20px;font-weight:400;opacity:.8}
+.tare .btn.line{background:transparent;color:var(--ink);border:1px solid #6b5f8a}
+.tare .btn[aria-disabled="true"]{opacity:.55;cursor:default}
+@media (hover:hover) and (pointer:fine){.tare .btn:not([aria-disabled="true"]):hover{background:#ffc35a}.tare .btn.line:not([aria-disabled="true"]):hover{background:#241d3d}}
+.tare .btn:not([aria-disabled="true"]):active{transform:translateY(1px)}
+.tare .day{background:var(--day);color:var(--dink)}
+.tare .day .lead{color:var(--dsoft)}
+.tare .day .note{color:var(--dmut)}
+.tare .day .demo{background:var(--dink);color:var(--paper)}
+.tare .day .btn{background:var(--dink);color:var(--paper)}
+.tare .day .btn.line{background:transparent;color:var(--dink);border:1px solid var(--dink)}
+@media (hover:hover) and (pointer:fine){.tare .day .btn:not([aria-disabled="true"]):hover{background:#3a352e}.tare .day .btn.line:not([aria-disabled="true"]):hover{background:#d8cfbd}}
+
+/* ---------- hero ---------- */
+.tare .hero{position:relative;height:100svh;min-height:600px;display:grid;grid-template-columns:minmax(0,.92fr) minmax(0,1.08fr);grid-template-rows:1fr auto auto auto 1fr;
+  grid-template-areas:". cam" "copy cam" "ctl cam" "read cam" ". cam";column-gap:56px;padding:76px max(24px,calc((100% - 1360px)/2)) calc(var(--strip) + 28px);background:var(--g)}
+.tare .gh{position:absolute;right:max(24px,calc((100% - 1360px)/2));top:14px;z-index:3;min-height:44px;display:inline-flex;align-items:center;font-size:15px;color:var(--soft)}
+.tare .hcopy{grid-area:copy}
+.tare .hero .h1{font-family:var(--disp);font-weight:400;font-size:clamp(52px,6vw,96px);line-height:.92;margin:0;letter-spacing:-.015em;text-wrap:balance}
+.tare .hero .h1 em{font-style:normal;color:var(--cool)}
+.tare .hero .sub{font-size:clamp(19px,1.6vw,23px);color:var(--soft);margin:22px 0 0;max-width:30ch}
+.tare .ctl{grid-area:ctl;display:flex;gap:12px;flex-wrap:wrap;margin-top:30px}
+.tare .read{grid-area:read;display:block;margin-top:22px;font-family:var(--px);font-size:22px;line-height:1.15;min-height:96px;max-width:32em;overflow-wrap:anywhere}
+.tare .read .st{display:block;color:var(--ink)}
+.tare .read .rs{display:block;font-size:20px;color:var(--mut);margin-top:6px}
+.tare .read .al{color:#ffc2b3}
+.tare .cam{grid-area:cam;position:relative;display:grid;grid-template-rows:minmax(0,1fr) auto;gap:10px;min-height:0}
+.tare .frame{position:relative;border:1px solid var(--hair);background:#0b0914;overflow:hidden;min-height:0}
+.tare .frame canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.tare .frame .lm{position:absolute;left:0;right:0;border-top:2px dashed var(--line);pointer-events:none}
+.tare .frame .lm span{position:absolute;left:12px;top:6px;font-family:var(--px);font-size:21px;color:#ffb8c4}
+.tare .frame .scale{position:absolute;right:14px;top:0;bottom:0;width:10px;opacity:.95}
+.tare .frame .scale{background-clip:content-box}
+.tare .frame .scale i{position:absolute;right:18px;transform:translateY(-50%);font-family:var(--px);font-style:normal;font-size:18px;color:var(--soft);white-space:nowrap}
+.tare .frame .ghost{position:absolute;left:45%;width:14%;bottom:8%;transform:translateX(-50%);border:2px dashed rgba(198,189,212,.38);border-bottom:0;border-radius:40px 40px 0 0;transition:opacity .3s ease-out}
+.tare .frame .ghost span{position:absolute;left:50%;top:-30px;transform:translateX(-50%);font-family:var(--px);font-size:19px;color:var(--mut);white-space:nowrap}
+.tare .frame .ghost.gone{opacity:0}
+.tare .tags .tag{position:absolute;transform:translate(-50%,-115%);font-family:var(--px);font-size:24px;line-height:1;color:var(--ink);text-shadow:0 1px 0 #000;white-space:nowrap;pointer-events:none}
+.tare .tags .who{position:absolute;bottom:2.2%;transform:translateX(-50%);font-family:var(--px);font-size:19px;color:var(--soft);white-space:nowrap}
+.tare .frame .chip{position:absolute;left:12px;top:10px;font-family:var(--px);font-size:18px;line-height:1;padding:3px 6px 2px;color:var(--g);background:var(--ink)}
+.tare .legend{font-size:14px;color:var(--mut);line-height:1.45}
+.tare .legend .ramp{display:inline-block;width:110px;height:10px;margin-right:10px;vertical-align:0;border:1px solid var(--hair)}
+
+/* ---------- day: core ---------- */
+.tare .sec{padding:140px 0 120px}
+.tare .grid2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:56px;align-items:start;margin-top:36px}
+.tare #tr-seats .grid2,.tare .wrap.grid2{margin-top:0}
+.tare .receipt{background:var(--paper);box-shadow:0 1px 0 var(--dhair),0 18px 34px rgba(60,40,10,.18);padding:22px 22px 26px;position:relative;font-family:var(--px);color:var(--dink)}
+.tare .receipt::after{content:"";position:absolute;left:0;right:0;bottom:-10px;height:10px;background:linear-gradient(135deg,var(--paper) 50%,transparent 50%) 0 0/14px 10px repeat-x,linear-gradient(-135deg,var(--paper) 50%,transparent 50%) 0 0/14px 10px repeat-x}
+.tare .receipt h3{font-size:24px;margin:0 0 4px}
+.tare .receipt .sm{font-family:var(--body);font-size:15px;color:var(--dmut);margin:0 0 12px}
+.tare .calls{width:100%;border-collapse:collapse;font-size:21px;line-height:1.05}
+.tare .calls th{font-weight:400;text-align:right;color:var(--dmut);border-bottom:1px dashed var(--dhair);padding:4px 0}
+.tare .calls td{text-align:right;padding:2px 0}
+.tare .calls th:first-child,.tare .calls td:first-child{text-align:left}
+.tare .calls tr.over td{color:var(--red)}
+.tare .calls tfoot td{border-top:1px dashed var(--dhair);padding-top:6px}
+.tare .rstatus{margin-top:12px;font-size:22px;line-height:1.15;border-top:1px dashed var(--dhair);padding-top:10px;overflow-wrap:anywhere}
+.tare .rstatus .lab{display:block;font-family:var(--body);font-size:14px;color:var(--dmut);margin-bottom:4px}
+.tare .idle{background:var(--paper);padding:24px;box-shadow:0 1px 0 var(--dhair)}
+.tare .idle h3{font-size:26px;margin:0 0 8px}
+.tare .idle h4{font-family:var(--disp);font-weight:400;font-size:21px;line-height:1.15;margin:0 0 8px}
+.tare .idle p{margin:0 0 14px;color:var(--dsoft);font-size:16px}
+.tare .idle .note{color:var(--dmut);font-size:15px}
+.tare .idle a{color:var(--dink)}
+.tare .range{-webkit-appearance:none;appearance:none;display:block;width:100%;height:44px;background:transparent;margin:0;cursor:ew-resize;touch-action:pan-y}
+.tare .range::-webkit-slider-runnable-track{height:8px;border-radius:4px;background:linear-gradient(90deg,var(--d-warm) 0%,var(--d-warm) 75%,var(--d-cooling) 84%,var(--d-cold) 100%)}
+.tare .range::-moz-range-track{height:8px;border-radius:4px;background:linear-gradient(90deg,var(--d-warm) 0%,var(--d-warm) 75%,var(--d-cooling) 84%,var(--d-cold) 100%)}
+.tare .range::-webkit-slider-thumb{-webkit-appearance:none;width:30px;height:30px;margin-top:-11px;border-radius:50%;background:var(--red);border:4px solid var(--paper);box-shadow:0 0 0 2px var(--red)}
+.tare .range::-moz-range-thumb{width:22px;height:22px;border-radius:50%;background:var(--red);border:4px solid var(--paper);box-shadow:0 0 0 2px var(--red)}
+.tare .ticks{position:relative;height:24px;font-family:var(--px);font-size:19px;color:var(--dmut)}
+.tare .ticks span{position:absolute;top:0;transform:translateX(-50%);white-space:nowrap}
+.tare .ticks span:first-child{transform:none}
+.tare .beside{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px}
+.tare .beside span{font-family:var(--px);font-size:26px;padding:3px 10px;border:1px solid var(--dink);color:var(--dink);transition:color .3s ease-out,border-color .3s ease-out}
+.tare .beside span.faded{color:var(--d-cooling);border-color:var(--d-cold)}
+.tare .beside span.redink{color:var(--red);border-color:var(--red)}
+.tare .bandrow{margin:10px 0 8px!important;font-family:var(--px);font-size:21px!important;line-height:1.2;color:var(--dsoft);min-height:52px;overflow-wrap:anywhere}
+.tare .cut{border-top:1px dashed var(--dhair);margin:22px 0 20px}
+.tare .cmp{display:grid;grid-template-columns:1fr 1fr;margin:4px 0 14px;font-family:var(--px);font-size:20px;line-height:1.15}
+.tare .cmp > div{display:flex;flex-direction:column;padding:2px 18px 2px 0}
+.tare .cmp > div + div{padding:2px 0 2px 18px;border-left:1px solid var(--dhair)}
+.tare .cmp b{font-family:var(--body);font-weight:700;font-size:15px;line-height:1.3;margin-bottom:6px}
+.tare .cmp .big{font-family:var(--disp);font-size:36px;line-height:1;margin-top:10px}
+.tare .cmp .hot{color:var(--red)}
+
+/* flow */
+.tare .flow{padding-top:40px}
+.tare .roll{display:grid;grid-template-columns:minmax(0,.9fr) minmax(0,1.1fr);gap:56px;align-items:start}
+.tare .tally{margin:28px 0 18px;background:var(--paper);padding:16px 18px 14px;box-shadow:0 1px 0 var(--dhair);max-width:560px}
+.tare .tally h3{font-size:19px;margin:0 0 8px}
+.tare .tally ol{list-style:none;margin:0 0 10px;padding:0;font-family:var(--px);font-size:20px;line-height:1.15}
+.tare .tally li{display:grid;grid-template-columns:6.2em minmax(0,1fr) auto;gap:10px;padding:5px 0;border-top:1px dashed var(--dhair);align-items:baseline}
+.tare .tally li.enter{animation:tr-row .45s steps(5) both}
+@keyframes tr-row{from{clip-path:inset(0 100% 0 0)}to{clip-path:inset(0 0 0 0)}}
+.tare .tally .n{color:var(--dmut)}
+.tare .tally li.skipped .r,.tare .tally li.skipped .p{text-decoration:line-through;text-decoration-thickness:1px;color:var(--dsoft)}
+.tare .tally li.spent .p{color:var(--red)}
+.tare .tally li.kept .p{color:var(--dmut)}
+.tare .tally .note{font-size:14px}
+.tare .printer .slot{height:22px;border-radius:11px;background:#2a2620;position:relative;z-index:2}
+.tare .pile{margin:-8px 16px 0;display:grid;gap:14px}
+.tare .pslip{background:var(--paper);padding:16px 16px 18px;box-shadow:0 8px 18px rgba(60,40,10,.14)}
+.tare .pslip.new{animation:tr-print .7s steps(7) both}
+@keyframes tr-print{from{clip-path:inset(0 0 100% 0)}to{clip-path:inset(0 0 0 0)}}
+.tare .pslip h3{margin:0 0 2px;font-size:20px}
+.tare .pslip p{margin:0 0 8px;font-size:15px;color:var(--dsoft)}
+.tare .pslip pre{margin:0;font-family:var(--px);font-size:21px;line-height:1.08;white-space:pre-wrap;overflow-wrap:anywhere;border-top:1px dashed var(--dhair);padding-top:8px}
+
+/* ---------- night: four feeds ---------- */
+.tare .fleet{padding:120px 0 120px;border-top:1px solid var(--hair)}
+.tare .fhead{display:grid;grid-template-columns:minmax(0,.9fr) minmax(0,1.1fr);gap:56px;align-items:end}
+.tare .fhead h2{margin:0;font-size:clamp(40px,4.4vw,68px)}
+.tare .fhead .lead{margin-bottom:8px}
+.tare .board{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);grid-template-rows:auto 1fr;column-gap:28px;margin-top:36px;align-items:start}
+.tare .board > .choice{grid-column:2;grid-row:1}
+.tare .board > .left{grid-column:1;grid-row:1 / span 2}
+.tare .board > .side{grid-column:2;grid-row:2}
+.tare .left{position:relative;min-width:0}
+.tare .feeds{position:relative;display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.tare .feed{position:relative;aspect-ratio:16/9;background:#0b0914;overflow:hidden;border:1px solid var(--hair)}
+.tare .feed canvas{position:absolute;inset:0;width:100%;height:100%;display:block;transition:opacity .4s ease-out}
+.tare .feed .fb{position:absolute;left:38%;right:38%;border-radius:30px 30px 0 0;opacity:.85}
+.tare.tare-js .feed .fb{display:none}
+.tare .feed.asleep canvas{opacity:.45}
+.tare .feed .lm{position:absolute;left:0;right:0;border-top:2px dashed var(--line);opacity:.85}
+.tare .feed .h{position:absolute;left:10px;top:8px;right:10px;display:flex;justify-content:space-between;gap:8px;font-family:var(--px);font-size:22px;line-height:1;text-shadow:0 1px 0 #000}
+.tare .feed .h small{font-size:19px;color:var(--soft)}
+.tare .feed .f{position:absolute;left:0;right:0;bottom:0;padding:6px 10px 7px;font-family:var(--px);font-size:20px;line-height:1.1;color:var(--ink);background:linear-gradient(0deg,rgba(11,9,20,.92),rgba(11,9,20,.72));overflow-wrap:anywhere}
+.tare .feed .f b{font-weight:400;margin-left:2px}
+.tare .feed .f .s{display:inline-block;padding:0 6px;border:1px solid rgba(255,255,255,.4);margin-right:6px}
+.tare .feed .f .s.asleep{border-color:var(--cool);color:#c9daf0}
+.tare .feed .f .s.awake{background:#fff0c2;color:#1d0f2e;border-color:#fff0c2}
+.tare .feed .f .s.waiting{border-color:var(--amb);color:#ffd59a}
+.tare .feed .f .s.blocked{border-color:var(--line);color:#ffc2cc}
+.tare .feed .f .s.fresh{border-color:var(--fresh);color:#c9ffe8}
+.tare .feed .f .al{color:#ffd0d8}
+.tare .feed .f .al .d{color:#fff6dc}
+.tare .go{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);z-index:3;display:flex;flex-direction:column;align-items:center;gap:2px;min-height:64px;padding:12px 26px;border:0;border-radius:8px;background:var(--amb);color:#1d0f2e;font-weight:700;font-size:19px;cursor:pointer;box-shadow:0 0 0 6px rgba(11,9,18,.65),0 14px 30px rgba(0,0,0,.5);white-space:nowrap}
+.tare .go small{font-weight:500;font-size:14px;opacity:.8}
+.tare .go::before{content:"";width:0;height:0;border-left:16px solid #1d0f2e;border-top:10px solid transparent;border-bottom:10px solid transparent;margin-bottom:4px}
+@media (hover:hover) and (pointer:fine){.tare .go:hover{background:#ffc35a}}
+.tare .go:active{transform:translate(-50%,calc(-50% + 1px))}
+.tare .end{position:absolute;inset:0;z-index:4;display:flex;flex-direction:column;justify-content:center;gap:10px;padding:clamp(18px,4vw,48px);background:rgba(11,9,18,.9);border:1px solid var(--hair);animation:tr-fade .5s ease-out both}
+@keyframes tr-fade{from{opacity:0}to{opacity:1}}
+.tare .end .t{font-family:var(--px);font-size:30px;line-height:1;color:var(--amb)}
+.tare .end h3{font-size:clamp(24px,2.6vw,38px);line-height:1.08;margin:0;max-width:22ch}
+.tare .end p{margin:0;color:var(--soft);font-size:17px;max-width:46ch}
+.tare .end p.pl{font-family:var(--px);font-size:22px;line-height:1.2;color:var(--ink)}
+.tare .end .acts{display:flex;flex-wrap:wrap;gap:10px;margin-top:8px}
+.tare .bar{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-top:12px}
+.tare .bar .btn{min-width:108px}
+.tare .bar .clock{font-family:var(--px);font-size:36px;line-height:1;min-width:80px}
+.tare .bar .mini{font-family:var(--px);font-size:21px;color:var(--soft);margin-right:auto}
+.tare .tl{position:relative;margin-top:12px;padding:10px 0 4px;cursor:ew-resize;touch-action:pan-y;user-select:none;-webkit-user-select:none;border-radius:4px}
+.tare .tl:focus-visible{outline-offset:4px}
+.tare .rows{display:grid;grid-template-columns:72px minmax(0,1fr) 46px;row-gap:5px;column-gap:10px;align-items:center}
+.tare .rn,.tare .rv{font-family:var(--px);font-size:19px;line-height:1;color:var(--soft);white-space:nowrap}
+.tare .rv{color:var(--ink);text-align:right}
+.tare .strip{position:relative;height:18px;border-radius:2px}
+.tare .mk{position:absolute;top:50%;transform:translate(-50%,-50%);pointer-events:none}
+.tare .mk.msg{width:3px;height:14px;background:var(--ink);box-shadow:0 0 0 1px rgba(0,0,0,.55)}
+.tare .mk.msg.urg{background:var(--line);height:18px}
+.tare .mk.wake{width:5px;height:24px;background:#fff6dc;box-shadow:0 0 6px #fff6dc}
+.tare .mk.ho{font-family:var(--px);font-size:16px;line-height:1;color:#c9ffe8;background:#0d2a22;border:1px solid var(--fresh);padding:1px 4px}
+.tare .mk.ho .sh{display:none}
+.tare .mk.cross{font-family:var(--px);font-size:16px;line-height:1;color:#1d0f2e;background:#fff6dc;padding:1px 4px}
+.tare .mk.pr{width:22px;height:22px;border-radius:50%;border:2px solid #ffd2c6;background:rgba(11,9,18,.7);font-family:var(--disp);font-size:9px;line-height:18px;text-align:center;color:#ffd2c6}
+.tare .mk.unk{top:0;bottom:0;right:0;transform:none;display:flex;align-items:center;font-family:var(--px);font-size:16px;line-height:1;color:var(--soft);padding:0 8px;background:repeating-linear-gradient(-45deg,transparent 0 5px,rgba(243,238,248,.09) 5px 10px)}
+.tare .strip[data-id="lane-b"]{background-repeat:no-repeat}
+.tare .tlo{position:absolute;top:4px;bottom:28px;left:82px;right:56px;pointer-events:none}
+.tare .mask{position:absolute;top:0;bottom:0;right:0;left:0;background:rgba(11,9,18,.55)}
+.tare .cm{position:absolute;top:-4px;bottom:0;width:0;border-left:2px dashed var(--amb)}
+.tare .cm span{position:absolute;bottom:100%;left:-2px;transform:translateX(-50%);font-family:var(--px);font-size:16px;line-height:1;color:var(--amb);background:var(--g);padding:0 3px}
+.tare .ph{position:absolute;top:-8px;bottom:0;left:0;width:2px;margin-left:-1px;background:#fff6dc;box-shadow:0 0 0 1px rgba(0,0,0,.6)}
+.tare .ph span{position:absolute;top:-14px;left:6px;font-family:var(--px);font-size:18px;line-height:1;color:#fff6dc;background:var(--g);padding:0 4px;white-space:nowrap}
+.tare .ph.flip span{left:auto;right:6px}
+.tare .axis{display:grid;grid-template-columns:72px minmax(0,1fr) 46px;column-gap:10px;margin-top:6px}
+.tare .axis div{display:flex;justify-content:space-between;font-family:var(--px);font-size:17px;color:var(--mut)}
+.tare .fleet .legend{margin-top:10px}
+.tare .fleet .legend .key{margin:0 10px 0 4px;white-space:nowrap}
+.tare .fleet .legend .key i{display:inline-block;vertical-align:-2px;margin:0 6px 0 10px}
+.tare .k-msg{width:3px;height:13px;background:var(--ink)}
+.tare .k-wake{width:5px;height:15px;background:#fff6dc}
+.tare .k-pr{width:13px;height:13px;border:2px solid #ffd2c6;border-radius:50%}
+.tare .fleet .legend .hint{margin-left:8px}
+.tare .fleet .legend .rates{white-space:nowrap}
+.tare .feeds{scroll-margin-top:64px}
+.tare .end{scroll-margin-bottom:calc(var(--strip) + 96px)}
+.tare .caption{margin-top:10px;min-height:3em;font-size:clamp(17px,1.35vw,19px);line-height:1.5;color:var(--ink);max-width:60ch}
+.tare .side{display:grid;gap:16px;align-content:start;min-width:0}
+.tare .choice{margin:0 0 14px;background:#1f1830;border:2px solid var(--amb);padding:20px;animation:tr-fade .3s ease-out both}
+.tare .choice h3{font-size:26px;margin:0 0 8px;outline:none}
+.tare .choice p{margin:0 0 14px;color:var(--soft);font-size:16px}
+.tare .choice q{color:var(--ink)}
+.tare .choice .note{margin:12px 0 0;font-size:14px}
+.tare .opts{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.tare .opt{display:flex;flex-direction:column;align-items:flex-start;gap:4px;min-height:64px;padding:12px 14px;border-radius:6px;border:0;background:var(--amb);color:#1d0f2e;text-align:left;cursor:pointer}
+.tare .opt b{font-size:17px;font-weight:700;white-space:nowrap}
+.tare .opt span{font-size:14px;line-height:1.35;opacity:.9}
+.tare .opt em{font-style:normal;font-family:var(--px);font-size:19px}
+.tare .opt.keep{background:transparent;color:var(--ink);border:1px solid #6b5f8a}
+@media (hover:hover) and (pointer:fine){.tare .opt:hover{background:#ffc35a}.tare .opt.keep:hover{background:#241d3d}}
+.tare .counts{display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:10px}
+.tare .count{border:1px solid var(--hair);background:var(--g2);padding:12px 14px}
+.tare .count b{display:block;font-family:var(--disp);font-weight:400;font-size:40px;line-height:1}
+.tare .count span{display:block;font-size:14px;line-height:1.3;color:var(--mut);margin-top:4px}
+.tare .count.path b{font-family:var(--px);font-size:42px}
+.tare .you{display:flex;align-items:center;gap:8px;flex-wrap:wrap;border:1px solid var(--hair);padding:8px 12px;min-height:58px;font-family:var(--px);font-size:22px;color:var(--soft)}
+.tare .you .pr{display:inline-flex;align-items:center;justify-content:center;width:38px;height:38px;border:3px solid #ffd2c6;border-radius:50%;color:#ffd2c6;font-family:var(--disp);font-size:12px}
+.tare .you .yt{color:var(--ink)}
+.tare .printer.small .slot{background:#07060d;border:1px solid var(--hair)}
+.tare .tslip{margin:-8px 14px 0;background:#ebe4d6;color:var(--dink);padding:14px 14px 12px;position:relative}
+.tare .tslip .hd{display:block;font-family:var(--px);font-size:18px;color:var(--dmut);border-bottom:1px dashed var(--dhair);padding-bottom:5px;margin-bottom:8px;padding-right:48%}
+.tare .tslip .ask{font-family:var(--px);font-size:22px;line-height:1.1;margin:0 0 10px;padding-right:46%;min-height:2.2em}
+.tare .tslip .k{color:var(--dmut)}
+.tare .tslip .stamp{position:absolute;right:12px;top:12px;border:3px solid var(--red);color:var(--red);font-family:var(--disp);font-size:16px;line-height:1;padding:7px 9px;transform:rotate(-7deg);mix-blend-mode:multiply;text-align:center;max-width:42%}
+.tare .tslip .stamp small{display:block;font-family:var(--px);font-size:15px;margin-top:3px}
+.tare .more{border-top:1px dashed var(--dhair);padding-top:4px}
+.tare .more summary{display:flex;align-items:center;min-height:44px;font-size:15px;font-weight:600;cursor:pointer;list-style:none;color:var(--dink)}
+.tare .more summary::-webkit-details-marker{display:none}
+.tare .more summary::after{content:"";width:8px;height:8px;margin-left:10px;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(45deg) translateY(-3px)}
+.tare .more[open] summary::after{transform:rotate(-135deg)}
+.tare .more pre{margin:0 0 10px;font-family:var(--px);font-size:19px;line-height:1.08;white-space:pre-wrap;overflow-wrap:anywhere}
+.tare .more .lt{font-size:13px;color:var(--dmut);margin:0 0 4px}
+.tare .mgr{list-style:none;margin:0;padding:0;font-family:var(--px);font-size:18px;line-height:1.15;color:var(--dsoft)}
+.tare .mgr li{margin:0 0 5px;overflow-wrap:anywhere}
+.tare .honest{margin-top:56px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:24px;border-top:1px solid var(--hair);padding-top:22px}
+.tare .honest h3{font-family:var(--body);margin:0 0 6px;font-size:17px;font-weight:700;line-height:1.3}
+.tare .honest p{margin:0;font-size:15.5px;color:var(--mut)}
+
+/* day: seats and close */
+.tare .rate{width:100%;border-collapse:collapse;font-family:var(--px);font-size:24px;margin-top:10px}
+.tare .rate th{font-family:var(--body);font-weight:700;font-size:14px;text-align:left;color:var(--dmut);border-bottom:2px solid var(--dink);padding:8px 10px 6px 0}
+.tare .rate td{border-bottom:1px dashed var(--dhair);padding:8px 10px 6px 0}
+.tare .rate .n{text-align:right}
+.tare .close{border-top:1px solid var(--dhair)}
+.tare .install{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:36px;align-items:center;margin:26px 0 12px}
+.tare .term{list-style:none;margin:0;padding:6px 0;background:var(--paper);box-shadow:0 1px 0 var(--dhair)}
+.tare .term li{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:4px 6px 4px 16px}
+.tare .term li + li{border-top:1px dashed var(--dhair)}
+.tare .term li.in{border-top:2px solid var(--dink)}
+.tare .term code{font-family:var(--px);font-size:23px;overflow-wrap:anywhere}
+.tare .term button{flex:none;min-height:44px;min-width:84px;padding:0 16px;border:1px solid var(--dink);border-radius:6px;background:transparent;font-size:15px;cursor:pointer}
+@media (hover:hover) and (pointer:fine){.tare .term button:hover{background:#ddd5c4}}
+.tare .term button:active{background:var(--dink);color:var(--paper)}
+.tare .vows p{margin:0 0 12px;color:var(--dsoft);font-size:16px}
+.tare .vows b{color:var(--dink)}
+.tare .close .note code{font-family:var(--px);font-size:19px}
+.tare .cta{display:flex;flex-wrap:wrap;gap:12px;margin-top:24px}
+.tare .facts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:24px;margin-top:56px;border-top:1px solid var(--dhair);padding-top:22px}
+.tare .facts h3{font-family:var(--body);margin:0 0 8px;font-size:17px;font-weight:700;line-height:1.3}
+.tare .facts ul{margin:0;padding-left:18px;color:var(--dsoft);font-size:15.5px}
+.tare .facts li{margin:0 0 6px}
+.tare .facts a{color:var(--dink)}
+@media (hover:hover) and (pointer:fine){.tare .day a:hover{color:var(--red)}.tare .gh:hover,.tare .foot a:hover{color:var(--ink)}}
+.tare .foot{background:var(--day);color:var(--dmut);border-top:1px solid var(--dhair);padding:22px 0 calc(var(--strip) + 40px);font-size:14px}
+.tare .foot .wrap{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px}
+.tare .foot a{display:inline-flex;align-items:center;min-height:44px;color:var(--dink)}
+
+@media (max-width: 1000px){
+  .tare .grid2,.tare .roll,.tare .board,.tare .fhead,.tare .install{grid-template-columns:1fr}
+  .tare .board{grid-template-rows:none}
+  .tare .board > .choice,.tare .board > .left,.tare .board > .side{grid-column:1;grid-row:auto}
+  .tare .fhead{gap:14px}
+  .tare .side{margin-top:26px}
+  .tare .honest,.tare .facts{grid-template-columns:1fr}
+}
+@media (max-width: 700px){
+  .tare{--strip:3.25rem}
+  .tare .wrap{width:calc(100% - 32px)}
+  .tare .hero{height:calc(100svh - var(--tr-top, 0px));min-height:520px;grid-template-columns:1fr;grid-template-rows:auto minmax(0,1fr) auto auto;grid-template-areas:"copy" "cam" "read" "ctl";padding:6px 16px calc(var(--strip) + 12px);column-gap:0}
+  .tare .gh{display:none}
+  .tare .hero .h1{font-size:clamp(34px,10vw,44px)}
+  .tare .hero .sub{font-size:16px;margin-top:8px}
+  .tare .cam{margin-top:12px;gap:6px}
+  .tare .legend{font-size:12.5px}
+  .tare .hero .legend .ramp{width:60px;margin-right:6px}
+  .tare .read{min-height:0;margin-top:8px;font-size:18px}
+  .tare .read .rs{font-size:17px;margin-top:2px}
+  .tare .read .rs .ex{display:none}
+  .tare .ctl{margin-top:10px;flex-wrap:nowrap;gap:8px}
+  .tare .ctl .btn{flex:1;padding:0 12px;font-size:16px}
+  .tare .ctl .btn.line{flex:none}
+  .tare .frame .scale i{font-size:16px;right:15px}
+  .tare .frame .lm span{font-size:18px}
+  .tare .tags .tag{font-size:20px}
+  .tare .tags .who{font-size:16px}
+  .tare .sec{padding:84px 0 72px}
+  .tare .flow{padding-top:20px}
+  .tare .calls{font-size:18px}
+  .tare .idle{padding:18px}
+  .tare .cmp{grid-template-columns:1fr}
+  .tare .cmp > div{padding:0 0 12px}
+  .tare .cmp > div + div{padding:12px 0 0;border-left:0;border-top:1px solid var(--dhair)}
+  .tare .tally li{grid-template-columns:1fr auto;gap:2px 10px}
+  .tare .tally .n{grid-column:1 / -1}
+  .tare .fleet{padding:84px 0 72px}
+  .tare .board{margin-top:22px}
+  .tare .left{display:flex;flex-direction:column}
+  .tare .choice{order:-1;padding:16px}
+  .tare .choice h3{font-size:21px}
+  .tare .opts{grid-template-columns:1fr}
+  .tare .feeds{gap:4px}
+  .tare .feed{aspect-ratio:4/3}
+  .tare .feed .h{font-size:18px;left:6px;right:6px;top:5px}
+  .tare .feed .h small{font-size:15px}
+  .tare .feed .f{font-size:16px;padding:4px 6px 5px}
+  .tare .feed .f .s{padding:0 3px;margin-right:3px}
+  .tare .feed .nx,.tare .feed .al .w{display:none}
+  .tare .go{font-size:17px;padding:10px 18px}
+  .tare .end{position:relative;inset:auto;grid-column:1 / -1;padding:16px 14px;margin-top:2px}
+  .tare .end .t{font-size:24px}
+  .tare .end p{font-size:14.5px}
+  .tare .end p.pl{font-size:18px}
+  .tare .end .acts .btn{min-height:44px;padding:0 14px;font-size:15px}
+  .tare .bar{position:sticky;bottom:calc(var(--strip) + 6px);z-index:5;order:3;margin-top:10px;gap:10px;padding:8px 10px;background:rgba(11,9,18,.94);border:1px solid var(--hair);flex-wrap:nowrap}
+  .tare .bar .btn{min-width:84px;min-height:46px;padding:0 14px;font-size:16px}
+  .tare .bar .clock{font-size:28px;min-width:0}
+  .tare .bar .mini{font-size:18px;white-space:nowrap}
+  .tare .bar #tr-rew{display:none}
+  .tare .tl{order:1}
+  .tare .fleet .legend{order:2}
+  .tare .caption{order:4}
+  .tare .rows,.tare .axis{grid-template-columns:52px minmax(0,1fr) 36px;column-gap:6px}
+  .tare .tlo{left:58px;right:42px}
+  .tare .rn,.tare .rv{font-size:16px}
+  .tare .axis div span:nth-child(2n){visibility:hidden}
+  .tare .mk.ho .lg{display:none}
+  .tare .mk.ho .sh{display:inline}
+  .tare .mk.unk{font-size:14px;padding:0 4px}
+  .tare .fleet .legend .key{display:block;margin:4px 0}
+  .tare .fleet .legend .key i:first-child{margin-left:0}
+  .tare .fleet .legend .rates,.tare .fleet .legend .hint{display:block;margin-left:0;white-space:normal}
+  .tare .count b{font-size:32px}
+  .tare .count.path b{font-size:34px}
+  .tare .rate{font-size:19px}
+  .tare .term code{font-size:19px}
+  .tare .term li{padding-left:12px}
+}
+
+/* ---- Lab fit ---- */
+html:has(#tare) body{background:#0b0912}
+html:has(#tare) .hatch,html:has(#tare) details.label,html:has(#tare) details.plate{
+  --field:#0b0912;--mark:#f3eef8;--mark-muted:#c6bdd4;--accent:#ffb02e;--link:#9ec1dc;
+  --line:color-mix(in srgb,#f3eef8 22%,transparent);
+  --line-accent:color-mix(in srgb,#ffb02e 45%,transparent);
+}
+</style>
