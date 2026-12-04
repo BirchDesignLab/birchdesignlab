@@ -151,7 +151,7 @@ export const RESERVE_INLINE = `(function () {
       if (!c) continue;
       var x = gap + c[0] * (cw + gap), y = gap + c[1] * (ch + gap), tw = c[2] * cw + (c[2] - 1) * gap, th = c[3] * ch + (c[3] - 1) * gap;
       t.className = 'lw-tile' + (tw < ${XS_BELOW} ? ' lw-xs' : '') + (tw < ${SM_BELOW} ? ' lw-sm' : '');
-      hung[k].cx = x + tw / 2; hung[k].cy = y + th / 2;
+      hung[k].cx = x + tw / 2; hung[k].cy = y + th / 2; hung[k].row = c[1]; hung[k].col = c[0];
       t.style.left = r2(x) + 'px'; t.style.top = r2(y) + 'px'; t.style.width = r2(tw) + 'px'; t.style.height = r2(th) + 'px';
       hung[k].face.style.height = r2(Math.max(1, th - ${TILE_CAP})) + 'px';
     }
@@ -169,7 +169,7 @@ export const RESERVE_INLINE = `(function () {
       t.setAttribute('tabindex', '0');
       t.style.setProperty('--i', String(i));
       var face = mk('div', 'lw-face');
-      hung.push({ id: row.id, el: t, face: face, cx: 0, cy: 0 });
+      hung.push({ id: row.id, el: t, face: face, cx: 0, cy: 0, row: 1e9, col: i });
       face.appendChild(mk('div', 'lw-veil'));
       var cap = mk('div', 'lw-cap');
       cap.appendChild(mk('span', 'lw-d', row.designation));
@@ -198,7 +198,11 @@ export const RESERVE_INLINE = `(function () {
       hung[i].face.insertBefore ? hung[i].face.insertBefore(im, hung[i].face.firstChild) : hung[i].face.appendChild(im);
     }
   } catch (e) { /* the tiles keep their frames and fade in in catalog order */ }
-  for (i = 0; i < hung.length; i++) w.appendChild(hung[i].el);
+  // On the wall in reading order (top edge, then left edge), so the Tab key walks the mosaic as it is seen (#148); the
+  // engine keeps that order when the hang changes (wall.ts, inReadingOrder). A tile with no cell goes last, in catalog order.
+  var reading = hung.slice();
+  try { reading.sort(function (a, b) { return a.row - b.row || a.col - b.col; }); } catch (e) { reading = hung; }
+  for (i = 0; i < reading.length; i++) w.appendChild(reading[i].el);
   // A click, tap, Enter or Space on a framed tile before the engine is here is remembered on the wall, the last one
   // winning; boot.ts hands it to the engine, which opens that piece as a click after mount would. The engine puts its
   // own handlers on every tile, so once it is live these two stand down and nothing is done twice.

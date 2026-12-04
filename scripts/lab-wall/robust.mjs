@@ -39,6 +39,7 @@ const SUITES = [
   { name: 'late', weight: 72, quick: true, env: { LATE_RUNS: '3' }, what: "a web font that lands after the wall was measured (LATE_RUNS runs per case)" },
   { name: 'held-box', weight: 63, quick: true, env: { LATE_RUNS: '3' }, what: "the held box on every path into the wall view (LATE_RUNS / 2 runs per path)" },
   { name: 'phone', weight: 15, quick: true, what: "a finger on a phone: drag, tap, swipe on the card, close" },
+  { name: 'portal-phone', weight: 24, quick: true, what: "on a phone the Portal tile waits for the visitor: ten seconds with no input, at most one slow step (#346)" },
   { name: 'rest', weight: 69, what: "the wall at rest draws nothing; nothing darkens; a hovered tile wakes with no jump" },
   { name: 'pace', weight: 15, alone: true, what: "the flight keeps its pace at 4x CPU throttle" },
   { name: 'motion-tablet', weight: 36, what: "reduced motion, a tablet with a mouse, the capped wall edges at 1920" },

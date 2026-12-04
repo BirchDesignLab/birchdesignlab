@@ -10,7 +10,8 @@
  *  - a style is written only when its rounded value changes;
  *  - a canvas is resized only when its box (or the pixel ratio) changes;
  *  - the loop sleeps when the tab is hidden, the List shows, or the wall is
- *    scrolled out of view;
+ *    scrolled out of view, and on a wall at rest (nothing awake, flying or easing): every
+ *    event it answers, a picture arriving and a flight landing wake it (wake);
  *  - a tile rests on its rest frame and costs no drawing until it wakes: hovered,
  *    focused, open and played, or the middle tile on a phone. An open piece holds still on its open frame
  *    until the visitor's first input (a move over it, a touch, a press). Once
@@ -409,9 +410,11 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
   let wallInView = true;
   let midCur: Tile | null = null;
   const disposers: Array<() => void> = [];
+  // Every window event the engine answers also wakes the loop (it sleeps once the wall is at rest: see tick).
   const on = <K extends keyof WindowEventMap>(t: Window, type: K, fn: (ev: WindowEventMap[K]) => void, opts?: AddEventListenerOptions) => {
-    t.addEventListener(type, fn, opts);
-    disposers.push(() => t.removeEventListener(type, fn, opts));
+    const h = (ev: WindowEventMap[K]): void => { fn(ev); wake(); };
+    t.addEventListener(type, h, opts);
+    disposers.push(() => t.removeEventListener(type, h, opts));
   };
 
   // ---- pictures for the pieces that draw a page ----
@@ -425,7 +428,7 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
         im = new Image();
         im.decoding = 'async';
         // a resting tile draws its rest frame again once its picture is here
-        im.addEventListener('load', () => { const t = tiles.find((x) => x.e.id === id); if (t) t.need = true; });
+        im.addEventListener('load', () => { const t = tiles.find((x) => x.e.id === id); if (t) { t.need = true; wake(); } });
         im.src = src;
         images.set(id, im);
       }
@@ -455,7 +458,7 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
               pics[n] = im = pic;
               // the piece draws again once a chunk is ready, whether it holds still, plays or eases to rest
               pic.decode().then(
-                () => { if (pics[n] !== pic) return; ready[n] = true; const t = tiles.find((x) => x.e.id === id); if (t) t.need = true; },
+                () => { if (pics[n] !== pic) return; ready[n] = true; const t = tiles.find((x) => x.e.id === id); if (t) { t.need = true; wake(); } },
                 () => { /* a chunk that will not load leaves the page's ground showing in its place */ },
               );
             }
@@ -617,9 +620,27 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
       if (!s.cur) s.cur = { ...s.wall };
       s.need = true;
     }
+    inReadingOrder();
     // The window crossed the phone's width with a piece open: its place moves between the meta line and the pill, and the order it steps in changes.
     if (current && wasPhone !== isPhone) { writeMeta(current); D.count.textContent = placeOf(current); fillPeek(current); }
     if (current) measureBar();
+    wake();
+  }
+  /**
+   * The tiles sit in the wall in reading order (top edge, then left edge), so the Tab key walks the mosaic as it is seen
+   * (#148). The page hung them in that order (reserve.ts); a new hang (the window crossed a width) moves them. A tile moved
+   * in the DOM would start its load fade over, so the fade is put away first (lab-wall.css, .lw-seen): by then it has played.
+   */
+  function inReadingOrder(): void {
+    const want = tiles.slice().sort((a, b) => (Math.abs(a.wall.y - b.wall.y) > 1 ? a.wall.y - b.wall.y : a.wall.x - b.wall.x));
+    const own = new Set<Element>(tiles.map((s) => s.el));
+    const have = Array.from(wallEl.children).filter((el) => own.has(el));
+    if (want.every((s, i) => have[i] === s.el)) return;
+    // the focused tile keeps its focus across the move
+    const focused = document.activeElement;
+    wallEl.classList.add('lw-seen');
+    for (const s of want) wallEl.appendChild(s.el);
+    if (focused instanceof HTMLElement && focused !== document.activeElement && wallEl.contains(focused)) focused.focus({ preventScroll: true });
   }
 
   // ---- pointer ----
@@ -638,10 +659,15 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
   };
   on(window, 'pointerup', release, { passive: true });
   on(window, 'pointercancel', release, { passive: true });
-  const onLeave = (): void => { ptr.in = false; };
+  const onLeave = (): void => { ptr.in = false; wake(); };
   root.addEventListener('pointerleave', onLeave);
   disposers.push(() => root.removeEventListener('pointerleave', onLeave));
   on(window, 'blur', onLeave);
+  // What else the loop reads that no handler here answers: a scroll (a tile coming into view, the phone's middle tile) and focus moving.
+  on(window, 'scroll', () => {}, { passive: true });
+  document.addEventListener('focusin', wake);
+  document.addEventListener('focusout', wake);
+  disposers.push(() => { document.removeEventListener('focusin', wake); document.removeEventListener('focusout', wake); });
 
   // ---- the door: one piece, filling the window ----
   const fullRect = (): Rect => {
@@ -734,6 +760,7 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
     const s = current;
     if (!s || s.played) return;
     s.played = true;
+    wake();
     D.el.classList.add('lw-played');
     if (!chipLive) return;
     chipFrom = { x: ptr.x, y: ptr.y };
@@ -912,6 +939,7 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
     place(s, null);
     if (f.freeze && !left) settle(s, f.shot);
     s.need = true;
+    wake();
     if (s === current) placeChip();
     f.then?.();
   }
@@ -1152,6 +1180,7 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
     endGhosts();
     cancelSwap();
     current = s;
+    wake();
     s.open = true;
     s.leave = false;
     s.v = { sc: 1, dim: 0 };
@@ -1235,6 +1264,7 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
     kill(s);
     endGhosts();
     current = null;
+    wake();
     s.open = false;
     s.played = false;
     dropCapture(s);
@@ -1326,6 +1356,7 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
     n.el.removeAttribute('tabindex');
     n.el.removeAttribute('role');
     current = n;
+    wake();
     for (const t of tiles) t.el.inert = t !== n;
     place(old, full);
     place(n, full);
@@ -1441,6 +1472,7 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
       s.need = true;
     }
     if (midCur && !matches(midCur)) midCur = null;
+    wake();
   }
   if (catalogEl) {
     const mo = new MutationObserver(() => {
@@ -1456,6 +1488,7 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
   const schemeObs = new MutationObserver(() => {
     readTheme();
     for (const s of tiles) s.need = true;
+    wake();
     // the peek's poster is the scheme's own
     if (current) fillPeek(current);
   });
@@ -1469,7 +1502,7 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
     loadMini(s.e.id).then(
       (m) => {
         s.loading = false;
-        if (m) { s.mod = m; s.need = true; if (current === s) fillChip(s, 200); } else breakTile(s);
+        if (m) { s.mod = m; s.need = true; wake(); if (current === s) fillChip(s, 200); } else breakTile(s);
       },
       (err: unknown) => { s.loading = false; console.error(s.e.id, err); breakTile(s); },
     );
@@ -1611,7 +1644,8 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
     raf = 0;
     if (!shouldRun()) return;
     raf = requestAnimationFrame(tick);
-    const dt = Math.min((now - lastNow) / 1000 || 0.016, 0.05);
+    // (a wake from an event in the same frame sets lastNow a hair after this frame's time: never a negative step)
+    const dt = Math.max(0, Math.min((now - lastNow) / 1000 || 0.016, 0.05));
     lastNow = now;
     const vw = root.clientWidth, vh = window.innerHeight;
     const cr = wallEl.getBoundingClientRect(), cw = cr.width, ch = cr.height;
@@ -1638,6 +1672,9 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
     const full = moving ? fullRect() : null;
     const dark = T.dark;
     const kv = 1 - Math.exp(-dt * 8), kh = 1 - Math.exp(-dt * 16);
+    // Anything that asks for another frame: a piece open, a tile flying, awake, easing (its swell, its veil, its picture back
+    // to rest) or owed a draw on screen. With none, the loop stops after this frame and the next event wakes it (wake).
+    let busy = current !== null;
     for (const s of tiles) {
       // ---- geometry: laid out where its state puts it, once (a move between places is a flight, on the compositor) ----
       place(s, full);
@@ -1664,7 +1701,9 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
       // the swell eases in and out in about 180ms (95% there); the filter's sink keeps the slower ease of its veil
       v.sc += (sc - v.sc) * (fx && !matches(s) ? kv : kh); v.dim += (dim - v.dim) * kv;
       if (Math.abs(sc - v.sc) < 0.0002) v.sc = sc;
+      if (Math.abs(dim - v.dim) < 0.002) v.dim = dim;
       if (s.open || s.flight) v.sc = 1;
+      if (v.sc !== sc || v.dim !== dim || s.flight || s.leave) busy = true;
       const tf = 'scale(' + v.sc.toFixed(4) + ')';
       if (tf !== w.tf) { st.transform = tf; w.tf = tf; }
       if (sig(v.dim) !== w.dim) { s.veil.style.opacity = String(sig(v.dim)); w.dim = sig(v.dim); }
@@ -1678,6 +1717,8 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
       // an open piece holds still on its open frame until the visitor's first input (play)
       const awake = s.vis && (hov === s || (s.open ? s.played : !!s.flight) || (s.focus && !current));
       s.awake = awake;
+      // on screen, a tile awake, easing to rest or owed a draw needs the next frame (one off screen draws nothing until it is back)
+      if (s.vis && s.canvas && (awake || s.fade || s.need || (s.mini && !s.atRest))) busy = true;
       // in flight the picture holds the frame it had: no drawing, no resizing until it lands
       if (s.flight?.freeze) continue;
       const W = Math.round(c.w), H = Math.round(faceH);
@@ -1715,6 +1756,7 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
       if (driven && !s.driven) s.mini.enter?.(p, s.clock);
       s.intent = awake;
       s.driven = driven;
+      p.driven = driven;
       if (awake) {
         // the live miniature sits at its rest frame: it plays on from there, no jump
         if (s.atRest) { s.atRest = false; s.mixA = 1; }
@@ -1756,6 +1798,7 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
       }
       s.need = false;
     }
+    if (!busy) stop();
   }
 
   /** The loop runs only when something can be seen: the wall showing, the tab up, the wall on screen or a piece open. */
@@ -1764,8 +1807,13 @@ export function mountWall(opts: MountOptions = {}): WallHandle {
   }
   function start(): void {
     if (raf || !shouldRun()) return;
-    lastNow = performance.now();
     for (const s of tiles) s.need = true;
+    wake();
+  }
+  /** Something the loop reads changed (an input, a scroll, a picture arriving, a flight landing): run it again, if it sleeps. */
+  function wake(): void {
+    if (raf || !shouldRun()) return;
+    lastNow = performance.now();
     raf = requestAnimationFrame(tick);
   }
   function stop(): void {
