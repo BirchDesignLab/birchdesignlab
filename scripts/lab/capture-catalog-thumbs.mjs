@@ -55,6 +55,8 @@ const shots = {
   // The hero with the title in focus (the page's resting state); the field
   // animates for 8s after load, so give it time to settle a little.
   'bdl-014': { url: `${BASE}/lab/bdl-014/`, wait: 2500 },
+  // The hero once the route has drawn itself, stretch by stretch, and its street names are in.
+  'bdl-017': { url: `${BASE}/lab/bdl-017/`, wait: 6000 },
 };
 const want = process.argv.slice(2);
 const ids = want.length ? want : [...Object.keys(shots), 'bdl-011'];

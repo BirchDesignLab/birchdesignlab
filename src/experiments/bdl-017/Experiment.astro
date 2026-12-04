@@ -1,0 +1,630 @@
+---
+/**
+ * BDL-017, Mardi Gras Mambo. The showcase page for the project: every Mardi Gras parade on the Mississippi
+ * Gulf Coast on one phone page that keeps working with no signal. The page follows one route, Biloxi's main
+ * parade route, from the sentence it is written as to the line the project's tracer draws.
+ *
+ * Built from round 2's "Krewe Purple" mockup and the round 3 design pass. Every fact on it comes from the
+ * project repo through scripts/lab/port-mambo.mjs (data/, shots/, route-line.mjs): re-run that, not edits here.
+ *
+ * Server side this renders everything a visitor reads (the route as a drawing, the seven stretches, the route
+ * definition, the season's beads, the offline screens), so the page reads with no script. stage.js only
+ * animates and answers. The street map is one SVG path, rendered once into the page and reused by every map
+ * through <use>, so it never ships twice. Styles are global and scoped under .kr because stage.js draws most of
+ * the maps where Astro's scoped attributes never reach.
+ */
+import '@fontsource/dela-gothic-one/latin-400.css';
+import '@fontsource-variable/archivo/wdth.css';
+import '@fontsource/ibm-plex-mono/latin-400.css';
+import { Image } from 'astro:assets';
+import M from './data/mambo.json';
+import S from './data/streets.json';
+import shotList from './shots/offline-list.png';
+import shotParade from './shots/offline-parade.png';
+import shotDay from './shots/offline-day.png';
+import shotFirst from './shots/offline-first-time.png';
+
+const GH = 'https://github.com/BirchDesignLab/mardiGrasMambo';
+const slug = (s: string) => s.toLowerCase().replace(/[^a-z]+/g, '-');
+const N = M.legs.length;
+
+// dates: the repo's ISO days, read as calendar days (never shifted by a time zone)
+const dayOf = (iso: string) => new Date(iso + 'T12:00:00Z');
+const fmtDate = (iso: string, o: Intl.DateTimeFormatOptions = { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' }) => dayOf(iso).toLocaleDateString('en-US', { ...o, timeZone: 'UTC' });
+const fmtTime = (hm: string | null) => { if (!hm) return null; const [h, m] = hm.split(':').map(Number); return `${((h! + 11) % 12) + 1}:${String(m).padStart(2, '0')} ${h! < 12 ? 'am' : 'pm'}`; };
+
+// ---- the route, in metres on the map's box ----
+type Pt = [number, number];
+const line = M.line as Pt[];
+const rb = line.reduce((b, [x, y]) => ({ x0: Math.min(b.x0, x), y0: Math.min(b.y0, y), x1: Math.max(b.x1, x), y1: Math.max(b.y1, y) }), { x0: 1e9, y0: 1e9, x1: -1e9, y1: -1e9 });
+const d = (pts: Pt[]) => pts.map(([x, y], i) => (i ? 'L' : 'M') + x.toFixed(1) + ' ' + y.toFixed(1)).join('');
+// the drawing the page shows before any script: the route centred, wide, streets around it
+const padX = (rb.x1 - rb.x0) * 0.12, padY = (rb.y1 - rb.y0) * 0.5;
+const staticBox = `${(rb.x0 - padX).toFixed(0)} ${(rb.y0 - padY).toFixed(0)} ${(rb.x1 - rb.x0 + padX * 2).toFixed(0)} ${(rb.y1 - rb.y0 + padY * 2).toFixed(0)}`;
+const glyphBox = `${(rb.x0 - 40).toFixed(0)} ${(rb.y0 - 40).toFixed(0)} ${(rb.x1 - rb.x0 + 80).toFixed(0)} ${(rb.y1 - rb.y0 + 80).toFixed(0)}`;
+
+// ---- the definition, line by line: start, "legs": [, seven legs, ] } ----
+const q = (s: string) => `<span class="s">"${s}"</span>`, k = (s: string) => `<span class="k">"${s}"</span>`;
+const codeLines: Array<{ html: string; step: number | null; ind: string }> = [
+  { ind: '', html: `{ ${k('start')}: { ${k('street')}: ${q(M.def.start.street)}, ${k('cross')}: ${q(M.def.start.cross)} },`, step: 0 },
+  { ind: '  ', html: `${k('legs')}: [`, step: null },
+  ...M.legs.map((l, i) => ({ ind: '    ', html: `{ ${k('along')}: ${q(l.along)}, ${k('to')}: ${q(l.to)} }${i < N - 1 ? ',' : ''}`, step: i + 1 })),
+  { ind: '  ', html: '] }', step: null },
+];
+
+// ---- the season: 26 beads, each on its date ----
+type Row = (typeof M.season)[number];
+const S0 = M.season[0]!.date, S1 = M.season.at(-1)!.date;
+const days = Math.round((+dayOf(S1) - +dayOf(S0)) / 864e5) + 1;
+const dayIx = (iso: string) => Math.round((+dayOf(iso) - +dayOf(S0)) / 864e5);
+const kind = (r: Row) => (r.status === 'confirmed' ? 'c' : r.status === 'reported' ? 'r' : 's');
+const statusWords = (r: Row) => (r.status === 'confirmed' ? 'date confirmed' : r.status === 'reported' ? 'expected, reported by a source' : 'expected, worked out from its usual slot');
+const onRoute = new Set(M.two.map((p) => p.id));
+const beadLabel = (r: Row) => `${r.name}, ${r.city}, ${fmtDate(r.date, { weekday: 'short', month: 'short', day: 'numeric' })}: ${statusWords(r)}${onRoute.has(r.id) ? '. Walks this route' : ''}`;
+const byDay = new Map<string, Array<{ r: Row; i: number }>>();
+M.season.forEach((r, i) => { if (!byDay.has(r.date)) byDay.set(r.date, []); byDay.get(r.date)!.push({ r, i }); });
+// the wide strand: one column per day, beads hanging from the string on their day
+const strandDays = [...byDay.entries()].map(([iso, rows]) => ({ iso, x: ((dayIx(iso) + 0.5) / days) * 100, rows, dow: dayOf(iso).getUTCDay() }));
+const weekends: Array<{ x: number; w: number }> = [];
+for (let i = 0; i < days; i++) { const dow = (dayOf(S0).getUTCDay() + i) % 7; if (dow === 6) weekends.push({ x: (i / days) * 100, w: (Math.min(2, days - i) / days) * 100 }); }
+if (dayOf(S0).getUTCDay() === 0) weekends.unshift({ x: 0, w: (1 / days) * 100 });
+const months = [{ x: 0, t: fmtDate(S0, { month: 'short' }) }, ...Array.from({ length: days }, (_, i) => i).filter((i) => new Date(+dayOf(S0) + i * 864e5).getUTCDate() === 1).map((i) => ({ x: (i / days) * 100, t: new Date(+dayOf(S0) + i * 864e5).toLocaleDateString('en-US', { month: 'short', timeZone: 'UTC' }) }))];
+const maxStack = Math.max(...strandDays.map((s) => s.rows.length));
+// the phone strand: a calendar, Sunday to Saturday, a week a row, beads stacked in their day
+const calStart = new Date(+dayOf(S0) - dayOf(S0).getUTCDay() * 864e5);
+const calWeeks = Math.ceil((dayIx(S1) + dayOf(S0).getUTCDay() + 1) / 7);
+const calCells = Array.from({ length: calWeeks * 7 }, (_, j) => {
+  const dt = new Date(+calStart + j * 864e5), iso = dt.toISOString().slice(0, 10);
+  return { iso, n: dt.getUTCDate(), inSeason: iso >= S0 && iso <= S1, wk: j % 7 === 0 || j % 7 === 6, rows: byDay.get(iso) ?? [], first: dt.getUTCDate() === 1 || j === 0 };
+});
+const conf = M.season.filter((r) => r.status === 'confirmed').length;
+const rep = M.season.filter((r) => r.status === 'reported').length;
+const slot = M.season.filter((r) => r.fromSlot).length;
+const towns = new Set(M.season.map((r) => r.city)).size;
+const checked = M.checked.map((c) => fmtDate(c, { month: 'short', day: 'numeric' }));
+
+// ---- the offline run ----
+const SHOTS: Record<string, { src: ImageMetadata; alt: string; name: string }> = {
+  'offline-list': { src: shotList, name: 'List', alt: "The project's parade list, opened with the server stopped: 26 parades in 14 towns, Sat, Jan 2 to Sun, Feb 14, with The King's Parade first." },
+  'offline-parade': { src: shotParade, name: 'Parade', alt: "The King's Parade page, opened with the server stopped: Sat, Jan 2, 2027 at 2:00 pm, the usual time, labelled Expected, with last season's sources." },
+  'offline-day': { src: shotDay, name: 'Day', alt: 'The day page for Sat, Jan 30, 2027, opened with the server stopped: 6 parades in 6 towns on one timeline.' },
+  'offline-first-time': { src: shotFirst, name: 'First-timer', alt: 'The first-timer card, opened with the server stopped: what to bring, and the words you will hear.' },
+};
+const O = M.offline;
+const built = fmtDate(O.built.slice(0, 10), { month: 'short', day: 'numeric', year: 'numeric' });
+const shotWhen = fmtDate(M.shotDate!, { month: 'short', day: 'numeric', year: 'numeric' });
+const two = M.two.map((p) => ({ ...p, when: `${fmtDate(p.date)}${p.time ? ', ' + fmtTime(p.time) : ', time not stated'}`, checkedT: fmtDate(p.checked, { month: 'short', day: 'numeric', year: 'numeric' }) }));
+---
+{/* The wall label is fixed over the bottom-left corner: below a very wide screen it starts folded, as on
+    BDL-012, 013 and 014, and stage.js keeps the page's bottom-left blocks clear of it either way. */}
+<script is:inline>
+  if (window.innerWidth < 1760) {
+    var krLabel = document.querySelector('details.label');
+    if (krLabel) krLabel.removeAttribute('open');
+  }
+</script>
+
+<div class="kr" id="kr">
+<script is:inline>(function(r){r.classList.add('kr-js');r.style.setProperty('--kr-top',(r.getBoundingClientRect().top+window.scrollY)+'px');})(document.currentScript.parentElement);</script>
+
+{/* the street map, once: every map on the page draws it through <use> */}
+<svg class="kr-defs" width="0" height="0" aria-hidden="true" focusable="false">
+  <defs>
+    <path id="kr-streets" d={S.all} fill="none" vector-effect="non-scaling-stroke" stroke-linecap="round" />
+    {Object.entries(S.hi).map(([name, path]) => <path id={`kr-hi-${slug(name)}`} d={path} fill="none" vector-effect="non-scaling-stroke" stroke-linecap="round" />)}
+  </defs>
+</svg>
+
+<!-- ===================== hero: the route draws itself; a street starts the walk there ===================== -->
+<section class="hero" id="kr-hero" aria-labelledby="kr-h-hero">
+  <svg class="map nojs" viewBox={staticBox} preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+    <use href="#kr-streets" stroke="#46296d" stroke-width="1.3" />
+    <path d={d(line)} fill="none" stroke="#f5c842" stroke-width="10" vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-linecap="round" />
+  </svg>
+  <svg class="map" id="kr-heroMap" role="group" aria-label="Biloxi's main parade route on the downtown street map. Each street on it starts the walk at that stretch."></svg>
+  <div class="top"><b class="wm">Mardi Gras <i>Mambo</i></b><a href={GH}>GitHub</a></div>
+  <h2 class="h-hero" id="kr-h-hero">Along this street <span>to that one.</span></h2>
+  <div class="band" aria-hidden="true"></div>
+  <div class="copy bl">
+    <p>Every Mardi Gras parade on the Mississippi Gulf Coast, on one phone page that works with no signal. Each route starts as a sentence.</p>
+    <a class="btn" href="#kr-parade" id="kr-walk">Walk Biloxi's route</a>
+    <p class="hint js-only">Or pick a street on the map to start there.</p>
+    <small>Not live yet: built and tested, aiming for the first parade of 2027, expected Sat, Jan 2.</small>
+  </div>
+  <div class="beads" aria-hidden="true"></div>
+</section>
+
+<!-- ===================== the walk: scroll or Next draws one stretch at a time ===================== -->
+<section class="parade" id="kr-parade" aria-labelledby="kr-h-parade">
+  <h2 class="vh" id="kr-h-parade">Walk Biloxi's route, one street at a time</h2>
+  <div class="sticky">
+    <svg class="map" id="kr-paradeMap" aria-hidden="true"></svg>
+    <div class="ov-top" aria-live="polite">
+      <p class="lab" id="kr-pLab"></p>
+      <p class="ld" id="kr-pLead">Start at</p>
+      <p class="street" id="kr-pStreet">{M.def.start.street}</p>
+      <p class="to" id="kr-pTo">and {M.def.start.cross}</p>
+      <p class="span" id="kr-pSpan">The corner the route starts from</p>
+    </div>
+    <div class="codecard" id="kr-code">
+      <p class="cap"><code>biloxi-main</code> in <code>data/route-defs.json</code>, its start and legs. <span class="js-only">Press a line to walk there.</span></p>
+      <ol class="code" aria-label="The route as written in data/route-defs.json">
+        {codeLines.map((c, i) => (
+          <li data-line={i} data-step={c.step ?? ''} class={c.step === 0 ? 'on' : c.step === 1 ? 'near' : ''}>{c.step === null
+            ? <span class="ln plain"><span class="ind">{c.ind}</span><Fragment set:html={c.html} /></span>
+            : <button type="button" class="ln" data-step={c.step} tabindex={c.step === 0 ? 0 : -1} aria-label={c.step === 0 ? `The start: ${M.def.start.street} and ${M.def.start.cross}` : `Stretch ${c.step}: along ${M.legs[c.step - 1]!.along} to ${M.legs[c.step - 1]!.to}`}><span class="ind">{c.ind}</span><Fragment set:html={c.html} /></button>}</li>
+        ))}
+      </ol>
+    </div>
+    <div class="card bl" id="kr-card">
+      <div class="whyrow">
+        <p class="why" id="kr-pWhy">In OpenStreetMap a street is a chain of points, and two streets meet where they share one. The start is the point {M.def.start.street} and {M.def.start.cross} share.</p>
+        <button type="button" class="whytog" id="kr-whytog" aria-expanded="false" aria-controls="kr-pWhy">Why</button>
+      </div>
+      <div class="phonecode" id="kr-phonecode" aria-hidden="true"></div>
+      <div class="metrics"><span>Points on this stretch<b id="kr-pPts">1</b></span><span>This stretch<b id="kr-pLeg">0.00 mi</b></span><span id="kr-sumWrap"><em id="kr-sumLab">So far</em><b id="kr-pSum">0.00 mi</b></span></div>
+      <p class="cardcredit">Streets &copy; OpenStreetMap contributors, ODbL</p>
+    </div>
+    <div class="ctl js-only"><button class="btn ghost" id="kr-prev" type="button" aria-disabled="true">Back</button><button class="btn" id="kr-next" type="button">Walk the first street</button></div>
+    <p class="scrollhint js-only">Scroll, or press Next, to walk one street at a time.</p>
+    <span class="credit">Streets &copy; OpenStreetMap contributors, ODbL</span>
+  </div>
+  <ol class="stretches" aria-label="The route's seven stretches">
+    <li>Start at {M.def.start.street} and {M.def.start.cross}.</li>
+    {M.legs.map((l, i) => <li>Stretch {i + 1}: along {l.along} to {l.to}, {l.miles.toFixed(2)} miles, {M.spans[i]}.</li>)}
+    <li>The whole route: {M.lengthMiles.toFixed(2)} miles, {line.length} points.</li>
+  </ol>
+</section>
+
+<!-- ===================== change one word: the real tracer, here ===================== -->
+<section class="change" id="kr-change" aria-labelledby="kr-h-change">
+  <svg class="map" id="kr-liveMap" role="img" aria-label="The route traced again with the chosen street as the end of its last stretch"></svg>
+  <div class="ov">
+    <h2 id="kr-h-change">Change one word.</h2>
+    <p class="sentence"><span class="fix">&hellip;then along {M.legs.at(-1)!.along} to</span></p>
+    <label for="kr-to" class="vh">The street the last stretch ends at</label>
+    <div class="selwrap"><select id="kr-to">{M.options.map((o) => <option value={o.name} selected={o.name === M.legs.at(-1)!.to}>{o.name}</option>)}</select><span class="sizer" id="kr-sizer" aria-hidden="true"></span></div>
+    <p class="try">Pick another street that {M.legs.at(-1)!.along} meets, and the tracer runs again, here.</p>
+    <div class="note">The project's own <code>lib/route-line.mjs</code>, copied unchanged, on the 2026 street data for downtown Biloxi. It does not read one-way rules and cannot know a route changed this year, so every new line starts unreviewed until someone who knows the route checks it.<span class="ncredit">Streets &copy; OpenStreetMap contributors, ODbL</span><button class="btn ghost js-only" id="kr-back" type="button" aria-disabled="true">Back to the real route</button></div>
+  </div>
+  <div class="out" id="kr-out" aria-live="polite">last stretch: along {M.legs.at(-1)!.along} to {M.legs.at(-1)!.to}, {M.legs.at(-1)!.miles.toFixed(2)} miles<br><b>biloxi-main, the route in the repo: {M.lengthMiles.toFixed(2)} miles</b><br>{line.length} points</div>
+</section>
+
+<!-- ===================== the signal: the real offline run, replayed ===================== -->
+<section class="signal" id="kr-signal" aria-labelledby="kr-h-signal">
+  <div class="beads" aria-hidden="true"></div>
+  <div class="wrap">
+    <h2 id="kr-h-signal">Then the signal dies.</h2>
+    <p class="lead">On the route, the phone network sags under the crowd at the exact moment you need it. The project's phone check loads the built page once, stops the server, and opens six screens from what the phone saved. Replay that run.</p>
+    <div class="seq js-only" role="group" aria-label="Replay the no-signal run, in order">
+      <button class="sq" id="kr-oVisit" type="button"><b aria-hidden="true">1</b>First visit</button>
+      <button class="sq" id="kr-oOff" type="button" aria-disabled="true"><b aria-hidden="true">2</b><span id="kr-oOffT">Stop the server</span></button>
+      <button class="sq" id="kr-oWalk" type="button" aria-disabled="true"><b aria-hidden="true">3</b>Open the six screens</button>
+    </div>
+    <p class="state js-only"><i aria-hidden="true"></i><span id="kr-srv" aria-live="polite">Server on, nothing saved yet.</span><button class="again" id="kr-oReset" type="button" hidden>Start again</button></p>
+    <div class="replay">
+      <div class="meters">
+        <div class="meter"><p id="kr-m1">The core, saved in one go: {O.coreFiles} files, budget {O.budgetKB} KB gzipped.</p><div class="bar" aria-hidden="true"><i id="kr-b1"></i></div><p class="files" id="kr-f1"></p></div>
+        <div class="meter"><p id="kr-m2">Then the map, its fonts and the code that draws it, {O.extra.length} files one at a time, each checked against its hash.</p><div class="bar" aria-hidden="true"><i id="kr-b2"></i></div><p class="files" id="kr-f2"></p></div>
+        <p class="prov">Replayed from the project's build of {built}: its real file list, gzipped sizes and SHA-256 hashes. The four pictures are the phone check's own (<code>scripts/ci/phone.mjs</code>), taken {shotWhen} with the server stopped; it opens Throw bingo and About too, without a picture. A new version saves beside the old one and waits. It takes over when you tap Reload, or when every tab of the old version has closed.</p>
+      </div>
+      <ol class="screens" aria-label="The six screens the phone check opens with the server stopped">
+        {M.ciWalk.map((w, i) => w.shot ? (
+          <li class="scr" data-i={i}><figure><div class="ph"><Image src={SHOTS[w.shot]!.src} alt={SHOTS[w.shot]!.alt} width={150} densities={[1, 2]} loading="lazy" /></div><figcaption><b>{SHOTS[w.shot]!.name}</b><span class="st">Opened offline</span></figcaption></figure></li>
+        ) : (
+          <li class="scr noshot" data-i={i}><b>{w.label.replace(/^The /, '')}</b><span class="st">Opened offline, no picture</span></li>
+        ))}
+      </ol>
+    </div>
+  </div>
+</section>
+
+<!-- ===================== the dates: two parades on this route, then the season on its days ===================== -->
+<section class="dates" id="kr-dates" aria-labelledby="kr-h-dates">
+  <div class="wrap">
+    <h2 id="kr-h-dates">Every date says where it came from.</h2>
+    <div class="two">
+      <div class="twohead">
+        <svg class="glyph" viewBox={glyphBox} aria-hidden="true"><path d={d(line)} fill="none" stroke="#f5c842" stroke-width="5" vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-linecap="round" /><circle cx={line[0]![0]} cy={line[0]![1]} r="30" fill="#5ccf8a" /></svg>
+        <p class="tw">Two parades walk this route.</p>
+        <p class="tws">The city's map says they follow the same one. Both are lit on the strand below.</p>
+      </div>
+      {two.map((p) => (
+        <article class="entry">
+          <h3>{p.name}</h3>
+          <p class="when">{p.when}</p>
+          <p class="tags">{p.status === 'confirmed' ? <span class="tag ok"><i aria-hidden="true"></i>Date confirmed</span> : <span class="tag exp">Expected, reported</span>}<span class="tag rt">Route: traced from the 2026 map</span></p>
+          <p>Source: {p.sources[0]!.name} ({p.sources[0]!.kind}). Checked {p.checkedT}.</p>
+          {p.note && <p>{p.note}</p>}
+        </article>
+      ))}
+    </div>
+    <p class="lead season">{M.season.length} parades in {towns} towns, {fmtDate(S0, { month: 'short', day: 'numeric' })} to {fmtDate(S1, { month: 'short', day: 'numeric', year: 'numeric' })}, as checked on {checked.join(' and ')}, 2026: {conf} dates confirmed; {rep} marked reported, where a source gives the date without confirming the parade, so the page shows them as Expected; and {slot} worked out from each parade's usual slot. Each bead sits on its day. <span class="js-only">Tap one.</span></p>
+    <div class="strand wide" role="group" aria-label={`The ${M.season.length} parades of the season, on their dates. Use the arrow keys to move between them.`} style={`--stack:${maxStack}`}>
+      {weekends.map((w) => <span class="wkend" style={`left:${w.x}%;width:${w.w}%`} aria-hidden="true"></span>)}
+      {months.map((m) => <span class="mon" style={`left:${m.x}%`} aria-hidden="true">{m.t}</span>)}
+      <svg class="string" viewBox="0 0 100 10" preserveAspectRatio="none" aria-hidden="true"><path d="M0 4 Q25 9 50 5 T100 4" fill="none" stroke="#57388a" stroke-width="2" vector-effect="non-scaling-stroke" /></svg>
+      {strandDays.map((s) => (
+        <div class="col" style={`left:${s.x}%;--n:${s.rows.length}`}>
+          <span class="dn" aria-hidden="true">{dayOf(s.iso).getUTCDate()}</span>
+          {s.rows.map(({ r, i }) => <button type="button" class={`bead ${kind(r)}${onRoute.has(r.id) ? ' route' : ''}`} data-i={i} tabindex={i === 0 ? 0 : -1} aria-label={beadLabel(r)}></button>)}
+        </div>
+      ))}
+    </div>
+    <div class="strand cal" role="group" aria-label={`The ${M.season.length} parades of the season, on a calendar. Use the arrow keys to move between them.`}>
+      {['S', 'M', 'T', 'W', 'T', 'F', 'S'].map((w, j) => <span class={`wd${j === 0 || j === 6 ? ' wk' : ''}`} aria-hidden="true">{w}</span>)}
+      {calCells.map((c) => (
+        <div class={`cell${c.wk ? ' wk' : ''}${c.inSeason ? '' : ' off'}`}>
+          <span class="dn" aria-hidden="true">{c.first ? fmtDate(c.iso, { month: 'short', day: 'numeric' }) : c.n}</span>
+          {c.rows.map(({ r, i }) => <button type="button" class={`bead ${kind(r)}${onRoute.has(r.id) ? ' route' : ''}`} data-i={i} tabindex={i === 0 ? 0 : -1} aria-label={beadLabel(r)}></button>)}
+        </div>
+      ))}
+    </div>
+    <ul class="key">
+      <li><span class="bead c" aria-hidden="true"></span>Date confirmed on the organiser's, city's or transit authority's own page</li>
+      <li><span class="bead r" aria-hidden="true"></span>Expected: a source reports the date, not yet confirmed</li>
+      <li><span class="bead s" aria-hidden="true"></span>Expected: worked out from the parade's usual slot</li>
+      <li><span class="bead s route" aria-hidden="true"></span>Walks the Biloxi route above</li>
+    </ul>
+    <p class="info" id="kr-info" aria-live="polite"><span class="js-only">Tap or press a bead to read its parade and where its date came from.</span></p>
+    <p class="check">Parades get moved and rained out, so every parade links its own source. Check it on the day.</p>
+  </div>
+</section>
+
+<!-- ===================== close: the real thing ===================== -->
+<section class="close" aria-labelledby="kr-h-close">
+  <div class="wrap">
+    <h2 id="kr-h-close">Run it yourself.</h2>
+    <p class="lead">Plain HTML, CSS and JavaScript modules, with no framework, no bundler and no dependencies. Node 22 or later, and nothing to install.</p>
+    <ol class="cmds" aria-label="Commands to run Mardi Gras Mambo, in order">
+      <li><code id="kr-c1">git clone {GH}</code><button type="button" data-copy="kr-c1">Copy</button></li>
+      <li><code id="kr-c2">cd mardiGrasMambo</code><button type="button" data-copy="kr-c2">Copy</button></li>
+      <li><code id="kr-c3">npm test</code><button type="button" data-copy="kr-c3">Copy</button></li>
+      <li><code id="kr-c4">npm run build</code><button type="button" data-copy="kr-c4">Copy</button></li>
+      <li><code id="kr-c5">npm run serve</code><button type="button" data-copy="kr-c5">Copy</button></li>
+    </ol>
+    <p class="small">The page opens at localhost:4174. The offline map needs files kept out of the repo for licence reasons; without them the build still works and shows each route in words.</p>
+    <div class="row"><a class="btn" href={GH}>View the code on GitHub</a></div>
+    <p class="small lic">Code MIT. Street data &copy; OpenStreetMap contributors, Open Database License. Route, streets, dates and build facts on this page come from the repo as it stood on {built}; dates as checked {checked.join(' and ')}, 2026.</p>
+  </div>
+</section>
+<div class="beads foot" aria-hidden="true"></div>
+</div>
+
+<script>
+  import { mount } from './stage.js';
+  mount();
+</script>
+
+<style is:global>
+.kr{--ground:#241038;--ground2:#2d1745;--deep:#1a0b2a;--street:#46296d;--line:#57388a;--text:#f6f0e4;--soft:#dccfee;--dim:#b3a2d0;
+  --gold:#f5c842;--green:#5ccf8a;--lav:#b79be6;--red:#ff8a94;--ink:#1b1206;
+  --disp:"Dela Gothic One",Impact,"Arial Black",sans-serif;--body:"Archivo Variable",Archivo,"Segoe UI",system-ui,sans-serif;--mono:"IBM Plex Mono",ui-monospace,Consolas,monospace;
+  --gut:clamp(20px,4vw,60px);--strip:3.5rem;--bl-left:var(--gut);--bl-bottom:calc(var(--strip) + 20px);
+  position:relative;background:var(--ground);color:var(--text);font:400 17px/1.6 var(--body);overflow-x:clip;padding-bottom:4.5rem;-webkit-text-size-adjust:100%}
+.kr *{box-sizing:border-box}
+.kr :where(p,ul,ol,li,h2,h3,figure){margin:0}
+.kr :where(h2,h3){line-height:inherit}
+.kr img,.kr svg{max-width:none}
+.kr :focus-visible{outline:3px solid var(--gold);outline-offset:3px}
+.kr a{color:inherit}
+.kr code,.kr .mono{font-family:var(--mono);font-weight:400}
+.kr .vh{position:absolute!important;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.kr .kr-defs{position:absolute;width:0;height:0;overflow:hidden}
+.kr:not(.kr-js) .js-only{display:none!important}
+.kr .wrap{width:100%;max-width:none;margin-inline:0;padding-inline:var(--gut)}
+.kr h2{font-family:var(--disp);font-weight:400;text-transform:uppercase;text-wrap:balance;font-size:clamp(40px,5.2vw,88px);line-height:.92;max-width:15ch}
+.kr .lead{font-size:clamp(17px,1.35vw,20px);color:var(--soft);max-width:40em}
+.kr .small{font-size:15px;color:var(--dim);max-width:46em}
+.kr .btn{white-space:nowrap;display:inline-flex;align-items:center;justify-content:center;gap:10px;min-height:52px;padding:0 24px;border-radius:999px;border:0;background:var(--gold);color:var(--ink);font:700 17px var(--body);cursor:pointer;text-decoration:none;transition:background-color .16s ease,transform .16s ease}
+.kr .btn.ghost{background:transparent;color:var(--gold);box-shadow:inset 0 0 0 2px var(--gold)}
+.kr .btn[aria-disabled="true"]{opacity:.4;cursor:default}
+.kr .btn:active:not([aria-disabled="true"]){transform:scale(.97)}
+@media (hover:hover) and (pointer:fine){.kr .btn:not([aria-disabled="true"]):hover{background:#ffd966}.kr .btn.ghost:not([aria-disabled="true"]):hover{background:rgb(245 200 66/.16)}}
+.kr .map{position:absolute;inset:0;width:100%;height:100%;display:block}
+.kr.kr-js .map.nojs{display:none}
+.kr .map text{font-family:var(--disp)}
+.kr .credit{position:absolute;right:var(--gut);bottom:calc(var(--strip) + 6px);z-index:4;font:400 12px var(--mono);color:var(--dim);background:rgb(36 16 56/.85);padding:2px 6px;border-radius:4px}
+/* the bead strand that edges each screen: the project's own mark (site/icon.svg, three beads on a strand) */
+.kr .beads{height:14px;background:radial-gradient(circle at 7px 7px,#a77ae6 5px,transparent 5.5px) 0 0/42px 14px repeat-x,radial-gradient(circle at 7px 7px,var(--green) 5px,transparent 5.5px) 14px 0/42px 14px repeat-x,radial-gradient(circle at 7px 7px,var(--gold) 5px,transparent 5.5px) 28px 0/42px 14px repeat-x}
+
+/* ---- hero ---- */
+.kr .hero{position:relative;height:100svh;min-height:640px;overflow:hidden;display:flex;flex-direction:column}
+.kr .hero .top{position:relative;z-index:3;display:flex;justify-content:flex-end;align-items:center;gap:28px;padding:14px var(--gut) 0}
+.kr .hero .wm{font:400 17px var(--disp);text-transform:uppercase;letter-spacing:.01em}
+.kr .hero .wm i{font-style:normal;color:var(--gold)}
+.kr .hero .top a{display:inline-flex;align-items:center;min-height:44px;font-weight:700;text-decoration:none;border-bottom:2px solid var(--line)}
+@media (hover:hover) and (pointer:fine){.kr .hero .top a:hover{border-color:var(--gold)}}
+.kr .h-hero{position:relative;z-index:2;font-size:clamp(46px,6.4vw,116px);line-height:.88;padding:1vh var(--gut) 0;max-width:none;pointer-events:none}
+.kr .h-hero span{color:var(--gold)}
+.kr .hero .copy{position:absolute;z-index:3;left:var(--bl-left);bottom:var(--bl-bottom);width:min(440px,calc(100% - 2 * var(--gut)));background:rgb(36 16 56/.92);padding:16px 18px 18px;border-radius:14px}
+.kr .hero .copy p{font-size:clamp(17px,1.3vw,20px);color:var(--soft)}
+.kr .hero .copy .btn{margin-top:16px}
+.kr .hero .copy .hint{margin-top:10px;font-size:15px;color:var(--gold)}
+.kr .hero .copy small{display:block;margin-top:10px;font-size:14px;line-height:1.45;color:var(--dim)}
+.kr .hero .beads{position:absolute;left:0;right:0;bottom:0;z-index:3}
+.kr .leg{cursor:pointer;outline:none}
+.kr .leg .halo{opacity:0;transition:opacity .12s}
+.kr .leg:focus-visible .halo{opacity:1}
+.kr .leg .hit{stroke:transparent;fill:none;pointer-events:stroke}
+@media (hover:hover) and (pointer:fine){.kr #kr-heroMap.ready:has(.leg:hover) .leg:not(:hover) .vis{opacity:.5}.kr #kr-heroMap .leg:hover .halo{opacity:.6}}
+
+/* ---- the walk ---- */
+.kr .parade{position:relative}
+.kr .parade .sticky{position:relative}
+.kr.kr-js .parade .sticky{position:sticky;top:0;height:100svh;overflow:hidden}
+.kr:not(.kr-js) .parade .sticky{display:none}
+.kr .ov-top{width:max-content;position:absolute;z-index:3;left:var(--gut);top:max(76px,9vh);max-width:min(720px,calc(100% - 2 * var(--gut)));pointer-events:none}
+.kr .ov-top .lab{font:700 15px var(--body);letter-spacing:.04em;color:var(--gold);min-height:1.2em}
+.kr .ov-top .ld{font:400 clamp(18px,1.6vw,24px) var(--disp);text-transform:uppercase;color:var(--dim);margin-top:4px}
+.kr .ov-top .street{font:400 clamp(40px,5.6vw,96px)/.9 var(--disp);text-transform:uppercase;color:var(--gold);margin:4px 0 6px}
+.kr .ov-top .to{font:400 clamp(18px,1.9vw,30px)/1.1 var(--disp);text-transform:uppercase;text-wrap:balance}
+.kr .ov-top .span{margin-top:10px;font-size:17px}
+.kr .codecard{position:absolute;z-index:3;right:var(--gut);top:max(76px,9vh);width:min(560px,42vw);background:rgb(26 11 42/.9);border:1px solid var(--line);border-radius:12px;padding:12px 14px 10px}
+.kr .codecard .cap{font-size:14px;color:var(--dim);margin-bottom:6px}
+.kr .codecard .cap code{font-size:13px;color:var(--soft)}
+.kr .code{list-style:none;padding:0;font:400 clamp(12px,.9vw,13.5px)/1.5 var(--mono);color:var(--dim)}
+.kr .code li{display:block}
+.kr .code .ln{display:block;width:100%;text-align:left;white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;color:inherit;background:transparent;border:0;border-left:3px solid transparent;padding:2px 8px;margin:0;border-radius:0 4px 4px 0;cursor:pointer}
+.kr .code .plain{cursor:default}
+.kr .code .ind{white-space:pre}
+.kr .code .k{color:#c9a6ff}.kr .code .s{color:#9fe3b9}
+.kr .code li.on .ln{color:var(--text);border-left-color:var(--gold);background:rgb(245 200 66/.1)}
+.kr .code li.on .s{color:var(--green)}
+.kr .code li.done .ln{color:var(--soft)}
+@media (hover:hover) and (pointer:fine){.kr .code button.ln:hover{background:rgb(245 200 66/.06);color:var(--text)}}
+.kr .card{position:absolute;z-index:3;left:var(--bl-left);bottom:var(--bl-bottom);width:min(560px,calc(100% - 2 * var(--gut)));background:rgb(26 11 42/.9);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+.kr .whyrow{display:flex;gap:12px;align-items:flex-start}
+.kr .why{font-size:16px;color:var(--soft);flex:1}
+.kr .whytog{display:none;flex:none;min-height:36px;padding:0 14px;border-radius:999px;border:1.5px solid var(--dim);background:transparent;color:var(--soft);font:700 14px var(--body);cursor:pointer}
+.kr .phonecode{display:none}
+.kr .metrics{display:flex;gap:22px;margin-top:10px;font-size:14px;color:var(--dim)}
+.kr .metrics em{font-style:normal}
+.kr .metrics b{display:block;font:400 19px var(--mono);color:var(--text)}
+.kr .metrics .total b{color:var(--text);font-size:24px}
+.kr .metrics .total em{color:var(--text);font-weight:700}
+.kr .cardcredit{display:none;font:400 12px var(--mono);color:var(--dim);margin-top:6px}
+.kr .ctl{position:absolute;z-index:3;right:var(--gut);bottom:calc(var(--strip) + 30px);display:flex;gap:10px;align-items:center}
+.kr .scrollhint{position:absolute;z-index:3;right:var(--gut);top:max(30px,4vh);font-size:14.5px;color:var(--dim);display:none}
+.kr .stretches{list-style:none;padding:84px var(--gut) 40px;color:var(--soft);font-size:17px;display:grid;gap:8px}
+.kr.kr-js .stretches{position:absolute!important;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;padding:0}
+
+/* ---- change one word ---- */
+.kr .change{position:relative;min-height:100svh;overflow:hidden;background:var(--deep);display:flex;align-items:center}
+.kr .change .ov{position:relative;z-index:3;padding:clamp(48px,8vh,96px) var(--gut) calc(var(--bl-bottom) + 64px);width:min(680px,48%)}
+.kr .change h2{font-size:clamp(40px,4.6vw,80px)}
+.kr .sentence{font:400 clamp(22px,2.3vw,38px)/1.08 var(--disp);text-transform:uppercase;margin-top:20px}
+.kr .sentence .fix{color:var(--dim)}
+.kr .selwrap{position:relative;max-width:100%;margin-top:6px}
+.kr select{--fs:clamp(26px,3vw,46px);display:block;max-width:100%;font:400 var(--fs)/1.08 var(--disp);text-transform:uppercase;color:var(--gold);background-color:transparent;border:0;border-bottom:4px solid var(--gold);border-radius:0;padding:2px 46px 4px 0;min-height:56px;cursor:pointer;appearance:none;-webkit-appearance:none;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='26' height='26' viewBox='0 0 24 24' fill='none' stroke='%23f5c842' stroke-width='3' stroke-linecap='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 6px center;transition:background-color .15s}
+@media (hover:hover) and (pointer:fine){.kr select:hover{background-color:rgb(245 200 66/.1)}}
+.kr select option{font:16px var(--body);text-transform:none;color:#1b1206;background:#fff8e6}
+.kr .sizer{position:absolute;visibility:hidden;white-space:pre;font:400 var(--fs,52px)/1.08 var(--disp);text-transform:uppercase;left:0;top:0;pointer-events:none}
+.kr .try{margin-top:14px;font-size:16px;color:var(--gold);font-weight:700}
+.kr .out{position:absolute;z-index:3;right:var(--gut);bottom:calc(var(--strip) + 24px);width:min(470px,38%);background:rgb(36 16 56/.92);border:1px solid var(--line);border-radius:12px;padding:12px 16px;font:400 14.5px/1.7 var(--mono);color:var(--soft)}
+.kr .out b{color:var(--text);font-weight:400;font-size:16px}
+.kr .note{margin-top:22px;font-size:14.5px;line-height:1.55;color:var(--dim)}
+.kr .note code{font-size:14px;color:var(--soft)}
+.kr .note .ncredit{display:block;margin-top:6px;font:400 12px var(--mono)}
+.kr .note .btn{margin-top:12px}
+.kr #kr-liveMap{left:auto;width:58%}
+
+/* ---- signal ---- */
+.kr .signal{padding:0 0 120px}
+.kr .signal > .beads{margin-bottom:116px}
+.kr .signal .lead{margin-top:22px}
+.kr .seq{display:flex;gap:12px;flex-wrap:wrap;margin-top:36px}
+.kr .sq{display:inline-flex;align-items:center;gap:12px;min-height:52px;padding:0 22px 0 8px;border-radius:999px;border:0;background:var(--gold);color:var(--ink);font:700 17px var(--body);cursor:pointer;text-align:left}
+.kr .sq b{display:inline-grid;place-items:center;flex:none;width:36px;height:36px;border-radius:50%;background:var(--ink);color:var(--gold);font:400 16px var(--disp)}
+.kr .sq[aria-disabled="true"]{background:transparent;color:var(--dim);box-shadow:inset 0 0 0 1.5px var(--line);cursor:default}
+.kr .sq[aria-disabled="true"] b{background:var(--ground2);color:var(--dim)}
+.kr .sq.done{background:transparent;color:var(--soft);box-shadow:inset 0 0 0 1.5px var(--green)}
+.kr .sq.done b{background:var(--green);color:var(--deep)}
+.kr .sq:active:not([aria-disabled="true"]){transform:scale(.97)}
+@media (hover:hover) and (pointer:fine){.kr .sq:not([aria-disabled="true"]):not(.done):hover{background:#ffd966}}
+.kr .state{display:flex;align-items:center;flex-wrap:wrap;gap:6px 12px;margin-top:16px;font-size:17px;color:var(--soft);min-height:44px}
+.kr .state i{width:14px;height:14px;border-radius:50%;background:var(--green);flex:none}
+.kr .state.off i{background:var(--red)}
+.kr .state.off span{color:var(--text)}
+.kr .again{min-height:44px;padding:0 4px;border:0;background:transparent;color:var(--gold);font:700 16px var(--body);text-decoration:underline;text-underline-offset:4px;cursor:pointer}
+.kr .replay{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:40px;margin-top:28px;align-items:start}
+.kr .meter + .meter{margin-top:26px}
+.kr .meter p{font-size:16px;color:var(--soft)}
+.kr .meter .bar{position:relative;height:16px;border-radius:8px;background:var(--deep);border:1px solid var(--line);margin-top:8px;overflow:hidden}
+.kr .meter .bar i{position:absolute;left:0;top:0;bottom:0;width:100%;background:var(--gold);transform:scaleX(0);transform-origin:left;transition:transform .8s ease}
+.kr .meter .files{margin-top:8px;font:400 13px/1.6 var(--mono);color:var(--dim);min-height:3.2em;overflow-wrap:anywhere}
+.kr .prov{margin-top:22px;font-size:14.5px;color:var(--dim)}
+.kr .prov code{font-size:13.5px}
+.kr .screens{list-style:none;padding:0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.kr .scr figure{display:block}
+.kr .scr .ph{position:relative;border-radius:10px;overflow:hidden;border:2px solid var(--line);background:#4a2a7a;aspect-ratio:600/1298;transition:border-color .35s}
+.kr .scr img{display:block;width:100%;height:100%;object-fit:cover;object-position:top;transition:filter .45s}
+.kr.kr-js .scr img{filter:grayscale(1) brightness(.45)}
+.kr .scr figcaption{display:flex;flex-direction:column;margin-top:6px;font-size:14px;line-height:1.3}
+.kr .scr .st{font-size:13px;color:var(--dim)}
+.kr .scr.noshot{order:2;grid-column:span 2;display:flex;flex-direction:column;justify-content:center;min-height:56px;padding:8px 12px;border:2px dashed var(--line);border-radius:10px;font-size:14px;line-height:1.3}
+.kr.kr-js .scr.saved img{filter:grayscale(.6) brightness(.7)}
+.kr .scr.open .ph{border-color:var(--green)}
+.kr.kr-js .scr.open img{filter:none}
+.kr .scr.open .st{color:var(--green)}
+.kr .scr.open.noshot{border-color:var(--green);border-style:solid}
+
+/* ---- dates ---- */
+.kr .dates{padding:120px 0;background:var(--deep)}
+.kr .two{display:grid;grid-template-columns:minmax(0,.8fr) minmax(0,1fr) minmax(0,1fr);gap:28px;margin-top:40px;align-items:start}
+.kr .glyph{display:block;width:100%;max-width:220px;height:auto}
+.kr .tw{font:400 clamp(20px,1.8vw,26px)/1.1 var(--disp);text-transform:uppercase;margin-top:12px}
+.kr .tws{font-size:15.5px;color:var(--dim);margin-top:6px}
+.kr .entry{border-top:3px solid var(--gold);padding-top:16px}
+.kr .entry h3{font:400 clamp(20px,1.8vw,28px)/1.05 var(--disp);text-transform:uppercase;margin:0 0 8px}
+.kr .entry .when{font:400 18px var(--mono);color:var(--text)}
+.kr .entry .tags{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}
+.kr .tag{display:inline-flex;align-items:center;gap:6px;min-height:30px;padding:0 12px;border-radius:999px;font-size:14px;font-weight:700}
+.kr .tag.ok{background:var(--green);color:#06210f}
+.kr .tag.ok i{width:10px;height:6px;border-left:2.5px solid currentColor;border-bottom:2.5px solid currentColor;transform:rotate(-45deg) translateY(-2px)}
+.kr .tag.exp{color:var(--gold);box-shadow:inset 0 0 0 2px var(--gold)}
+.kr .tag.rt{color:var(--soft);box-shadow:inset 0 0 0 1.5px var(--dim)}
+.kr .entry p{font-size:15.5px;color:var(--soft)}
+.kr .entry p + p{margin-top:6px}
+.kr .season{margin-top:56px}
+/* a bead: confirmed is a filled green disc with a tick, reported a gold ring with a gold core, the slot a dashed hollow ring */
+.kr .bead{position:relative;display:block;width:22px;height:22px;padding:0;border-radius:50%;border:0;background:transparent;cursor:pointer;flex:none}
+.kr .bead::before{content:"";position:absolute;inset:0;border-radius:50%}
+.kr .bead::after{content:"";position:absolute}
+.kr .bead.c::before{background:var(--green)}
+.kr .bead.c::after{left:6px;top:6px;width:9px;height:5px;border-left:2.5px solid var(--deep);border-bottom:2.5px solid var(--deep);transform:rotate(-45deg)}
+.kr .bead.r::before{border:3px solid var(--gold);background:var(--deep)}
+.kr .bead.r::after{left:7px;top:7px;width:8px;height:8px;border-radius:50%;background:var(--gold)}
+.kr .bead.s::before{border:2.5px dashed var(--lav)}
+.kr .bead.route{box-shadow:0 0 0 3px var(--deep),0 0 0 5.5px var(--gold)}
+.kr button.bead.sel{box-shadow:0 0 0 3px var(--deep),0 0 0 6px var(--text)}
+.kr button.bead::marker{content:none}
+.kr button.bead{touch-action:manipulation}
+.kr button.bead:active{transform:scale(.9)}
+@media (hover:hover) and (pointer:fine){.kr button.bead:hover{transform:scale(1.18)}}
+.kr .strand{position:relative;margin-top:36px}
+.kr .strand.wide{height:calc(56px + var(--stack) * 34px + 10px);margin-top:58px;isolation:isolate}
+.kr .strand .string{position:absolute;left:0;top:22px;width:100%;height:14px}
+.kr .strand .wkend{position:absolute;top:0;bottom:0;background:rgb(183 155 230/.07);border-radius:6px}
+.kr .strand .mon{position:absolute;top:-22px;font:700 13px var(--body);letter-spacing:.08em;text-transform:uppercase;color:var(--dim);padding-left:4px}
+.kr .strand .col{position:absolute;top:8px;bottom:0;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:12px}
+.kr .strand .col::before{content:"";position:absolute;left:50%;top:26px;height:calc(var(--n) * 34px - 6px);border-left:1.5px solid var(--line);z-index:-1}
+.kr .strand .col .dn{font:400 12px var(--mono);color:var(--dim);height:14px;line-height:14px}
+.kr .strand .col .bead:first-of-type{margin-top:16px}
+.kr .strand.cal{display:none}
+.kr .key{list-style:none;padding:0;display:flex;gap:10px 26px;flex-wrap:wrap;font-size:15px;color:var(--soft);margin-top:20px}
+.kr .key li{display:inline-flex;align-items:center;gap:10px}
+.kr .key .bead{width:18px;height:18px;cursor:default}
+.kr .key .bead.c::after{left:4.5px;top:4.5px;width:8px;height:4px}
+.kr .key .bead.r::after{left:5.5px;top:5.5px;width:7px;height:7px}
+.kr .key .bead.route::before{border-color:transparent}
+.kr .info{margin-top:18px;font-size:17px;color:var(--soft);min-height:3.4em;max-width:52em}
+.kr .info b{color:var(--text)}
+.kr .check{margin-top:14px;font-size:15.5px;color:var(--dim)}
+
+/* ---- close ---- */
+.kr .close{padding:130px 0 60px}
+.kr .close .lead{margin-top:22px}
+.kr .cmds{list-style:none;margin:30px 0 14px;padding:6px 0;max-width:680px;background:var(--deep);border:1px solid var(--line);border-radius:12px}
+.kr .cmds li{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:2px 8px 2px 18px}
+.kr .cmds li + li{border-top:1px solid rgb(87 56 138/.6)}
+.kr .cmds code{font-size:15px;color:var(--text);padding:10px 0;overflow-wrap:anywhere}
+.kr .cmds code::before{content:"> ";color:var(--dim)}
+.kr .cmds button{flex:none;min-height:44px;min-width:64px;padding:0 14px;border-radius:999px;border:1.5px solid var(--dim);background:transparent;color:var(--soft);font:700 14px var(--body);cursor:pointer}
+.kr .cmds button:active{transform:scale(.95);border-color:var(--gold);color:var(--gold)}
+@media (hover:hover) and (pointer:fine){.kr .cmds button:hover{border-color:var(--gold);color:var(--gold)}}
+.kr .close .row{display:flex;gap:14px;flex-wrap:wrap;margin-top:26px}
+.kr .lic{margin-top:30px}
+.kr .beads.foot{margin-top:10px}
+
+/* ---- the walk below 1024px: one card at the foot, the map in the band between ---- */
+@media (max-width:1023px){
+.kr .codecard{display:none}
+.kr .ov-top{top:64px}
+.kr .ov-top .span{font-size:15.5px;margin-top:6px}
+.kr .card{left:var(--gut);right:var(--gut);width:auto;bottom:calc(var(--bl-bottom) + 62px);padding:10px 12px}
+.kr .ctl{left:var(--gut);right:var(--gut);bottom:var(--bl-bottom)}
+.kr .ctl .btn{flex:1}
+.kr .why{font-size:15px}
+.kr .phonecode{display:block;margin-top:8px;font:400 12px/1.45 var(--mono);color:var(--dim)}
+.kr .phonecode .ln{display:block;white-space:pre-wrap;overflow-wrap:anywhere;padding:1px 8px;border-left:3px solid transparent}
+.kr .phonecode .on{color:var(--text);border-left-color:var(--gold);background:rgb(245 200 66/.1)}
+.kr .phonecode .k{color:#c9a6ff}.kr .phonecode .s{color:#9fe3b9}.kr .phonecode .on .s{color:var(--green)}
+.kr .metrics{margin-top:8px}
+.kr .parade .credit{display:none}
+.kr .cardcredit{display:block}
+/* folded: the why-text behind a toggle, then the code to its one line, then the metrics on one line */
+.kr .card.c1 .whytog{display:inline-flex;align-items:center}
+.kr .card.c1 .why{display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;overflow:hidden}
+.kr .card.c1.whyopen .why{display:block;-webkit-line-clamp:unset}
+.kr .card.c2 .phonecode .near{display:none}
+.kr .card.c3 .metrics{display:block;font-size:13px}
+.kr .card.c3 .metrics span{display:inline}
+.kr .card.c3 .metrics span + span::before{content:" \00b7 "}
+.kr .card.c3 .metrics b{display:inline;font-size:14px;margin-left:4px}
+.kr .card.c3 .metrics .total b{font-size:15px}
+.kr .card.c3 .cardcredit{margin-top:2px}
+.kr .ov-top.tight .span{display:none}
+.kr .ov-top.tight .street{font-size:clamp(26px,8vw,34px)!important}
+.kr .card.c4 .phonecode{display:none}
+.kr .strand.wide{display:none}
+.kr .strand.cal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:2px;margin-top:28px}
+.kr .cal .wd{font:700 13px var(--body);color:var(--dim);text-align:center;padding:4px 0}
+.kr .cal .wd.wk{color:var(--soft)}
+.kr .cal .cell{display:flex;flex-direction:column;align-items:center;gap:6px;padding:4px 0 8px;min-height:40px;border-radius:6px}
+.kr .cal .cell.wk{background:rgb(183 155 230/.08)}
+.kr .cal .cell.off{opacity:.35}
+.kr .cal .dn{font:400 12px var(--mono);color:var(--dim);white-space:nowrap}
+.kr .cal .bead{width:24px;height:24px}
+.kr .cal .bead.c::after{left:7px;top:7px}
+.kr .cal .bead.r::after{left:8px;top:8px}
+.kr .cal .bead::before{inset:0}
+.kr .cal button.bead{outline-offset:2px}
+}
+@media (max-width:900px){
+.kr .change{display:flex;flex-direction:column;align-items:stretch;min-height:0}
+.kr .change .ov{width:auto;padding-bottom:28px}
+.kr #kr-liveMap{position:relative;inset:auto;width:100%;height:40svh;order:2;flex:none}
+.kr .change .ov{display:contents}
+.kr .change .ov > *{margin-left:var(--gut);margin-right:var(--gut)}
+.kr .change h2{order:1;margin-top:48px}
+.kr .change .sentence,.kr .change .selwrap,.kr .change .try{order:1}
+.kr .change .out{order:3;position:static;width:auto;margin:4px var(--gut) 0}
+.kr .change .note{order:4;margin-bottom:calc(var(--strip) + 28px)}
+.kr .replay{grid-template-columns:minmax(0,1fr);gap:26px}
+.kr .two{grid-template-columns:minmax(0,1fr)}
+.kr .glyph{max-width:180px}
+.kr .signal,.kr .dates{padding-bottom:84px}
+.kr .dates{padding-top:84px}
+.kr .signal > .beads{margin-bottom:76px}
+}
+@media (max-width:720px){
+.kr .hero{height:auto;min-height:calc(100svh - var(--kr-top,0px))}
+.kr .hero .band{flex:1 0 170px}
+.kr .hero .copy{position:relative;left:auto;bottom:auto;width:auto;margin:0 var(--gut) var(--bl-bottom)}
+.kr .hero .top{justify-content:space-between;padding-top:10px}
+}
+@media (max-width:520px){
+.kr{font-size:16.5px}
+.kr .h-hero{font-size:clamp(34px,10.6vw,48px)}
+.kr .hero .copy{padding:12px 14px 14px}
+.kr .hero .copy p{font-size:16px;line-height:1.5}
+.kr .hero .copy .btn{margin-top:12px}
+.kr .hero .copy .hint{font-size:14px;margin-top:8px}
+.kr .hero .copy small{font-size:13px;margin-top:6px}
+.kr .ov-top .lab{font-size:14px}
+.kr .ov-top .ld{font-size:16px}
+.kr .ov-top .to{font-size:clamp(16px,4.8vw,20px)}
+.kr .ov-top .span{font-size:14.5px;margin-top:4px}
+.kr .why{font-size:14.5px;line-height:1.5}
+.kr .ov-top .street{font-size:clamp(30px,9vw,40px)}
+.kr .metrics{gap:14px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));font-size:12.5px;line-height:1.3}
+.kr .metrics b{white-space:nowrap;margin-top:2px;font-size:17px}
+.kr select{--fs:clamp(16px,5.4vw,24px);padding-right:38px;min-height:48px}
+.kr .sentence{font-size:clamp(20px,6vw,26px)}
+.kr .seq{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:28px}
+.kr .sq{flex-direction:column;justify-content:center;gap:6px;padding:10px 6px;border-radius:14px;min-height:96px;font-size:15px;line-height:1.2;text-align:center}
+.kr .screens{gap:6px}
+.kr .scr figcaption{font-size:12.5px}
+.kr .scr .st{font-size:12px}
+.kr .cmds code{font-size:13.5px}
+.kr .cmds li{padding-left:12px}
+.kr .btn{padding:0 18px}
+}
+@media (max-width:720px) and (max-height:740px){
+.kr .h-hero{font-size:clamp(30px,9vw,38px)}
+.kr .hero .band{flex-basis:130px}
+.kr .hero .copy p{font-size:15px;line-height:1.45}
+.kr .hero .top{padding-top:4px}
+}
+@media (max-width:360px){.kr{--gut:16px}.kr .btn{padding:0 12px;font-size:15px}.kr .sq{font-size:14px}.kr select{padding-right:26px;background-position:right 2px center;background-size:18px}}
+
+/* ---- Lab fit: the page's colours on the Lab chrome ---- */
+html:has(#kr) body{background:#241038}
+html:has(#kr) .hatch,html:has(#kr) details.label,html:has(#kr) details.plate{
+  --field:#241038;--mark:#f6f0e4;--mark-muted:#dccfee;--accent:#f5c842;--link:#f5c842;
+  --line:color-mix(in srgb,#f6f0e4 22%,transparent);
+  --line-accent:color-mix(in srgb,#f5c842 45%,transparent);
+}
+</style>
