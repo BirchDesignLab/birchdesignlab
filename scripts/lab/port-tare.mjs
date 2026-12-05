@@ -16,6 +16,7 @@
  *   src/experiments/bdl-015/tare/board.js      tare/hooks/features/board/rows.ts: postLine
  *   src/experiments/bdl-015/tare/lane-message.js  tare/skills/lean-lane-message/SKILL.md: the message template
  *   src/experiments/bdl-015/tare/roles.js      tare/sdd/workflows/sdd-task.js: COMMON_ROLES, the seats and their models
+ *   src/experiments/bdl-015/tare/scene.js      tare/hooks/features/look/themes/thermal/scene.ts: the camera's scale, bands, cold front, night colours
  *   src/experiments/bdl-015/tare/thermal.js    tare/hooks/features/look/themes/thermal/colors.ts: the Thermal look's day and night palettes
  *   src/experiments/bdl-015/tare/thermal.css   the same palettes as custom properties on the page's root (.tare)
  *   src/experiments/bdl-015/tare/source.js     which commit all of this came from, and its date
@@ -137,8 +138,40 @@ write(
   'scale.js',
   'tare/hooks/shared/scale.ts',
   'The shared scale (0 to 400k, the line at 300k), the cache TTL and its cooling window, the pace to the line.',
-  module('tare/hooks/shared/scale.ts', ['MINUTE', 'SCALE', 'LINE', 'ttlMs', 'coolingMs', 'warmthOf', 'growthPerCall', 'callsToLine']),
+  module('tare/hooks/shared/scale.ts', ['MINUTE', 'SCALE', 'LINE', 'fractionOf', 'ttlMs', 'coolingMs', 'warmthOf', 'growthPerCall', 'callsToLine']),
 );
+
+/* ---------------- the Thermal camera: its scale, bands, cold front and night colours ---------------- */
+
+{
+  const path = 'tare/hooks/features/look/themes/thermal/scene.ts';
+  const src = show(path);
+  const types = show('tare/hooks/features/look/types.ts');
+  // the night block of the scene's style: the camera's colours (the light one before it is the paper's)
+  const night = src.slice(src.indexOf('@media (prefers-color-scheme: dark){'));
+  const fills = (re) => [...night.matchAll(re)].sort((a, b) => Number(a[1]) - Number(b[1])).map((m) => m[2]);
+  const WARM = fills(/(?<!\.cooling )\.b(\d)\{fill:(#[0-9a-f]{6})\}/g);
+  const COOLING = fills(/\.cooling \.b(\d)\{fill:(#[0-9a-f]{6})\}/g);
+  const FRONT = fills(/\.cf \.c(\d)\{fill:(#[0-9a-f]{6})\}/g);
+  const vars = Object.fromEntries([...night.slice(0, night.indexOf('}', night.indexOf('.th{'))).matchAll(/--(\w+):(#[0-9a-f]{6})/g)].map((m) => [m[1], m[2]]));
+  const wisp = /id="wg"><stop offset="0" stop-color="(#[0-9a-f]{6})"/.exec(src)?.[1];
+  if (WARM.length !== 8 || FRONT.length !== 8 || COOLING.length !== 6 || !vars.g || !vars.ln || !vars.tk || !wisp) throw new Error('Thermal scene: colours not found');
+  const imports = `import { fractionOf } from './scale.js'\n${strip(decl(types, 'COOLING_MS'))}`;
+  write(
+    'scene.js',
+    path,
+    "The Thermal camera by night: 0k at 76% of the height and 400k at 6%, one posterised band per 50k, the cold front's climb, and the night colours from the scene's style.",
+    `${module(path, ['BASE', 'TOP', 'levelY', 'frontFraction', 'BAND_Y', 'DOT_R'], imports)}
+export { BAND_Y, DOT_R };
+
+/** The bands by night, coolest (0 to 50k) first; dulled while the cache cools (the top two keep their colour); the cold front's blues. */
+export const WARM = ${JSON.stringify(WARM)};
+export const COOLING = ${JSON.stringify(COOLING)};
+export const FRONT = ${JSON.stringify(FRONT)};
+/** Ground, the 300k line, the ticks, the reticle; the thermals' glow. */
+export const NIGHT_SCENE = ${JSON.stringify({ ground: vars.g, line: vars.ln, tick: vars.tk, reticle: vars.rt, wisp })};`,
+  );
+}
 
 /* ---------------- pricing ---------------- */
 
@@ -306,4 +339,9 @@ const held = [{ label: 'lane-a', at: t0, text: 'x' }, { label: 'lane-b', at: t0 
 eq(I.statusText(true, held, 10 * 60_000, t0 + 3 * 60_000), 'inbox 2 held · digest 7m', 'inbox status');
 // board (README: `[12m ago] ruling · manager (main): Append-only.`)
 eq(B.postLine({ at: t0, sessionId: 's1', label: 'manager', branch: 'main', kind: 'ruling', text: 'Append-only.' }, t0 + 12 * 60_000), '[12m ago] ruling · manager (main): Append-only.', 'board postLine');
+// scene.ts's own header: "a 50k band is 8.75 percent and the 300k line sits at 23.5"
+const S = await load('scene.js');
+eq(S.levelY(300_000), 23.5, 'scene: the 300k line at 23.5%');
+eq(S.BAND_Y[1] - S.BAND_Y[0], -8.75, 'scene: one band per 50k is 8.75%');
+eq(S.frontFraction({ warmth: 'cooling', minutesToCold: 5.5 }), 0.5, 'scene: the front halfway with five minutes left');
 console.log(`checked against Tare ${SHA.slice(0, 12)} (${DATE})`);

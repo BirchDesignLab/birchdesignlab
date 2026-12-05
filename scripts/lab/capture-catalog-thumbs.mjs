@@ -55,8 +55,8 @@ const shots = {
   // The hero with the title in focus (the page's resting state); the field
   // animates for 8s after load, so give it time to settle a little.
   'bdl-014': { url: `${BASE}/lab/bdl-014/`, wait: 2500 },
-  // The hero after one press of Pour: the session's column white-hot past the dashed 300k line.
-  'bdl-015': { url: `${BASE}/lab/bdl-015/`, wait: 3800, pre: async (page) => { await page.click('#tr-pour'); } },
+  // The hero as it opens: one session already hot, white past the 300k line.
+  'bdl-015': { url: `${BASE}/lab/bdl-015/`, wait: 1600 },
 };
 const want = process.argv.slice(2);
 const ids = want.length ? want : [...Object.keys(shots), 'bdl-011'];

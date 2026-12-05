@@ -305,34 +305,35 @@ const stateOf = (id: string, m: number, path: Path, evs: Ev[]): string => {
 };
 
 const WORDS = ['no', 'one', 'two', 'three', 'four'];
-/** One sentence per event, for a visitor who has never seen a lane message. */
+/** A session's name on the page, in plain words: the lanes are the manager's workers. */
+export const who = (id: string): string => (id === 'manager' ? 'the manager' : `worker ${id.slice(-1).toUpperCase()}`);
+const Who = (id: string): string => who(id).replace(/^./, (ch) => ch.toUpperCase());
+/** One sentence per event, in plain words, for a visitor who has never run a manager session. */
 export const captionOf = (e: Ev | null, path: Path): string => {
-  if (!e || e.kind === 'brief') return '14:00. The manager briefs three lanes, then goes to sleep. Each lane starts near 100k, with its state in files.';
+  if (!e || e.kind === 'brief') return 'The manager hands out three tasks, then goes to sleep. Each worker starts small, near 100k.';
   switch (e.kind) {
     case 'msg': {
       const m = MSGS[e.key]!;
-      if (e.urgent) return `${m.lane} is blocked: it skips the queue and wakes the manager at once.`;
-      if (e.key === 'a1') return 'lane-a finished T3 and sent one message. The manager sleeps on: the message waits.';
-      if (e.key === 'b1') return 'lane-b needs a ruling. Its message waits. The manager sleeps on.';
-      if (e.key === 'c2') return 'lane-c finished T7 and asks to push. The message waits.';
-      if (e.key === 'a2') return 'lane-a asks to push too. Two messages wait. The manager sleeps on.';
-      if (e.key === 'b2') return 'lane-b is at 285k with T5 done: a task boundary, near the line. Your call.';
-      if (e.key === 'b3') return 'The fresh lane-b finished T6 on a small context, and its message waits.';
-      return 'lane-a asks for its next job. It waits for the next digest.';
+      if (e.urgent) return `${Who(m.lane)} is stuck. Stuck skips the queue: it wakes the manager at once.`;
+      if (e.key === 'b2') return 'Worker B finished a task, and its conversation is nearly at the line. Your call: tap it to hand it off.';
+      if (e.key === 'b3') return 'The fresh worker B finished its task on a small conversation. Its message waits.';
+      if (e.key === 'a2' || e.key === 'c2') return `${Who(m.lane)} has work ready to push. The message waits; the manager sleeps on.`;
+      if (e.key === 'b1') return 'Worker B needs a decision. Its message waits; the manager sleeps on.';
+      return `${Who(m.lane)} finished and sent one short message. The manager sleeps on.`;
     }
     case 'wake':
-      if (e.why === 'urgent') return 'lane-c is blocked: it skips the queue and wakes the manager at once. lane-a’s waiting message rides along.';
-      return e.keys.length === 1 ? 'Ten minutes up: the manager wakes for lane-b’s message alone.' : `Ten minutes up: ${WORDS[e.keys.length] ?? e.keys.length} messages, one wake.`;
+      if (e.why === 'urgent') return 'The manager wakes for the stuck worker, and answers the message that was waiting too.';
+      return e.keys.length === 1 ? 'Ten minutes up: the manager wakes for one message.' : `Ten minutes up: ${WORDS[e.keys.length] ?? e.keys.length} messages, one wake.`;
     case 'reply':
-      if (e.keys.includes('b1')) return 'The ruling goes to a one-shot Opus subagent. The manager itself stays on Sonnet.';
-      if (e.keys.includes('b2')) return path === 'keep' ? 'Pushes approved. lane-b takes T6 on the same context.' : 'Pushes approved. lane-b is told to write its handoff and stop.';
-      return 'One wake, two answers: lane-a takes T4, and lane-c kills the stale run and retries.';
-    case 'handoff': return 'lane-b writes its state to a file and stops. A fresh lane-b starts near 100k and reads that file first.';
-    case 'cross': return 'lane-b crosses the 300k line. Every call now re-reads all of it at Opus prices.';
+      if (e.keys.includes('b1')) return 'The decision goes to a stronger model for one question. The manager stays on the cheaper one.';
+      if (e.keys.includes('b2')) return path === 'keep' ? 'Pushes approved. Worker B carries on in the same long conversation.' : 'Pushes approved. Worker B writes a summary and stops.';
+      return 'One wake, two answers, and the manager goes back to sleep.';
+    case 'handoff': return 'Worker B hands off: a fresh worker B starts near 100k and reads the summary first.';
+    case 'cross': return 'Worker B crosses the line. Every message now re-reads all of it.';
     case 'merge':
-      return e.lane === 'lane-c' ? 'You merge lane-c’s pull request. Merging is the one job that stays yours.'
-        : e.lane === 'lane-b' ? 'You merge lane-b’s pull request.' : 'You merge lane-a’s. Three pull requests, all merged by you.';
-    case 'end': return path === 'keep' ? 'lane-b kept going: every call now re-reads 352k at Opus prices.' : 'lane-b handed over: it ends the hour fresh, at 129k.';
+      return e.lane === 'lane-c' ? 'You merge worker C’s work. Merging is the one job that stays yours.'
+        : e.lane === 'lane-b' ? 'You merge worker B’s work.' : 'You merge worker A’s work.';
+    case 'end': return 'You merged 3. That is all you did.';
   }
 };
 

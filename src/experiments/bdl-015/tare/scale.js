@@ -8,6 +8,8 @@ export const MINUTE = 60_000;
 /** The shared scale: 0 to 400k tokens, the 300k line at 75%, an overflow mark beyond it. */
 export const SCALE = 400_000;
 export const LINE = 300_000;
+/** Where a context figure sits on the shared scale, 0 to 1 and then clamped: the line is 0.75. */
+export const fractionOf = (ctx) => Math.min(Math.max(ctx / SCALE, 0), 1);
 /** How long a cache written now stays warm. */
 export const ttlMs = (ttl) => (ttl === '1h' ? 60 : 5) * MINUTE;
 /**
