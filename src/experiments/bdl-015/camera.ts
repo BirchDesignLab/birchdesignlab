@@ -216,7 +216,7 @@ export function makeCamera(canvas: HTMLCanvasElement, opts: { phone?: () => bool
      * One frame. `crossed` sets the line flickering; `spot` is the spot meter's crosshair (CSS pixels) or null;
      * `extras` are small hot dots (messages in flight); `scaleBar` draws the HUD's palette bar at the right edge.
      */
-    draw(bodies: Body[], t: number, o: { spot?: { x: number; y: number } | null; extras?: Extra[]; scaleBar?: boolean; fs?: number } = {}) {
+    draw(bodies: Body[], t: number, o: { spot?: { x: number; y: number } | null; extras?: Extra[]; scaleBar?: boolean; fs?: number; lineLabel?: string } = {}) {
       const fs = o.fs ?? 22;
       c.fillStyle = G; c.fillRect(0, 0, W, H);
       const base = yOf(0), lineY = yOf(LINE);
@@ -247,8 +247,8 @@ export function makeCamera(canvas: HTMLCanvasElement, opts: { phone?: () => bool
         const bx = W - 30;
         for (let k = 0; k < 8; k++) { c.fillStyle = WARM[k]!; c.fillRect(bx, yOf((k + 1) * BAND), 9, yOf(k * BAND) - yOf((k + 1) * BAND)); }
         c.font = `${Math.round(fs * 0.78)}px ${PX}`; c.textAlign = 'right'; c.textBaseline = 'middle'; c.fillStyle = '#c6bdd4';
-        c.fillText('400k', bx - 8, yOf(SCALE)); c.fillText('0', bx - 8, base);
-        c.fillStyle = NIGHT_SCENE.line; c.fillText('300k line', bx - 8, lineY - 14);
+        c.fillText('400k tokens', bx - 8, yOf(SCALE)); c.fillText('0', bx - 8, base);
+        c.fillStyle = NIGHT_SCENE.line; c.fillText(o.lineLabel ?? '300k line', bx - 8, lineY - 14);
       }
       // the sensor's grain: a slow loop over three tiles
       c.save();
@@ -258,9 +258,9 @@ export function makeCamera(canvas: HTMLCanvasElement, opts: { phone?: () => bool
       for (let y = oy; y < H; y += 192) for (let x = ox; x < W; x += 192) c.drawImage(tile, x, y);
       c.restore();
       // the spot meter: a crosshair where the pointer is, and what the camera reads there
-      if (o.spot) {
+      const hit = o.spot ? bodies.find((b) => Math.abs(o.spot!.x - b.x * W) <= (b.w * W) / 2 && o.spot!.y >= yOf(b.ctx) && o.spot!.y <= base && (b.alpha ?? 1) > 0.5) : null;
+      if (o.spot && hit) {
         const { x, y } = o.spot;
-        const hit = bodies.find((b) => Math.abs(x - b.x * W) <= (b.w * W) / 2 && y >= yOf(b.ctx) && y <= base && (b.alpha ?? 1) > 0.5);
         c.save();
         c.strokeStyle = '#fff8e8'; c.lineWidth = 1.5;
         c.beginPath();
@@ -268,7 +268,8 @@ export function makeCamera(canvas: HTMLCanvasElement, opts: { phone?: () => bool
         c.moveTo(x, y - 14); c.lineTo(x, y - 5); c.moveTo(x, y + 5); c.lineTo(x, y + 14);
         c.stroke();
         c.font = `${Math.round(fs * 0.86)}px ${PX}`; c.textAlign = 'left'; c.textBaseline = 'middle';
-        const txt = hit ? `spot ${Math.max(0, Math.round(ctxAtY(y) / 1000))}k` : 'spot: ground';
+        const k = Math.max(0, Math.min(7, Math.floor(ctxAtY(y) / BAND)));
+        const txt = `this band: ${k * 50}k to ${(k + 1) * 50}k tokens`;
         const tx = x + 18 + c.measureText(txt).width > W - 40 ? x - 18 - c.measureText(txt).width : x + 18;
         c.fillStyle = 'rgba(11,9,18,0.75)'; c.fillRect(tx - 4, y - 11, c.measureText(txt).width + 8, 22);
         c.fillStyle = '#fff8e8'; c.fillText(txt, tx, y + 1);

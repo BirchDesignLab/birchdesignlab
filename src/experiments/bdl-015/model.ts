@@ -315,9 +315,9 @@ export const captionOf = (e: Ev | null, path: Path): string => {
     case 'msg': {
       const m = MSGS[e.key]!;
       if (e.urgent) return `${Who(m.lane)} is stuck. Stuck skips the queue: it wakes the manager at once.`;
-      if (e.key === 'b2') return 'Worker B finished a task, and its conversation is nearly at the line. Your call: tap it to hand it off.';
+      if (e.key === 'b2') return 'Worker B finished a task at 285k tokens, close to the 300k line. Your call.';
       if (e.key === 'b3') return 'The fresh worker B finished its task on a small conversation. Its message waits.';
-      if (e.key === 'a2' || e.key === 'c2') return `${Who(m.lane)} has work ready to push. The message waits; the manager sleeps on.`;
+      if (e.key === 'a2' || e.key === 'c2') return `${Who(m.lane)} has finished work to send up. Its message waits; the manager sleeps on.`;
       if (e.key === 'b1') return 'Worker B needs a decision. Its message waits; the manager sleeps on.';
       return `${Who(m.lane)} finished and sent one short message. The manager sleeps on.`;
     }
@@ -326,14 +326,14 @@ export const captionOf = (e: Ev | null, path: Path): string => {
       return e.keys.length === 1 ? 'Ten minutes up: the manager wakes for one message.' : `Ten minutes up: ${WORDS[e.keys.length] ?? e.keys.length} messages, one wake.`;
     case 'reply':
       if (e.keys.includes('b1')) return 'The decision goes to a stronger model for one question. The manager stays on the cheaper one.';
-      if (e.keys.includes('b2')) return path === 'keep' ? 'Pushes approved. Worker B carries on in the same long conversation.' : 'Pushes approved. Worker B writes a summary and stops.';
+      if (e.keys.includes('b2')) return path === 'keep' ? 'The finished work is approved. Worker B carries on in the same long conversation.' : 'The finished work is approved. Worker B writes its handoff and stops.';
       return 'One wake, two answers, and the manager goes back to sleep.';
-    case 'handoff': return 'Worker B hands off: a fresh worker B starts near 100k and reads the summary first.';
+    case 'handoff': return 'Worker B hands off: a fresh worker B starts near 100k and reads the handoff first.';
     case 'cross': return 'Worker B crosses the line. Every message now re-reads all of it.';
     case 'merge':
-      return e.lane === 'lane-c' ? 'You merge worker C’s work. Merging is the one job that stays yours.'
-        : e.lane === 'lane-b' ? 'You merge worker B’s work.' : 'You merge worker A’s work.';
-    case 'end': return 'You merged 3. That is all you did.';
+      return e.lane === 'lane-c' ? 'Worker C’s work is ready, and you accept it. Signing off stays your job.'
+        : e.lane === 'lane-b' ? 'You accept worker B’s work.' : 'You accept worker A’s work.';
+    case 'end': return 'Three finished pieces of work, and you signed off on each. That was your whole afternoon.';
   }
 };
 
@@ -406,3 +406,45 @@ export const SEATS = (['implementer', 'reviewer', 'ruler', 'gate', 'verifyHead']
   const model = MODEL_OF[r.model]!;
   return { role, model, effort: r.effort ?? null, price: rates(model) };
 });
+
+/* ---------------- the hero and the meter: the poured session at any call ---------------- */
+
+/** The session after n calls (0 to 20): its context, the next message's price, and Tare's status and band words. */
+export const atCall = (n: number) => {
+  const c = n > 0 ? SESSION[n - 1]! : null;
+  const ctx = c ? c.ctx : 0;
+  const next = nextCallCost(LIST_PRICES, OPUS, ctx, '1h') as { warm: number; cold: number };
+  return { n, ctx, call: c, next, status: c ? c.status : '', rest: c ? c.rest : `0 of ${tok(LINE)} · ${tok(LINE)} to the line`, over: ctx > LINE, handoff: handoffCost(LIST_PRICES, OPUS, ctx) as number };
+};
+
+/** "What did this cost?" on the last reply: the last turn as costNote counts it, the cache reads summed over its calls. DEMO: a turn of the last three calls. */
+export const LAST_TURN = (() => {
+  const t = SESSION.slice(-3);
+  const cost = t.reduce((s, c) => s + c.cost, 0), read = t.reduce((s, c) => s + c.read, 0);
+  return { calls: t.length, cost, read, text: `≈ ${usd(cost)} · ${t.length} calls · ${tok(read)} read from cache` };
+})();
+
+/** What the band's buttons leave behind on the demo: a fresh session from the handoff, or Claude Code's own compaction. DEMO sizes. */
+export const AFTER = { handoff: 31_000, compact: 62_000 } as const;
+
+/** Keep warm's price is the ping's: one warm read of the context (usage-meter/demos.ts prices it as nextCallCost(...).warm). */
+export const KEEP_WARM = NEXT.warm;
+
+/* ---------------- measured, from the Tare repo (not demo) ---------------- */
+
+export const MEASURED = {
+  /** docs/features/lean-gate.md: a headless session's first request, input tokens (Haiku 5.5). */
+  gate: [['No gate', 53_000], ['lean-gate on', 38_900], ['and Artifact deferred', 27_100]] as ReadonlyArray<readonly [string, number]>,
+  /** docs/features/papercut.md: of 228 "unexpected EOF" failures in 5,700 past transcripts, the length rule and the quote scan would have refused 210. */
+  papercut: { caught: 210, of: 228, transcripts: 5_700, commands: 92_000 },
+};
+
+/* ---------------- the afternoon's payoff: what worker B spent from 14:40, each path ---------------- */
+
+export const spendCurve = (path: Path): Array<readonly [number, number]> => {
+  const out: Array<readonly [number, number]> = [];
+  for (let m = CHOICE_AT; m <= END + 1e-9; m += 0.25) out.push([m, pathSpent(path, m)]);
+  return out;
+};
+
+export { FEATURES, LEVEL_WORDS, type Feature, type Level } from './features';

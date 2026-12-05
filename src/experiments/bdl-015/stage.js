@@ -3,18 +3,17 @@
  *
  * Three cameras, each drawn by ./camera.ts while it is on screen (30 frames a second at most, stopped when it scrolls
  * away or the tab is hidden):
- *   hero   one demo session at 309k, which the visitor pulls apart into four (drag, pinch, arrow keys or the
- *          Sessions slider), continuous and reversible; each message is a scan from the floor to the top of a column
- *   cold   the same session left idle: the cold front climbs from the floor, the next message's price jumps, and a
- *          message sent cold re-ignites the column
- *   fleet  the demo afternoon on one camera: the manager a cold body that flares when it wakes, messages as heat
- *          pulses, worker B's call at 14:40
- * Plus the copy buttons, the optional sound, and the phone's back pill stepping aside on the way down.
+ *   hero   the demo conversation as one column: pour it call by call (slider, Replay, or grab the column), each message a
+ *          scan from the floor to the top; the meter section under it shows the same moment in Tare's own words
+ *   cold   the same session left idle: the cold front climbs, the band's cooling row offers Keep warm, Hand off and
+ *          Let it cool, and a message sent cold re-ignites the column
+ *   fleet  the hot session pulled apart into a manager and three workers, then their demo afternoon on one camera
+ * Plus the feature printer, the copy buttons, the optional sound, and the back pill stepping aside on the way down.
  */
 import { makeCamera } from './camera';
 import { makeSound } from './sound';
-import { SESSION, LAST, NEXT, OPUS, SESSIONS, END, CHOICE_AT, frameAt, idleAt, eventsOf, pathNext, ctxAt, who, tok, usd } from './model';
-import { nextCallCost } from './tare/format.js';
+import { SESSION, LAST, NEXT, OPUS, SESSIONS, END, CHOICE_AT, AFTER, KEEP_WARM, frameAt, idleAt, eventsOf, pathNext, ctxAt, who, tok, usd, atCall, spendCurve, restText } from './model';
+import { nextCallCost, handoffCost } from './tare/format.js';
 import { LIST_PRICES } from './tare/prices.js';
 import { LINE, MINUTE, warmthOf } from './tare/scale.js';
 import { frontFraction } from './tare/scene.js';
@@ -24,6 +23,8 @@ const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
 const lerp = (a, b, e) => a + (b - a) * e;
 const reread = (ctx) => nextCallCost(LIST_PRICES, OPUS, ctx, '1h').warm;
 const usd3 = (n) => `$${n.toFixed(3)}`;
+const N = SESSION.length;
+const esc = (s) => s.replace(/[&<>]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[ch]);
 
 export function mount() {
   const root = document.getElementById('tare');
@@ -66,156 +67,164 @@ export function mount() {
     }
   }, { threshold: [0, 0.25, 0.5, 0.75] });
   document.addEventListener('visibilitychange', () => { if (!document.hidden) scenes.forEach((s) => s.kick()); });
-  /** The camera most on screen sets the hum. */
   const loudest = () => scenes.reduce((a, b) => (b.on && b.ratio > (a?.ratio ?? 0) ? b : a), null);
 
-  /* ======================= 1. hero ======================= */
-  const heroEl = $('tr-hero');
-  const cam = makeCamera($('tr-cam'), { phone: () => phone.matches });
-  const splitIn = $('tr-split'), fillBtn = $('tr-fill'), hint = $('tr-hint');
-  // the four the session splits into: the fleet's opening sizes (lean-manager: a fresh session starts near 100k)
-  const FOUR = SESSIONS.map((s) => s.keys[0][1]);
-  let split = 0, poured = SESSION.length, filling = false, fillT0 = 0, touched = false;
-  let spot = null;
-  const layout = () => {
-    if (phone.matches) {
-      const H = heroEl.clientHeight;
-      const copy = heroEl.querySelector('.hcopy').getBoundingClientRect(), hr = heroEl.getBoundingClientRect();
-      const read = heroEl.querySelector('.hread').getBoundingClientRect();
-      cam.setGeometry({ top: (copy.bottom - hr.top + 34) / H, base: (read.top - hr.top - 32) / H });
-    } else cam.setGeometry({ top: 0.09, base: 0.72 });
-  };
-  const one = () => (phone.matches ? { x: 0.46, w: 0.3 } : { x: 0.7, w: 0.15 });
-  const spots = () => (phone.matches ? [0.13, 0.35, 0.57, 0.79] : [0.5, 0.63, 0.76, 0.89]);
-  const fourW = () => (phone.matches ? 0.16 : 0.075);
-  const pourCtx = () => (poured ? SESSION[poured - 1].ctx : 0);
-  // each message re-reads the column: a scan floor to top, longer on a taller column
+  // each message re-reads the column: a scan floor to top, longer on a taller column, and a bloom as it lands
+  const PERIOD = 2.4;
   const scanOf = (ctx, t, phase) => {
-    const period = 2.4, dur = 0.35 + 1.25 * (ctx / 400e3);
-    const p = ((t + phase * period) % period) / dur;
+    const dur = 0.35 + 1.25 * (ctx / 400e3);
+    const p = ((t + phase * PERIOD) % PERIOD) / dur;
     return p <= 1 ? p : -1;
   };
-  const bodies = (t) => {
-    const o = one(), e = ease(split), ctx = pourCtx();
-    if (split < 0.002) {
-      return [{ x: o.x, w: o.w, ctx, tag: ctx ? tok(ctx) : '', name: ctx ? 'one session' : '',
-        scan: filling ? fillScan : scanOf(ctx, t, 0), flare: filling ? fillFlare : bloom(ctx, t, 0) }];
-    }
-    const sp = spots();
-    return FOUR.map((f, i) => {
-      const c = lerp(ctx, f, e);
-      return { x: lerp(o.x, sp[i], e), w: lerp(o.w, fourW(), e), ctx: c, tag: split > 0.5 ? tok(c) : '', name: split > 0.5 ? `session ${i + 1}` : '',
-        alpha: i === 0 ? 1 : clamp(split * 6), scan: scanOf(c, t, i * 0.27), flare: bloom(c, t, i * 0.27) };
-    });
-  };
-  // a bloom as each scan lands at the top
   const bloom = (ctx, t, phase) => {
-    const period = 2.4, dur = 0.35 + 1.25 * (ctx / 400e3);
-    const p = ((t + phase * period) % period) - dur;
+    const dur = 0.35 + 1.25 * (ctx / 400e3);
+    const p = ((t + phase * PERIOD) % PERIOD) - dur;
     return p >= 0 && p < 0.5 ? 1 - p / 0.5 : 0;
   };
-  let fillScan = -1, fillFlare = 0;
-  const heroText = () => {
-    const e = ease(split), ctx = pourCtx();
-    const sizes = FOUR.map((f) => lerp(ctx, f, e));
-    const top = Math.max(...sizes);
-    setText($('tr-price'), usd3(reread(top)));
-    setText($('tr-plbl'), split > 0.5 ? 'Each message re-reads only its own' : 'Each message re-reads all of it');
-    setText($('tr-state'), split > 0.5
-      ? `four, ${tok(Math.min(...sizes))} to ${tok(top)}, under the line`
-      : `${tok(top)}, ${top > LINE ? 'past the line' : `${tok(LINE - top)} to the line`}`);
-    $('tr-hon').classList.toggle('on', split > 0.66);
-    const n = 1 + split * 3;
-    splitIn.setAttribute('aria-valuetext', split > 0.98 ? `4 sessions, ${tok(FOUR[0])} to ${tok(Math.max(...FOUR))} each` : `${n.toFixed(1)} sessions, the largest at ${tok(top)}`);
-    $('tr-scene').setAttribute('aria-label', split > 0.5
-      ? `A thermal camera: the session pulled apart into four, ${tok(Math.min(...sizes))} to ${tok(top)} each, all under the 300k line.`
-      : `A thermal camera: one demo session at ${tok(top)} tokens${top > LINE ? ', glowing white past the 300k line' : ''}.`);
-  };
-  const placeHint = () => {
-    const o = one();
-    hint.style.left = `${o.x * 100}%`;
-    hint.style.top = `${cam.yOf(pourCtx()) - 64}px`;
-  };
-  const setSplit = (v, from) => {
-    split = clamp(v);
-    if (from !== 'input') splitIn.value = String(1 + split * 3);
-    if (!touched) { touched = true; hint.classList.add('gone'); }
-    heroText();
-  };
-  splitIn.addEventListener('input', () => { if (filling) return; setSplit((Number(splitIn.value) - 1) / 3, 'input'); });
-  splitIn.addEventListener('change', () => say(split > 0.98 ? 'Pulled apart into four sessions, each well under the line.' : split < 0.02 ? 'One session, past the line.' : ''));
 
-  // drag sideways to pull it apart; two fingers apart (pinch) does the same
-  const pts = new Map();
-  let drag0 = null;
+  /* ======================= 1. the reading ======================= */
+  const heroEl = $('tr-hero');
+  const cam = makeCamera($('tr-cam'), { phone: () => phone.matches });
+  const pourIn = $('tr-pour'), replayBtn = $('tr-replay'), hint = $('tr-hint');
+  let n = N, shown = LAST.ctx, replaying = false, rT0 = 0, touched = false, spot = null, landT = -1;
+  const col = () => (phone.matches ? { x: 0.5, w: 0.34 } : { x: 0.79, w: 0.13 });
+  const layout = () => {
+    if (phone.matches) {
+      const H = heroEl.clientHeight, hr = heroEl.getBoundingClientRect();
+      const read = heroEl.querySelector('.hread').getBoundingClientRect(), ctl = heroEl.querySelector('.hctl').getBoundingClientRect();
+      cam.setGeometry({ top: (read.bottom - hr.top + 56) / H, base: (ctl.top - hr.top - 34) / H });
+    } else cam.setGeometry({ top: 0.12, base: 0.7 });
+  };
+  const heroText = () => {
+    const a = atCall(n);
+    setText($('tr-price'), usd3(a.next.warm));
+    setText($('tr-detail'), n === 0 ? 'nothing to re-read yet: send the first message'
+      : a.over ? `re-reads all ${tok(a.ctx)} tokens, past Tare's 300k line` : `re-reads all ${tok(a.ctx)} tokens; ${tok(LINE - a.ctx)} to Tare's 300k line`);
+    pourIn.setAttribute('aria-valuetext', `${n} message${n === 1 ? '' : 's'}, ${tok(a.ctx)} tokens`);
+    $('tr-scene').setAttribute('aria-label', `A thermal camera: one demo conversation at ${tok(a.ctx)} tokens${a.over ? ', glowing white past Tare\'s 300k line' : ''}.`);
+    meterSync();
+  };
+  const setN = (v, from) => {
+    const was = n;
+    n = Math.round(clamp(v, 0, N));
+    if (from !== 'input') pourIn.value = String(n);
+    if (n !== was) { if (n > was) { landT = performance.now() / 1000; sound.tick(); } heroText(); }
+  };
+  const gone = () => { if (!touched) { touched = true; hint.classList.add('gone'); } };
+  pourIn.addEventListener('input', () => { replaying = false; gone(); setN(Number(pourIn.value), 'input'); heroScene.kick(); });
+  pourIn.addEventListener('change', () => say(n === N ? `All ${N} messages: ${tok(LAST.ctx)} tokens, past the 300k line.` : ''));
+  replayBtn.addEventListener('click', () => {
+    gone(); replaying = true; rT0 = performance.now() / 1000; shown = 0; setN(0); heroScene.kick();
+  });
+  // grab the column and drag it up or down: the nearest call at that height
   const heroCanvas = $('tr-cam');
-  const dist = () => { const [a, b] = [...pts.values()]; return Math.hypot(a.x - b.x, a.y - b.y); };
+  let grab = false;
+  const nAtY = (y) => { const ctx = cam.ctxAtY(y); let k = 0; for (let i = 0; i < N; i++) if (SESSION[i].ctx <= ctx + 6e3) k = i + 1; return k; };
   heroCanvas.addEventListener('pointerdown', (e) => {
-    if (filling) return;
-    pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    const r = heroCanvas.getBoundingClientRect(), o = col();
+    if (Math.abs(e.clientX - r.left - o.x * r.width) > Math.max(70, o.w * r.width)) return;
+    grab = true; replaying = false; gone();
     heroCanvas.setPointerCapture(e.pointerId);
-    drag0 = pts.size === 2 ? { d: dist(), s: split } : { x: e.clientX, s: split };
+    setN(nAtY(e.clientY - r.top)); heroScene.kick();
   });
   heroCanvas.addEventListener('pointermove', (e) => {
     const r = heroCanvas.getBoundingClientRect();
-    if (e.pointerType === 'mouse' || pts.has(e.pointerId)) spot = { x: e.clientX - r.left, y: e.clientY - r.top };
-    if (!pts.has(e.pointerId) || !drag0) return;
-    pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    if (pts.size === 2 && drag0.d) setSplit(drag0.s + (dist() - drag0.d) / (r.width * 0.45));
-    else if (drag0.x !== undefined) setSplit(drag0.s + (e.clientX - drag0.x) / (r.width * (phone.matches ? 0.55 : 0.3)));
+    if (e.pointerType === 'mouse' || grab) spot = { x: e.clientX - r.left, y: e.clientY - r.top };
+    if (grab) setN(nAtY(e.clientY - r.top));
   });
-  const up = (e) => {
-    pts.delete(e.pointerId);
-    drag0 = pts.size === 1 ? { x: [...pts.values()][0].x, s: split } : null;
-    if (e.pointerType !== 'mouse') spot = null;
-  };
+  const up = (e) => { grab = false; if (e.pointerType !== 'mouse') spot = null; };
   heroCanvas.addEventListener('pointerup', up);
   heroCanvas.addEventListener('pointercancel', up);
   heroCanvas.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') spot = null; });
-
-  // watch it fill: back to one, empty, then twenty messages poured, each read floor to top
-  fillBtn.addEventListener('click', () => {
-    if (filling) return;
-    setSplit(0); filling = true; poured = 0; fillT0 = performance.now() / 1000;
-    fillBtn.setAttribute('aria-disabled', 'true');
-    heroScene.kick();
-  });
-  const fillStep = (t) => {
-    const k = (t - fillT0) / 0.22;
-    const n = Math.min(SESSION.length, Math.floor(k) + 1);
-    if (n !== poured) { poured = n; sound.tick(); heroText(); placeHint(); }
-    fillScan = k - Math.floor(k) < 0.8 ? (k - Math.floor(k)) / 0.8 : -1;
-    fillFlare = k - Math.floor(k) >= 0.8 ? 1 : 0;
-    if (k >= SESSION.length + 0.6) {
-      filling = false; fillScan = -1; fillFlare = 0; poured = SESSION.length;
-      fillBtn.removeAttribute('aria-disabled'); heroText();
-      say(`Poured: ${tok(LAST.ctx)}, past the 300k line.`);
-    }
+  const placeHint = () => {
+    const o = col();
+    hint.style.left = `${o.x * 100}%`;
+    hint.style.top = `${cam.yOf(LAST.ctx) - (phone.matches ? 52 : 92)}px`;
   };
-  let lastScanTick = -1;
   const heroScene = scene(heroEl, (t) => {
-    if (filling) fillStep(t);
-    const bs = bodies(t);
-    cam.draw(bs, t, { spot, scaleBar: true, fs: phone.matches ? 20 : 24 });
-    // a tick as the hot session's scan starts, when the sound is on
-    const beat = Math.floor(t / 2.4);
-    if (!filling && beat !== lastScanTick) { lastScanTick = beat; if (loudest() === heroScene) sound.tick(); }
-    if (loudest() === heroScene) { const top = Math.max(...bs.map((b) => b.ctx)); sound.hum(1, top / 400e3); }
+    if (replaying) {
+      const k = (t - rT0) / 0.26;
+      setN(Math.min(N, Math.floor(k) + 1));
+      if (k >= N + 0.8) { replaying = false; say(`All ${N} messages: ${tok(LAST.ctx)} tokens, past the 300k line.`); }
+    }
+    const target = atCall(n).ctx;
+    shown += (target - shown) * 0.22;
+    if (Math.abs(target - shown) < 300) shown = target;
+    const o = col();
+    const land = landT > 0 && t - landT < 0.6 ? 1 - (t - landT) / 0.6 : 0;
+    const body = { x: o.x, w: o.w, ctx: shown, tag: shown > 500 ? `${tok(shown)} tokens` : '', name: n ? 'one conversation' : '',
+      scan: replaying ? -1 : scanOf(shown, t, 0), flare: Math.max(land, replaying ? 0 : bloom(shown, t, 0)) };
+    cam.draw([body], t, { spot, scaleBar: true, fs: phone.matches ? 19 : 23, lineLabel: phone.matches ? '300k line' : '300k: Tare\'s line' });
+    const beat = Math.floor(t / PERIOD);
+    if (!replaying && beat !== heroScene.beat) { heroScene.beat = beat; if (loudest() === heroScene && n) sound.tick(); }
+    if (loudest() === heroScene) sound.hum(1, shown / 400e3);
   });
   io.observe(heroEl);
   new ResizeObserver(() => { cam.size(); layout(); placeHint(); heroScene.draw(); }).observe(heroEl);
-  heroText();
 
-  /* ======================= 2. the meter: nothing moves but the cursor ======================= */
+  /* ======================= 2. what Tare draws in Claude Code ======================= */
+  const band = $('tr-band'), bacts = $('tr-bacts'), gauge = $('tr-gauge'), bres = $('tr-bres');
+  let after = null; // null, 'handoff', 'compact', 'hide'
+  const statusSegs = [...root.querySelectorAll('#tr-status .seg')];
+  const setStatus = (text) => {
+    const parts = text ? text.split(' · ') : ['no calls yet'];
+    statusSegs.forEach((el, i) => { setText(el, parts[i] ?? ''); el.hidden = !parts[i]; el.nextElementSibling && (el.nextElementSibling.hidden = !parts[i + 1]); });
+  };
+  const fresh = (ctx, extraCost) => {
+    // a session after the button: its status in Tare's format, the handoff or compaction priced into the session
+    const s = atCall(n).call?.session ?? 0;
+    return `${tok(ctx)} ctx · session ${usd(s + extraCost)} · cache 1h`;
+  };
+  function meterSync() {
+    const a = atCall(n);
+    const ctx = after === 'handoff' ? AFTER.handoff : after === 'compact' ? AFTER.compact : a.ctx;
+    const alarm = a.over && !after;
+    band.classList.toggle('rest', !alarm);
+    bacts.hidden = !alarm;
+    gauge.hidden = alarm;
+    $('tr-gfill').style.width = `${Math.min(100, (ctx / 400e3) * 100)}%`;
+    setText($('tr-btxt'), alarm ? `${tok(ctx)} · ${tok(ctx - LINE)} past the line` : n === 0 ? `0 of ${tok(LINE)}` : restText(ctx, undefined));
+    if (alarm) setText($('tr-b-ho'), `Hand off · ${usd(a.handoff)}`);
+    setText($('tr-beside'), n === 0 ? 'next $0.00' : `cache 1h · next ${usd(reread(ctx))}`);
+    if (after === 'handoff') setStatus(fresh(ctx, a.handoff));
+    else if (after === 'compact') setStatus(fresh(ctx, 0));
+    else setStatus(a.status);
+    // the ledger: the last calls up to this one
+    const rows = $('tr-rows');
+    const calls = SESSION.slice(Math.max(0, n - 7), n).reverse();
+    const html = calls.map((c, i) => `<li${i === 0 && n === a.n && landT > 0 ? ' class="new"' : ''}><b>#${c.n}</b> read ${tok(c.read)} · wrote ${tok(c.wrote)}<span>${usd(c.cost)}</span></li>`).join('') || '<li>No calls yet.</li>';
+    if (rows.dataset.n !== String(n)) { rows.innerHTML = html; rows.dataset.n = String(n); }
+    if (!after) bres.innerHTML = a.over ? 'Past the line Tare swaps its gauge for one alarm row. Press <b>Hand off</b>, <b>Compact</b> or <b>Hide</b>.' : n === 0 ? '' : `Under the line the band is a gauge: ${tok(LINE - a.ctx)} to go.`;
+  }
+  const undo = '<button type="button" id="tr-bundo">Put it back</button>';
+  const doBand = (what) => {
+    const a = atCall(n);
+    after = what;
+    if (what === 'handoff') bres.innerHTML = `<b>Handed off.</b> Tare writes the handoff from the cache, about <span class="num">${usd(a.handoff)}</span> (one call re-reading ${tok(a.ctx)}, writing about 3k), and a fresh session starts from it at <span class="num">${tok(AFTER.handoff)}</span>. Its next message: <span class="num">${usd(reread(AFTER.handoff))}</span>, not ${usd(a.next.warm)}. Demo sizes. ${undo}`;
+    if (what === 'compact') bres.innerHTML = `<b>Compacted.</b> Compact runs Claude Code's own compaction, here down to a demo <span class="num">${tok(AFTER.compact)}</span>. With Tare's handoff on, the rulings you recorded with <code>/rule</code> are restated word for word after it. ${undo}`;
+    if (what === 'hide') bres.innerHTML = `<b>Hidden.</b> The gauge comes back, and the row stays away until the conversation crosses the line again. ${undo}`;
+    meterSync();
+    $('tr-bundo').addEventListener('click', () => { after = null; meterSync(); $('tr-b-ho').focus({ preventScroll: true }); });
+    $('tr-bundo').focus({ preventScroll: true });
+  };
+  $('tr-b-ho').addEventListener('click', () => { sound.bell(); doBand('handoff'); });
+  $('tr-b-co').addEventListener('click', () => doBand('compact'));
+  $('tr-b-hi').addEventListener('click', () => doBand('hide'));
+  // "What did this cost?": a button here, and the right-click it is in the desktop app
+  const costBtn = $('tr-cost'), costNote = $('tr-costnote');
+  const showCost = (on) => { costNote.hidden = !on; costBtn.setAttribute('aria-expanded', String(on)); };
+  costBtn.addEventListener('click', () => showCost(costNote.hidden));
+  $('tr-reply').addEventListener('contextmenu', (e) => { if (e.target.closest('a')) return; e.preventDefault(); showCost(true); });
+  heroText();
 
   /* ======================= 3. the cold front ======================= */
   const coldEl = $('tr-cold').querySelector('.stage2');
   const cam2 = makeCamera($('tr-cam2'), { phone: () => phone.matches });
-  const idle = $('tr-idle'), resume = $('tr-resume'), cres = $('tr-cres');
-  // the slider is not linear: 0 to 50 minutes take its first fifth, the cooling ten its next two fifths, cold the rest,
-  // so the change sits in the middle of the travel
-  const minutesOf = (p) => (p <= 20 ? (p / 20) * 50 : p <= 60 ? 50 + ((p - 20) / 40) * 10 : 60);
-  let flashT = -1;
+  const idle = $('tr-idle'), resume = $('tr-resume'), cres = $('tr-cres'), crow = $('tr-crow');
+  // the slider is not linear: the first 50 minutes take 40% of it, the cooling ten 45%, cold the rest
+  const minutesOf = (p) => (p <= 40 ? (p / 40) * 50 : p <= 85 ? 50 + ((p - 40) / 45) * 10 : 60 + ((p - 85) / 15) * 5);
+  const posOf = (m) => (m <= 50 ? (m / 50) * 40 : m <= 60 ? 40 + ((m - 50) / 10) * 45 : 85 + ((m - 60) / 5) * 15);
+  let flashT = -1, glide = null;
   const coldState = () => {
     const min = minutesOf(Number(idle.value));
     const left = (60 - min) * MINUTE;
@@ -223,59 +232,140 @@ export function mount() {
     const front = frontFraction({ warmth, minutesToCold: Math.ceil(left / MINUTE) });
     return { min, left, warmth, front };
   };
+  const mmss = (ms) => { const s = Math.max(0, Math.round(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
   const coldText = () => {
     const s = coldState();
-    const tare = idleAt(Math.min(60, s.min));
+    const cw = $('tr-cword');
+    cw.className = `cword ${s.warmth}`;
+    setText(cw, s.warmth === 'warm' ? `Cache warm · ${Math.round(60 - s.min)} minutes left` : s.warmth === 'cooling' ? `Cache cooling · ${mmss(s.left)} left` : 'Cache cold');
     setText($('tr-cprice'), s.warmth === 'cold' ? usd(NEXT.cold) : usd(NEXT.warm));
     $('tr-cprice').classList.toggle('cold', s.warmth === 'cold');
-    setText($('tr-cstate'), tare.beside.join(' · '));
+    setText($('tr-cnote'), s.warmth === 'warm' ? `re-reads ${tok(LAST.ctx)} from the cache`
+      : s.warmth === 'cooling' ? `still cheap; once it lapses, ${usd(NEXT.cold)}` : `writes all ${tok(LAST.ctx)} to the cache again, at full price`);
+    crow.hidden = s.warmth !== 'cooling';
+    if (s.warmth === 'cooling') setText($('tr-crowtxt'), `Cache cools in ${mmss(s.left)} (cold ${usd(NEXT.cold)})`);
     resume.hidden = s.warmth !== 'cold';
-    idle.setAttribute('aria-valuetext', s.min >= 60 ? 'an hour away: the cache is cold' : `${Math.round(s.min)} minutes away`);
+    idle.setAttribute('aria-valuetext', s.min >= 60 ? `${Math.round(s.min)} minutes away: the cache is cold` : `${Math.round(s.min)} minutes away: the cache is ${s.warmth}`);
   };
-  idle.addEventListener('input', () => { cres.textContent = ''; coldText(); });
+  idle.addEventListener('input', () => { glide = null; cres.textContent = ''; coldText(); });
+  const glideTo = (m, then) => { glide = { from: Number(idle.value), to: posOf(m), t0: performance.now() / 1000, then }; coldScene.kick(); };
+  $('tr-keep').addEventListener('click', () => {
+    sound.send();
+    setText(cres, `Kept warm: one cheap read of the cache, ${usd(KEEP_WARM)}, and the hour starts again. The next message stays at ${usd(NEXT.warm)}. Tare can do this for you while you are away (the keeper).`);
+    glideTo(0, () => idle.focus({ preventScroll: true }));
+  });
+  $('tr-cho').addEventListener('click', () => {
+    sound.bell();
+    const fresh = nextCallCost(LIST_PRICES, OPUS, AFTER.handoff, '1h');
+    setText(cres, `Handed off while it was still warm: about ${usd(handoffCost(LIST_PRICES, OPUS, LAST.ctx))} from the cache, and the next session starts at a demo ${tok(AFTER.handoff)}, ${usd(fresh.cold)} even cold.`);
+  });
+  $('tr-cool').addEventListener('click', () => {
+    setText(cres, 'Letting it cool: fine if you are done for the day. The next message pays the full price.');
+    glideTo(62, () => resume.focus({ preventScroll: true }));
+  });
   resume.addEventListener('click', () => {
     flashT = performance.now() / 1000;
     sound.send();
-    setText(cres, `That message reloaded all ${tok(LAST.ctx)}: ${usd(NEXT.cold)}. Demo arithmetic at list price.`);
+    setText(cres, `That message wrote all ${tok(LAST.ctx)} to the cache again: ${usd(NEXT.cold)}, where a warm one was ${usd(NEXT.warm)}. Demo arithmetic at list price.`);
     idle.value = '0'; coldText();
     idle.focus({ preventScroll: true });
   });
   const coldScene = scene(coldEl, (t) => {
+    if (glide) {
+      const k = clamp((t - glide.t0) / 0.9);
+      idle.value = String(lerp(glide.from, glide.to, ease(k)));
+      coldText();
+      if (k >= 1) { const then = glide.then; glide = null; then?.(); }
+    }
     const s = coldState();
-    const o = phone.matches ? { x: 0.6, w: 0.3 } : { x: 0.7, w: 0.15 };
+    const o = phone.matches ? { x: 0.6, w: 0.32 } : { x: 0.72, w: 0.15 };
     let flash = 0, front = s.front;
     if (flashT > 0) {
       const k = t - flashT;
       if (k < 1.1) { flash = k < 0.12 ? k / 0.12 : Math.max(0, 1 - (k - 0.12) / 0.9); front = Math.max(0, 1 - k / 0.5); }
       else flashT = -1;
     }
-    cam2.draw([{ x: o.x, w: o.w, ctx: LAST.ctx, front, dull: s.warmth === 'cooling', flash, tag: tok(LAST.ctx), name: s.warmth === 'cold' && flashT < 0 ? 'cold' : 'one session',
-      scan: flashT > 0 ? clamp((t - flashT) / 0.6) : -1, flare: flash }], t, { scaleBar: true, fs: phone.matches ? 20 : 24 });
+    cam2.draw([{ x: o.x, w: o.w, ctx: LAST.ctx, front, dull: s.warmth === 'cooling', flash, tag: `${tok(LAST.ctx)} tokens`, name: s.warmth === 'cold' && flashT < 0 ? 'cold' : s.warmth === 'cooling' ? 'cooling' : 'warm',
+      scan: flashT > 0 ? clamp((t - flashT) / 0.6) : -1, flare: flash }], t, { scaleBar: true, fs: phone.matches ? 19 : 23 });
     if (loudest() === coldScene) sound.hum(s.warmth === 'warm' ? 1 : s.warmth === 'cooling' ? 0.45 : 0, LAST.ctx / 400e3);
   });
   io.observe(coldEl);
   new ResizeObserver(() => { cam2.size(); cam2.setGeometry(phone.matches ? { top: 0.1, base: 0.86 } : { top: 0.1, base: 0.84 }); coldScene.draw(); }).observe(coldEl);
   coldText();
 
-  /* ======================= 4. the fleet ======================= */
+  /* ======================= 4. everything Tare ships ======================= */
+  const FEATS = JSON.parse($('tr-features').textContent);
+  const ORDER = { core: 0, flow: 1, fleet: 2, every: -1 };
+  const slip = $('tr-slip');
+  const print = (id, quiet) => {
+    const i = FEATS.findIndex((f) => f.id === id), f = FEATS[i];
+    root.querySelectorAll('.feat').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.id === id)));
+    setText($('tr-sl-lvl'), f.level === 'every' ? 'every level' : f.level);
+    setText($('tr-sl-no'), `No. ${String(f.level === 'every' ? 0 : i + 1).padStart(2, '0')}`);
+    setText($('tr-sl-id'), f.id);
+    setText($('tr-sl-line'), f.line);
+    setText($('tr-sl-what'), f.what);
+    setText($('tr-sl-why'), f.why);
+    setText($('tr-sl-cmd'), f.cmd ?? 'no command: it works on its own');
+    $('tr-sl-doc').href = f.doc;
+    slip.classList.remove('print'); void slip.offsetWidth; slip.classList.add('print');
+    if (!quiet) {
+      sound.send();
+      // on a phone the slip prints below the list: bring it up into view
+      const r = slip.getBoundingClientRect();
+      if (phone.matches && (r.top > innerHeight * 0.6 || r.bottom < 0)) slip.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+    }
+  };
+  root.querySelectorAll('.feat').forEach((b) => b.addEventListener('click', () => print(b.dataset.id)));
+  const setLevel = (l) => {
+    root.querySelectorAll('.lvl').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.level === l)));
+    root.querySelectorAll('.grp').forEach((g) => g.classList.toggle('off', ORDER[g.dataset.level] > ORDER[l]));
+    setText($('tr-lcmd'), `/tare level ${l}`);
+  };
+  const lvls = [...root.querySelectorAll('.lvl')];
+  lvls.forEach((b, i) => {
+    b.addEventListener('click', () => setLevel(b.dataset.level));
+    b.addEventListener('keydown', (e) => {
+      const d = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0;
+      if (!d) return;
+      e.preventDefault();
+      const nb = lvls[(i + d + lvls.length) % lvls.length]; nb.focus(); setLevel(nb.dataset.level);
+    });
+    b.tabIndex = b.getAttribute('aria-checked') === 'true' ? 0 : -1;
+  });
+  root.querySelector('.lvls')?.addEventListener('focusin', () => lvls.forEach((b) => { b.tabIndex = b.getAttribute('aria-checked') === 'true' ? 0 : -1; }));
+
+  /* ======================= 5. the fleet ======================= */
   const stage3 = $('tr-stage3');
   const cam3 = makeCamera($('tr-cam3'), { phone: () => phone.matches });
   const playBtn = $('tr-play'), goBtn = $('tr-go'), timeIn = $('tr-time'), choice = $('tr-choice'), endEl = $('tr-end');
+  const splitIn = $('tr-split'), splitGo = $('tr-splitgo');
+  let split = 0, splitAnim = null;
   let T = 0, path = 'handover', chosen = false, playing = false, lastT = 0, lastCap = '';
   const PLAY_S = 20;
-  const xs = () => (phone.matches ? [0.14, 0.38, 0.62, 0.84] : [0.2, 0.4, 0.6, 0.8]);
+  const xs = () => (phone.matches ? [0.14, 0.38, 0.62, 0.86] : [0.2, 0.4, 0.6, 0.8]);
   const fw = () => (phone.matches ? 0.15 : 0.085);
+  const FOUR = SESSIONS.map((s) => s.keys[0][1]);
   const bump = (d, rise, fall) => (d < 0 ? 0 : d < rise ? d / rise : Math.max(0, 1 - (d - rise) / fall));
+  const ready = () => split >= 0.999;
+  const splitBodies = (t) => {
+    const e = ease(split), x = xs();
+    if (split < 0.002) return [{ x: 0.5, w: phone.matches ? 0.3 : 0.13, ctx: LAST.ctx, tag: `${tok(LAST.ctx)} tokens`, name: 'one conversation', scan: scanOf(LAST.ctx, t, 0), flare: bloom(LAST.ctx, t, 0) }];
+    return FOUR.map((f, i) => {
+      const c = lerp(LAST.ctx, f, e);
+      return { x: lerp(0.5, x[i], e), w: lerp(phone.matches ? 0.3 : 0.13, fw(), e), ctx: c, tag: split > 0.5 ? tok(c) : '', name: split > 0.6 ? (i === 0 ? 'manager' : who(SESSIONS[i].id)) : '',
+        alpha: i === 0 ? 1 : clamp(split * 6), scan: scanOf(c, t, i * 0.27), flare: bloom(c, t, i * 0.27) };
+    });
+  };
   const fleetBodies = (t) => {
     const F = frameAt(T, path), x = xs(), evs = eventsOf(path);
     const wake = Math.max(0, ...evs.filter((e) => e.kind === 'wake').map((e) => bump(T - e.t, 0.25, 1.6)));
     const out = F.feeds.map((f, i) => {
       const b = { x: x[i], w: fw(), ctx: f.ctx, tag: tok(f.ctx), name: i === 0 ? 'manager' : who(f.id) };
       if (i === 0) { b.front = 1 - wake; b.flare = wake; b.sub = wake > 0.3 ? 'awake' : 'asleep'; }
-      else { b.scan = scanOf(f.ctx, t, i * 0.31); b.flare = bloom(f.ctx, t, i * 0.31) * 0.7; }
+      else { b.scan = scanOf(f.ctx, t, i * 0.31); b.flare = bloom(f.ctx, t, i * 0.31) * 0.7; b.sub = f.state === 'blocked' ? 'stuck' : f.state === 'waiting' ? 'waiting' : f.state === 'fresh' ? 'fresh' : ''; }
       return b;
     });
-    // the handoff: the old worker B fades as a fresh one rises from the floor
     if (path === 'handover' && T >= 43.3 && T < 44.8) {
       const k = (T - 43.3) / 1.5;
       out[2] = { ...out[2], ctx: 285e3, alpha: 1 - k, tag: '' };
@@ -289,7 +379,6 @@ export function mount() {
     const laneIdx = (key) => ({ a: 1, b: 2, c: 3 })[key[0]];
     for (const e of eventsOf(path)) {
       if (e.kind === 'msg' && T >= e.t && T < e.t + 1.6) {
-        // a message in flight: a heat pulse arcing from the worker's crown to the manager
         const i = laneIdx(e.key), k = ease((T - e.t) / 1.6);
         const x0 = x[i] * W, y0 = cam3.yOf(F.feeds[i].ctx) - 10, x1 = x[0] * W, y1 = mgrTop;
         ex.push({ x: lerp(x0, x1, k), y: lerp(y0, y1, k) - Math.sin(k * Math.PI) * 70, r: 7, color: e.urgent ? '#ff5a6e' : '#ffd27a', alpha: 1 });
@@ -310,39 +399,67 @@ export function mount() {
         ex.push({ x: x[2] * W, y: cam3.yOf(285e3) - 20 - k * 90, r: 8, color: '#fff8e8', alpha: 1 - k * 0.8 });
       }
     }
-    // held messages wait above the sleeping manager, one dot each
     F.held.forEach((_k, j) => {
-      const n = F.held.length;
-      ex.push({ x: x[0] * W + (j - (n - 1) / 2) * 18, y: mgrTop, r: 5, color: '#ffd27a', alpha: 0.9 });
+      const nh = F.held.length;
+      ex.push({ x: x[0] * W + (j - (nh - 1) / 2) * 18, y: mgrTop, r: 5, color: '#ffd27a', alpha: 0.9 });
     });
     return ex;
   };
-  const placeChoice = () => {
-    const x = xs()[2] * cam3.W;
-    choice.style.left = `${Math.min(cam3.W - 150, Math.max(150, x))}px`;
-    choice.style.top = `${cam3.yOf(285e3) - 40}px`;
+  // the payoff: what worker B spent from 14:40 on each path, drawn as two lines in Tare's colours
+  const chart = () => {
+    const svg = $('tr-chart'), W = 560, H = 240, L = 54, R = 16, Tp = 18, B = 40;
+    const hand = spendCurve('handover'), keep = spendCurve('keep');
+    const max = Math.max(...hand.map((p) => p[1]), ...keep.map((p) => p[1])) * 1.1;
+    const X = (m) => L + ((m - CHOICE_AT) / (END - CHOICE_AT)) * (W - L - R), Y = (v) => H - B - (v / max) * (H - B - Tp);
+    const line = (pts) => pts.map((p, i) => `${i ? 'L' : 'M'}${X(p[0]).toFixed(1)},${Y(p[1]).toFixed(1)}`).join('');
+    const mine = path === 'handover' ? hand : keep, other = path === 'handover' ? keep : hand;
+    const at = (pts, m) => pts.find((p) => p[0] >= m) ?? pts[pts.length - 1];
+    const lab = (pts, m, txt, col, dy) => `<text x="${X(m)}" y="${Y(at(pts, m)[1]) + dy}" text-anchor="middle" fill="${col}">${txt}</text>`;
+    const grid = [0, 0.5, 1, 1.5, 2].filter((v) => v < max).map((v) => `<line x1="${L}" x2="${W - R}" y1="${Y(v)}" y2="${Y(v)}" stroke="#3a3152"/><text x="${L - 8}" y="${Y(v) + 5}" text-anchor="end" fill="#9a91ad">$${v.toFixed(2)}</text>`).join('');
+    svg.innerHTML = `<title id="tr-chart-t">What worker B spent from 14:40 to 15:00, on each path</title>${grid}
+      ${[40, 45, 50, 55, 60].map((m) => `<text x="${X(m)}" y="${H - 14}" text-anchor="middle" fill="#9a91ad">14:${String(m).padStart(2, '0')}`.replace('14:60', '15:00') + '</text>').join('')}
+      <path d="${line(other)}" fill="none" stroke="#6b5f8a" stroke-width="2.5" stroke-dasharray="6 5"/>
+      <path d="${line(mine)}" fill="none" stroke="${path === 'handover' ? '#a8cbe0' : '#ffb02e'}" stroke-width="4"/>
+      ${lab(hand, 47, 'handed off', path === 'handover' ? '#cfe6f5' : '#9a91ad', -12)}${lab(keep, 52, 'kept going', path === 'keep' ? '#ffd59a' : '#9a91ad', 24)}`;
   };
   const endText = () => {
-    const mine = pathNext(path), other = pathNext(path === 'keep' ? 'handover' : 'keep');
-    const b = ctxAt(SESSIONS[2], END, path), bo = ctxAt(SESSIONS[2], END, path === 'keep' ? 'handover' : 'keep');
-    $('tr-out').innerHTML = path === 'handover'
-      ? `Worker B started fresh: its next message re-reads <span class="num">${tok(b)}</span>, <span class="num">${usd(mine)}</span>. Kept going, it would re-read <span class="num">${tok(bo)}</span>, <span class="num">${usd(other)}</span>. Demo arithmetic at list price.`
-      : `Worker B kept going: its next message re-reads <span class="num">${tok(b)}</span>, <span class="num">${usd(mine)}</span>. Fresh, it would re-read <span class="num">${tok(bo)}</span>, <span class="num">${usd(other)}</span>. Demo arithmetic at list price.`;
+    const h = frameAt(END, 'handover').spent, k = frameAt(END, 'keep').spent;
+    const bh = ctxAt(SESSIONS[2], END, 'handover'), bk = ctxAt(SESSIONS[2], END, 'keep');
+    const nh = pathNext('handover'), nk = pathNext('keep');
+    const lead = path === 'handover' ? 'By 15:00 the handoff had paid for itself.' : 'Keeping going looked free. By 15:00 it had cost as much as the handoff.';
+    $('tr-out').innerHTML = `<strong>${lead}</strong>Since 14:40 worker B spent <span class="num">${usd(h)}</span> handed off, the handoff and a fresh start included, and <span class="num">${usd(k)}</span> kept going. From here on, each of its messages re-reads <span class="num">${tok(bh)}</span> instead of <span class="num">${tok(bk)}</span>: <span class="num">${usd(nh)}</span> instead of <span class="num">${usd(nk)}</span>, every message, for as long as it works. Demo arithmetic at list price.`;
+    chart();
   };
+  const slipEl = $('tr-lslip');
   const paint = () => {
     const F = frameAt(T, path);
+    $('tr-fctl').hidden = !ready();
+    $('tr-clock').hidden = !ready();
+    splitGo.hidden = ready();
+    $('tr-fsplit').hidden = ready() && (T > 0 || playing);
     setText($('tr-clock'), F.clock);
     timeIn.value = String(T);
     timeIn.setAttribute('aria-valuetext', F.clock);
-    if (F.caption !== lastCap) { lastCap = F.caption; setText($('tr-narr'), F.caption); }
-    goBtn.hidden = T > 0 || playing;
-    const atChoice = !chosen && T >= CHOICE_AT;
+    const cap = !ready() ? (split < 0.02 ? `One conversation doing everything, at ${tok(LAST.ctx)} tokens.` : 'Pulling it apart: one manager and three workers, each starting near 100k.') : F.caption;
+    if (cap !== lastCap) { lastCap = cap; setText($('tr-narr'), cap); }
+    goBtn.hidden = !ready() || T > 0 || playing;
+    const atChoice = ready() && !chosen && T >= CHOICE_AT;
     choice.hidden = !atChoice;
-    if (atChoice) placeChoice();
+    playBtn.hidden = atChoice;
     const atEnd = T >= END && !playing;
     if (atEnd && endEl.hidden) { endText(); endEl.hidden = false; }
     if (!atEnd) endEl.hidden = true;
-    playBtn.textContent = playing ? 'Pause' : atEnd ? 'Play again' : T > 0 ? 'Play on' : 'Play';
+    playBtn.textContent = playing ? 'Pause' : T > 0 && !atEnd ? 'Play on' : 'Play';
+    playBtn.hidden = atChoice || atEnd;
+    // the manager's own status segment (inbox-batcher), and the latest worker message on a printed slip
+    $('tr-mstat').innerHTML = `manager: <b>${esc(F.inbox)}</b>${F.board.length ? ` · board: ${esc(F.board[F.board.length - 1])}` : ''}`;
+    slipEl.hidden = !ready() || !F.slip || T === 0;
+    if (F.slip && !slipEl.hidden) {
+      setText($('tr-lh'), F.slip.head);
+      setText($('tr-lt'), F.slip.text);
+      const st = $('tr-stamp');
+      setText(st.firstChild, F.slip.stamp[0]); setText(st.lastChild, F.slip.stamp[1]);
+    }
   };
   const cues = (from, to) => {
     for (const e of eventsOf(path)) {
@@ -363,7 +480,7 @@ export function mount() {
   };
   const choose = (p) => {
     path = p; chosen = true;
-    if (p === 'handover') say('Worker B hands off. A fresh worker B starts near 100k.');
+    say(p === 'handover' ? 'Worker B hands off. A fresh worker B starts near 100k.' : 'Worker B keeps going in the same conversation.');
     play();
     playBtn.focus({ preventScroll: true });
   };
@@ -372,41 +489,61 @@ export function mount() {
     T = clamp(m, 0, chosen ? END : CHOICE_AT);
     paint(); fleetScene.draw();
   };
+  const setSplit = (v, from) => {
+    split = clamp(v);
+    if (from !== 'input') splitIn.value = String(1 + split * 3);
+    splitIn.setAttribute('aria-valuetext', split > 0.98 ? 'Four sessions: a manager and three workers, each near 100k' : `${(1 + split * 3).toFixed(1)} sessions`);
+    if (!ready()) { T = 0; chosen = false; playing = false; path = 'handover'; }
+    paint(); fleetScene.kick();
+  };
+  splitIn.addEventListener('input', () => { splitAnim = null; setSplit((Number(splitIn.value) - 1) / 3, 'input'); });
+  splitIn.addEventListener('change', () => { if (ready()) { say('Split into a manager and three workers. Play the afternoon.'); } });
+  splitGo.addEventListener('click', () => { splitAnim = { from: split, t0: performance.now() / 1000 }; fleetScene.kick(); });
   playBtn.addEventListener('click', play);
   goBtn.addEventListener('click', () => { play(); playBtn.focus({ preventScroll: true }); });
   $('tr-ho').addEventListener('click', () => choose('handover'));
-  $('tr-keep').addEventListener('click', () => choose('keep'));
-  $('tr-again').addEventListener('click', () => { T = END; play(); playBtn.focus({ preventScroll: true }); });
-  $('tr-other').addEventListener('click', () => { const o = path === 'keep' ? 'handover' : 'keep'; T = CHOICE_AT; chosen = false; choose(o); });
+  $('tr-keepon').addEventListener('click', () => choose('keep'));
+  // replaying from the payoff: bring the camera back on screen first, since it only plays while it is seen
+  const watch = () => { const r = stage3.getBoundingClientRect(); if (r.top < 0 || r.bottom > innerHeight) stage3.scrollIntoView({ block: phone.matches ? 'start' : 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); };
+  $('tr-again').addEventListener('click', () => { watch(); T = 0; chosen = false; path = 'handover'; play(); playBtn.focus({ preventScroll: true }); });
+  $('tr-other').addEventListener('click', () => { watch(); const o = path === 'keep' ? 'handover' : 'keep'; T = CHOICE_AT; chosen = false; choose(o); });
   timeIn.addEventListener('input', () => seek(Number(timeIn.value)));
-  // drag along the camera to scrub the hour; at 14:40 a tap on worker B hands it off
+  // drag along the camera: before the split it pulls the session apart; after, it scrubs the hour; at 14:40 a tap on
+  // worker B hands it off
   const c3 = $('tr-cam3');
-  let scrub = null;
+  let drag = null;
   c3.addEventListener('pointerdown', (e) => {
     const r = c3.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
-    if (!chosen && T >= CHOICE_AT) {
+    if (ready() && !chosen && T >= CHOICE_AT) {
       const bx = xs()[2] * r.width, bw = fw() * r.width;
       if (Math.abs(x - bx) < bw * 0.8 && y > cam3.yOf(300e3) - 40) { e.preventDefault(); choose('handover'); return; }
     }
-    scrub = { x: e.clientX, T, moved: false };
+    drag = { x: e.clientX, T, s: split, moved: false, splitting: !ready() };
     c3.setPointerCapture(e.pointerId);
   });
   c3.addEventListener('pointermove', (e) => {
-    if (!scrub) return;
-    const dx = e.clientX - scrub.x;
-    if (Math.abs(dx) > 4) scrub.moved = true;
-    if (scrub.moved) seek(scrub.T + (dx / c3.clientWidth) * END * 1.2);
+    if (!drag) return;
+    const dx = e.clientX - drag.x;
+    if (Math.abs(dx) > 4) drag.moved = true;
+    if (!drag.moved) return;
+    if (drag.splitting) { splitAnim = null; setSplit(drag.s + Math.abs(dx) / (c3.clientWidth * (phone.matches ? 0.5 : 0.3))); }
+    else seek(drag.T + (dx / c3.clientWidth) * END * 1.2);
   });
-  const end3 = () => { scrub = null; };
+  const end3 = () => { if (drag?.splitting && ready()) say('Split into a manager and three workers. Play the afternoon.'); drag = null; };
   c3.addEventListener('pointerup', end3);
   c3.addEventListener('pointercancel', end3);
   const fleetScene = scene(stage3, (t) => {
+    if (splitAnim) {
+      const k = clamp((t - splitAnim.t0) / 1.4);
+      setSplit(lerp(splitAnim.from, 1, ease(k)));
+      if (k >= 1) { splitAnim = null; say('Split into a manager and three workers. Play the afternoon.'); requestAnimationFrame(() => goBtn.focus({ preventScroll: true })); }
+    }
     if (playing) {
       const was = T;
       T = Math.min(END, T + Math.min(0.1, t - lastT) * (END / PLAY_S));
       if (!chosen && was < CHOICE_AT && T >= CHOICE_AT) {
         T = CHOICE_AT; playing = false;
-        say('14:40. Worker B finished a task, nearly at the line. Hand it off, or keep going?');
+        say('14:40. Worker B finished a task at 285k tokens. Hand it off, or keep going?');
         requestAnimationFrame(() => $('tr-ho').focus({ preventScroll: true }));
       }
       cues(was, T);
@@ -414,12 +551,17 @@ export function mount() {
       paint();
     }
     lastT = t;
+    if (!ready()) {
+      cam3.draw(splitBodies(t), t, { fs: phone.matches ? 18 : 22 });
+      if (loudest() === fleetScene) sound.hum(0.8, Math.max(LAST.ctx * (1 - split), 100e3) / 400e3);
+      return;
+    }
     const { F, bodies: bs } = fleetBodies(t);
     cam3.draw(bs, t, { extras: extras(F), fs: phone.matches ? 18 : 22 });
     if (loudest() === fleetScene) sound.hum(0.6, Math.max(...F.feeds.map((f) => f.ctx)) / 400e3);
   });
   io.observe(stage3);
-  new ResizeObserver(() => { cam3.size(); cam3.setGeometry(phone.matches ? { top: 0.1, base: 0.8 } : { top: 0.08, base: 0.82 }); paint(); fleetScene.draw(); }).observe(stage3);
+  new ResizeObserver(() => { cam3.size(); cam3.setGeometry(phone.matches ? { top: 0.12, base: 0.8 } : { top: 0.1, base: 0.82 }); paint(); fleetScene.draw(); }).observe(stage3);
   document.addEventListener('visibilitychange', () => { if (document.hidden && playing) stop(); });
   paint();
 
@@ -428,8 +570,9 @@ export function mount() {
   snd.addEventListener('click', () => {
     const on = sound.toggle();
     snd.setAttribute('aria-pressed', String(on));
-    snd.textContent = on ? 'Sound on' : 'Sound off';
+    snd.textContent = on ? 'Sound: on' : 'Sound: off';
   });
+  snd.title = "The hum and printer clicks of Tare's Thermal look";
 
   /* ======================= copy ======================= */
   root.querySelectorAll('[data-copy]').forEach((b) => b.addEventListener('click', async () => {
@@ -441,7 +584,7 @@ export function mount() {
     setTimeout(() => { b.textContent = 'Copy'; }, ok ? 1400 : 2600);
   }));
 
-  /* ======================= the phone's back pill steps aside on the way down ======================= */
+  /* ======================= the back pill steps aside on the way down ======================= */
   let lastY = scrollY;
   addEventListener('scroll', () => {
     const y = scrollY;
