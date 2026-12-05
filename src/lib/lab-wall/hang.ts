@@ -12,8 +12,13 @@
  *   every AGE_STEP newer pieces ahead of it, so old pieces shrink as the wall fills.
  *
  * Each map is a stack of bands, top to bottom. A band is a run of the order laid side by side at one height, as tall as its
- * largest member. Its widths start from the sizes and are scaled up by largest remainder to fill the row exactly, so every
- * map tiles its mosaic with no hole and nothing overlapping, by construction (tests/lab-wall-hang.test.ts holds it).
+ * largest member. Its widths start from the sizes and are scaled up to fill the row exactly (bandWidths), so every map
+ * tiles its mosaic with no hole and nothing overlapping, by construction (tests/lab-wall-hang.test.ts holds it). The room
+ * left over goes to the newest pieces, but never so much that a tile reaches the lead's size: a band that would takes
+ * the next piece up beside it instead.
+ *
+ * The desktop wall fills one window while its bands fit DESK_FILL_ROWS; a Lab with more pieces than that scrolls, at a row
+ * unit that follows the width (founder ruling: "Let the wall scroll.").
  */
 import type { Cell, MapSpec, WallKind } from './layout';
 
@@ -145,8 +150,8 @@ export function hangCells(ordered: readonly HangPiece[], kind: WallKind): { cell
   const rest = [...over, ...dated];
 
   // Bands: as many pieces as fit the row at the widths their sizes ask for, keeping the order. They are packed from the
-  // oldest end, so the one band that does not fill its row, and is stretched to fill it, is the newest: the room left
-  // over goes to the newest pieces, never to the oldest.
+  // oldest end, so the band that takes the room left over is the newest: it is stretched to fill its row (bandWidths),
+  // and the room goes to the newest pieces, never to the oldest.
   type P = (typeof rest)[number];
   const fits = (b: P[]) => b.reduce((a, p) => a + R.width[p.size], 0) <= R.cols;
   const bands: P[][] = [];
@@ -156,8 +161,53 @@ export function hangCells(ordered: readonly HangPiece[], kind: WallKind): { cell
     if (first && fits([p, ...first])) first.unshift(p);
     else bands.unshift([p]);
   }
-  for (const b of bands) lay(b.map((p) => p.id), b.map((p) => R.width[p.size]), Math.max(...b.map((p) => R.height[p.size])));
+
+  // The lead stays the biggest tile (#152): a band stretched so far that a tile in it would reach the lead's area takes
+  // the next band's first piece up beside it, as often as it must. A band with nothing left to take (a tiny Lab) is cut a
+  // row shorter until it fits instead. Only a map with a featured row has a lead to guard.
+  const lead = featured[0] ? cells[featured[0].id] : undefined;
+  const leadArea = lead ? lead[2] * lead[3] : Infinity;
+  for (let b = 0; b < bands.length; b++) {
+    const band = bands[b]!;
+    for (;;) {
+      const widths = bandWidths(band.map((p) => R.width[p.size]), R.cols, b === 0);
+      let rows = Math.max(...band.map((p) => R.height[p.size]));
+      if (Math.max(...widths) * rows < leadArea) { lay(band.map((p) => p.id), widths, rows); break; }
+      const next = bands[b + 1];
+      if (next && fits([...band, next[0]!])) {
+        band.push(next.shift()!);
+        if (!next.length) bands.splice(b + 1, 1);
+        continue;
+      }
+      while (rows > 1 && Math.max(...widths) * rows >= leadArea) rows--;
+      lay(band.map((p) => p.id), widths, rows);
+      break;
+    }
+  }
   return { cells, rows: row };
+}
+
+/**
+ * The widths of one band's pieces, filling the row, from the widths their sizes ask for (newest first). The newest band
+ * takes the room left over in proportion to its pieces (largest remainder). An older band falls short of its row only by
+ * the few columns the next piece did not fit in, or by what it lent the band above; those go to its newest pieces first,
+ * each up to the band's widest, so an older piece never ends up wider than a newer one of its size. Anything still left
+ * after that is shared in proportion. A larger piece is never narrower than a smaller one in either case.
+ */
+export function bandWidths(want: readonly number[], cols: number, newest: boolean): number[] {
+  if (newest) return apportion(want, cols);
+  const widest = Math.max(...want);
+  let spare = cols - want.reduce((a, b) => a + b, 0);
+  const level = want.map((w) => { const add = Math.max(0, Math.min(spare, widest - w)); spare -= add; return w + add; });
+  if (spare <= 0) return level;
+  // Shared in proportion; where the levelled widths tie, a column left over goes to the larger piece first, then the newer.
+  const sum = level.reduce((a, b) => a + b, 0);
+  const raw = level.map((w) => (w * cols) / sum);
+  const out = raw.map(Math.floor);
+  let left = cols - out.reduce((a, b) => a + b, 0);
+  const order = raw.map((r, i) => ({ i, f: r - Math.floor(r) })).sort((a, b) => b.f - a.f || want[b.i]! - want[a.i]! || a.i - b.i);
+  for (let k = 0; left > 0; k = (k + 1) % order.length, left--) out[order[k]!.i]! += 1;
+  return out;
 }
 
 /** The three maps for these pieces, in the shape layout.ts and the first-paint script read. */

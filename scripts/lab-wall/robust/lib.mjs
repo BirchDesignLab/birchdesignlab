@@ -205,6 +205,10 @@ export async function drawn(w, h, scheme, touch) {
 // The wall's box is the row the page leaves it (lab-wall.css), so the layout that moves the top moves the height with
 // it and no read can meet the old height: a single stale read, in any run, is a FAIL, whichever order the fonts and the
 // engine arrive in.
+// That is the desktop wall that fits one window. A desktop hang taller than DESK_FILL_ROWS scrolls (hang.ts, its map
+// has a row ratio): its height comes from its width, so it moves down the page with its top, and what must hold at every
+// read is its height and every tile's box inside it (offsetLeft/Top/Width/Height: the layout, not the reveal's
+// transforms). Each load reads the regime from the page's own hang block.
 export const LATE_RUNS = Math.max(1, Number(process.env.LATE_RUNS) || 16);
 
 /** A load of /lab/ with the web fonts and the scripts matching `scripts` held. `run(page, { fonts, scripts })` releases them in the order the case wants; what the page saw of the wall comes back. */
@@ -225,7 +229,10 @@ export async function lateLoad({ w, view = null, scripts: re = ALL_JS, tag, run 
       const el = document.querySelector('[data-lw=wall]');
       if (!el || getComputedStyle(el).display === 'none') return;
       const r = el.getBoundingClientRect();
-      window.__late.push({ when, top: Math.round((r.top + scrollY) * 10) / 10, bottom: Math.round((r.bottom + scrollY) * 10) / 10, live: el.hasAttribute('data-lw-live') });
+      // (a framed tile from the first paint keeps its data-lw-id when the engine adopts it; one the engine builds itself, on a
+      // path that skipped the first paint, is known by its name)
+      const tiles = [...el.querySelectorAll('.lw-tile')].map((t) => [t.getAttribute('data-lw-id') || t.getAttribute('aria-label'), t.offsetLeft, t.offsetTop, t.offsetWidth, t.offsetHeight]);
+      window.__late.push({ when, top: Math.round((r.top + scrollY) * 10) / 10, bottom: Math.round((r.bottom + scrollY) * 10) / 10, height: Math.round(r.height * 10) / 10, tiles, live: el.hasAttribute('data-lw-live') });
     };
     const loop = () => { read('frame'); setTimeout(() => read('painted'), 0); requestAnimationFrame(loop); };
     requestAnimationFrame(loop);
@@ -241,6 +248,14 @@ export async function lateLoad({ w, view = null, scripts: re = ALL_JS, tag, run 
   await page.waitForSelector('[data-lw=wall]', { state: 'attached' });
   const seen = await run(page, { fonts, scripts });
   const s = await page.evaluate(() => window.__late);
+  // the regime: the map this window gets has a row ratio exactly when the wall's height follows its width (it scrolls)
+  const scrolls = await page.evaluate(() => {
+    try {
+      const m = JSON.parse(document.querySelector('[data-lw=hang]').textContent);
+      const k = innerWidth < 720 ? 'phone' : innerWidth < 1100 ? 'tablet' : 'desk';
+      return m[k].ratio !== null;
+    } catch (e) { return null; }
+  });
   await ctx.close();
   const tops = s.map((x) => x.top);
   const first = s.length ? s[0].bottom : 0;
@@ -248,11 +263,35 @@ export async function lateLoad({ w, view = null, scripts: re = ALL_JS, tag, run 
   const bottoms = s.map((x) => x.bottom);
   const span = s.length ? Math.max(...bottoms) - Math.min(...bottoms) : 0;
   const stale = s.filter((x) => Math.abs(x.bottom - last) > 1).length;
-  return { seen, samples: s.length, live: s.some((x) => x.live), moved: s.length ? Math.max(...tops) - Math.min(...tops) : 0, first, last, span, stale };
+  const heights = s.map((x) => x.height);
+  const hFirst = s.length ? s[0].height : 0;
+  const hLast = s.length ? s[s.length - 1].height : 0;
+  const hSpan = s.length ? Math.max(...heights) - Math.min(...heights) : 0;
+  // each tile's widest spread of its box across the reads it was laid out in (a box of no size is not laid out yet)
+  const boxes = new Map();
+  for (const x of s) for (const [id, ...b] of x.tiles) if (b[2] > 0 && b[3] > 0) boxes.set(id, [...(boxes.get(id) ?? []), b]);
+  let tileSpan = 0, worst = '';
+  for (const [id, bs] of boxes) for (let i = 0; i < 4; i++) {
+    const v = bs.map((b) => b[i]);
+    const d = Math.max(...v) - Math.min(...v);
+    if (d > tileSpan) { tileSpan = d; worst = id; }
+  }
+  const hStale = s.filter((x) => Math.abs(x.height - hLast) > 1).length;
+  return { seen, samples: s.length, live: s.some((x) => x.live), moved: s.length ? Math.max(...tops) - Math.min(...tops) : 0, first, last, span, stale, scrolls, hFirst, hLast, hSpan, hStale, tiles: boxes.size, tileSpan, worst };
 }
-/** What is asserted of every run of a late-font case: the top really moved, and the lower edge never did, at any read (max - min <= 1). */
-export const lateOk = (r) => r.samples > 0 && r.live && r.moved >= 10 && r.span <= 1;
-export const lateWhy = (r) => `${r.samples} reads, top moved ${r.moved}px, edge ${r.first} to ${r.last}, widest spread ${r.span}px, ${r.stale} stale read${r.stale === 1 ? '' : 's'}`;
+/**
+ * What holds while a late font moves the top, in the wall's regime: in one window the lower edge never moves, at any read
+ * (max - min <= 1); in a wall that scrolls its height and every tile's box never change, at any read, while it moves with
+ * its top. An unread regime (no hang block) fails.
+ */
+export const lateHolds = (r) => (r.scrolls === null ? false : r.scrolls ? r.tiles > 0 && r.hSpan <= 1 && r.tileSpan <= 1 : r.span <= 1);
+/** What a case asserts holds, in words, for the wall this run saw. */
+export const lateWhat = (r) => (r.scrolls ? 'the wall scrolls: its height and every tile held while it moved with its top' : 'the lower edge held');
+/** What is asserted of every run of a late-font case: the top really moved, and what must hold did, at every read. */
+export const lateOk = (r) => r.samples > 0 && r.live && r.moved >= 10 && lateHolds(r);
+export const lateWhy = (r) => r.scrolls
+  ? `scrolls; ${r.samples} reads, top moved ${r.moved}px, height ${r.hFirst} to ${r.hLast}, widest spread ${r.hSpan}px, ${r.hStale} stale read${r.hStale === 1 ? '' : 's'}; ${r.tiles} tiles, widest tile spread ${r.tileSpan}px${r.worst ? ' (' + r.worst + ')' : ''}`
+  : `${r.scrolls === null ? 'regime unread; ' : ''}${r.samples} reads, top moved ${r.moved}px, edge ${r.first} to ${r.last}, widest spread ${r.span}px, ${r.stale} stale read${r.stale === 1 ? '' : 's'}`;
 /** Several runs of one case: each must hold. */
 export async function lateRuns(n, tag, load) {
   const runs = [];
