@@ -57,6 +57,8 @@ const shots = {
   'bdl-014': { url: `${BASE}/lab/bdl-014/`, wait: 2500 },
   // The hero as it opens: one session already hot, white past the 300k line.
   'bdl-015': { url: `${BASE}/lab/bdl-015/`, wait: 1600 },
+  // The year printed: a real hold on the sun (3.2 s), the words lifted and washed to paper.
+  'bdl-016': { url: `${BASE}/lab/bdl-016/`, wait: 1500, pre: async (page) => { await page.locator('#tdSun').click(); await page.mouse.move(2, 2); await page.waitForTimeout(7000); } },
 };
 const want = process.argv.slice(2);
 const ids = want.length ? want : [...Object.keys(shots), 'bdl-011'];
