@@ -187,6 +187,13 @@ for (const w of ciWalk.filter((x) => x.shot)) {
   await sharp(from).resize({ width: 600 }).png({ compressionLevel: 9, palette: true, quality: 90 }).toFile(join(OUT, 'shots', `${w.shot}.png`));
 }
 console.log('offline screenshots copied, taken', shotDate);
+// the README's own picture of the Biloxi route in the app (boxed-in streets, walking rings), copied smaller
+await sharp(at('.github/readme/map.png')).resize({ width: 600 }).png({ compressionLevel: 9, palette: true, quality: 90 }).toFile(join(OUT, 'shots', 'readme-map.png'));
+
+// ---- what the line works out, from the project's own build (dist/data/routes.json): boxed-in streets, places to sit ----
+const built = J('dist/data/routes.json')['biloxi-main'].properties;
+const boxedIn = { review: built.boxedIn.review, metres: built.boxedIn.metres, streets: built.boxedIn.streets.map((s) => s.map((c) => px(c).map(r1))) };
+const sitDown = built.sitDown.places.map((p) => ({ name: p.name, kind: p.kind, at: px(p.at).map(r1) }));
 
 // ---- the live tracer: the project's lib/route-line.mjs unchanged, and the pieces it needs ----
 writeFileSync(join(OUT, 'route-line.mjs'),
@@ -213,7 +220,7 @@ const out = {
   proj, size,
   def: { start: def.start, legs: def.legs, year: def.year, review: def.review, note: def.note },
   line: lineM, lengthMiles: +full.lengthMiles.toFixed(2), legs, spans, corners,
-  options: usable,
+  options: usable, boxedIn, sitDown,
   offline, ciWalk, shotDate,
   season: seasonRows.map((r) => ({ id: r.id, name: r.name, city: r.city, date: r.date, time: r.time, usual: r.timeIsUsual, status: r.status, fromSlot: !r.sources.length, note: r.note || '', src: r.sources.map((k) => ({ kind: parades.sources[k]?.kind, name: parades.sources[k]?.name })) })),
   checked: [...new Set(seasonRows.map((r) => r.checked).filter(Boolean))].sort(),
