@@ -9,7 +9,8 @@
  *            a parade that rolls on its own once and then waits for the visitor; the last street is editable
  *            from the start and the project's own tracer redraws it in the browser
  *   layers   what the line works out, switched on one by one on the same map (each labelled as the app does)
- *   signal   the network switched off: the status bar dies, the screens stay (the project's own offline captures)
+ *   signal   the network switched off: an ordinary page (drawn) fails, the app's screens open one by one (the
+ *            project's own offline captures)
  *   day      the rest of the day: playable throw bingo with the app's own nine throws, and the app's other tools
  *   dates    the season as a carnival calendar: every date says how sure it is
  *   built    the engineering, in numbers that come from the repo
@@ -76,7 +77,7 @@ const isoAdd = (iso: string, n: number) => { const t = dayOf(iso); t.setUTCDate(
 const first = isoAdd(S0, -dayOf(S0).getUTCDay());
 const weeks: string[][] = [];
 for (let w = first; w <= S1; w = isoAdd(w, 7)) weeks.push(Array.from({ length: 7 }, (_, i) => isoAdd(w, i)));
-const dayLabel = (iso: string) => { const rows = byDay.get(iso) ?? []; return `${fmt(iso, { weekday: 'long', month: 'long', day: 'numeric' })}${iso === FAT ? ', Fat Tuesday' : ''}: ${rows.length} parade${rows.length === 1 ? '' : 's'}, ${rows.map((r) => `${r.name} ${r.status === 'confirmed' ? 'confirmed' : 'expected'}`).join('; ')}`; };
+const dayLabel = (iso: string) => { const rows = byDay.get(iso) ?? []; return `${fmt(iso, { weekday: 'long', month: 'long', day: 'numeric' })}${iso === FAT ? ', Fat Tuesday' : ''}: ${rows.length} parade${rows.length === 1 ? '' : 's'}, ${rows.map((r) => `${r.name} ${r.status === 'confirmed' ? 'confirmed' : 'expected'}${onRoute.has(r.id) ? ', rolls the Biloxi route' : ''}`).join('; ')}`; };
 const SEL_DAY = FAT;
 const how = (r: Row) => r.status === 'confirmed' ? `Confirmed: read on ${r.src.map((s) => s.name).join(', ')}.`
   : r.status === 'reported' ? `Expected: ${r.note.replace(/\.$/, '')} (${r.src.map((s) => s.name).join(', ')}). Not confirmed yet.`
@@ -93,13 +94,13 @@ const sunDay = fmt(L.sun.date, { weekday: 'short', month: 'short', day: 'numeric
 
 // ---- the layers, as the app labels them ----
 const LAYERS = [
-  { id: 'boxed', name: 'Boxed-in streets', tag: 'estimate', body: 'Streets the route closes off from the rest of town while it runs. Parked on one, you cannot drive out until the last float has passed and the streets reopen.' },
-  { id: 'rings', name: 'Walking rings', tag: 'estimate', body: 'About 5, 10 and 15 minutes on foot from the route, measured in a straight line. Real streets take longer.' },
-  { id: 'closure', name: 'Street closure', tag: 'from the city', body: `The city's ${L.closure.year} notice for this parade: "${L.closure.text}" Drawn from the city's words on the street map, and not yet checked by someone who knows the area.` },
-  { id: 'lots', name: 'Parking lots', tag: 'open map data', body: `${L.lots.length} lots near the route, from open map data. Not checked: a lot may be private, full, or closed for the parade.` },
-  { id: 'wait', name: 'Shortest wait', tag: 'estimate', body: `Green: the first ${L.wait.miles} miles. The front reaches it first, so it passes soonest and you can leave first. Blue: the last stretch gives a latecomer the most time. An order, never a time: nobody publishes how fast a parade moves.` },
-  { id: 'sun', name: 'Sun at your back', tag: 'estimate', body: `For the ${sunTime} roll on ${sunDay}: the side of each street where the sun is behind you as you face the floats, so it is out of your eyes. Buildings and trees cast their own shade.` },
-  { id: 'sit', name: 'Places to sit', tag: 'open map data', body: `${M.sitDown.map((p) => p.name).join(' and ')}, beside the route. Parks, squares and benches from open map data; nobody checks them by hand.` },
+  { id: 'boxed', name: 'Boxed-in streets', hint: 'no driving out until it ends', tag: 'estimate', body: 'Streets the route closes off from the rest of town while it runs. Parked on one, you cannot drive out until the last float has passed and the streets reopen.' },
+  { id: 'rings', name: 'Walking rings', hint: '5, 10 and 15 minutes on foot', tag: 'estimate', body: 'About 5, 10 and 15 minutes on foot from the route, measured in a straight line. Real streets take longer.' },
+  { id: 'closure', name: 'Street closure', hint: "the city's own notice", tag: 'from the city', body: `The city's ${L.closure.year} notice for this parade: "${L.closure.text}" Drawn from the city's words on the street map, and not yet checked by someone who knows the area.` },
+  { id: 'lots', name: 'Parking lots', hint: 'lots near the route', tag: 'open map data', body: `${L.lots.length} lots near the route, from open map data. Not checked: a lot may be private, full, or closed for the parade.` },
+  { id: 'wait', name: 'Shortest wait', hint: 'where it passes first', tag: 'estimate', body: `Green: the first ${L.wait.miles} miles. The front reaches it first, so it passes soonest and you can leave first. Blue: the last stretch gives a latecomer the most time. An order, never a time: nobody publishes how fast a parade moves.` },
+  { id: 'sun', name: 'Sun at your back', hint: 'the side with no glare', tag: 'estimate', body: `For the ${sunTime} roll on ${sunDay}: the side of each street where the sun is behind you as you face the floats, so it is out of your eyes. Buildings and trees cast their own shade.` },
+  { id: 'sit', name: 'Places to sit', hint: 'parks and benches', tag: 'open map data', body: `${M.sitDown.map((p) => p.name).join(' and ')}, beside the route. Parks, squares and benches from open map data; nobody checks them by hand.` },
 ];
 
 // ---- the screens ----
@@ -186,24 +187,33 @@ const q = (s: string) => `"${s}"`;
         <p class="note" id="kr-note"></p>
       </div>
     </div>
-    <div class="code">
-      <div class="file"><span class="dots" aria-hidden="true"><i></i><i></i><i></i></span><code>data/route-defs.json</code><span class="tag">Biloxi main route</span></div>
-      <ol class="json" id="kr-json" aria-label="Biloxi's route as the project writes it. Each line rolls the parade to that street.">
-        <li data-k="-1"><button type="button" class="ln"><span class="pr"><span class="k">"start"</span>: {'{'}</span> <span class="pr"><span class="k">"street"</span>: <span class="s">{q(M.def.start.street)}</span>,</span> <span class="pr"><span class="k">"cross"</span>: <span class="s">{q(M.def.start.cross)}</span> {'},'}</span></button></li>
-        <li class="plain" aria-hidden="true"><span class="k">"legs"</span>: [</li>
+    {/* The route reads as words first; the same lines as the project's JSON file are one tap away. Each line is
+        one button either way, so the toggle only changes what it shows. */}
+    <div class="code" id="kr-code" data-view="words">
+      <div class="file">
+        <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+        <span class="ftitle"><b>The route, as written</b><code class="fname">data/route-defs.json</code></span>
+        <span class="view js-only" role="group" aria-label="Show the route">
+          <button type="button" data-view="words" aria-pressed="true">Words</button>
+          <button type="button" data-view="json" aria-pressed="false">The file</button>
+        </span>
+      </div>
+      <ol class="json" id="kr-json" aria-label="Biloxi's route, street by street. Each line rolls the parade to that street.">
+        <li data-k="-1"><button type="button" class="ln"><span class="w">Start at <b>{M.def.start.street}</b> and <b>{M.def.start.cross}</b></span><span class="j"><span class="pr"><span class="k">"start"</span>: {'{'}</span> <span class="pr"><span class="k">"street"</span>: <span class="s">{q(M.def.start.street)}</span>,</span> <span class="pr"><span class="k">"cross"</span>: <span class="s">{q(M.def.start.cross)}</span> {'},'}</span></span></button></li>
+        <li class="plain j-only" aria-hidden="true"><span class="k">"legs"</span>: [</li>
         {M.legs.slice(0, -1).map((l, i) => (
-          <li data-k={i} class="leg"><button type="button" class="ln"><span class="pr">{'{'} <span class="k">"along"</span>: <span class="s">{q(l.along)}</span>,</span> <span class="pr"><span class="k">"to"</span>: <span class="s">{q(l.to)}</span> {'},'}</span></button><span class="len">{l.miles.toFixed(2)} mi</span></li>
+          <li data-k={i} class="leg"><button type="button" class="ln"><span class="w">Along <b>{l.along}</b> to <b>{l.to}</b></span><span class="j"><span class="pr">{'{'} <span class="k">"along"</span>: <span class="s">{q(l.along)}</span>,</span> <span class="pr"><span class="k">"to"</span>: <span class="s">{q(l.to)}</span> {'},'}</span></span></button><span class="len">{l.miles.toFixed(2)} mi</span></li>
         ))}
-        <li data-k={M.legs.length - 1} class="leg lastleg"><button type="button" class="ln"><span class="pr">{'{'} <span class="k">"along"</span>: <span class="s">{q(last.along)}</span>,</span> <span class="pr"><span class="k">"to"</span>:</span></button><label class="edit"><span class="vh">The street the route ends at. Change it and the project's code redraws the route.</span><select id="kr-to">{M.options.map((o) => <option value={o.name} selected={o.name === last.to}>{o.name}</option>)}</select></label> {'}'}<span class="len" id="kr-lastlen">{last.miles.toFixed(2)} mi</span></li>
-        <li class="plain" aria-hidden="true">]</li>
+        <li data-k={M.legs.length - 1} class="leg lastleg"><button type="button" class="ln"><span class="w">Along <b>{last.along}</b> to</span><span class="j"><span class="pr">{'{'} <span class="k">"along"</span>: <span class="s">{q(last.along)}</span>,</span> <span class="pr"><span class="k">"to"</span>:</span></span></button><label class="edit"><span class="vh">The street the route ends at. Change it and the project's code redraws the route.</span><select id="kr-to">{M.options.map((o) => <option value={o.name} selected={o.name === last.to}>{o.name}</option>)}</select></label><span class="j" aria-hidden="true">{'}'}</span><span class="len" id="kr-lastlen">{last.miles.toFixed(2)} mi</span></li>
+        <li class="plain j-only" aria-hidden="true">]</li>
       </ol>
-      <p class="try js-only" id="kr-try"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l4-1 11-11-3-3L5 16zM14 6l3 3" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg><span><b>Try it: change the street the route ends at.</b> The project's own tracer, unchanged, redraws the line here in your browser.</span></p>
+      <p class="try js-only" id="kr-try"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l4-1 11-11-3-3L5 16zM14 6l3 3" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg><span><b>Try it: change the street the route ends at.</b> The project's own route tracer, copied unchanged, redraws the line in your browser.</span></p>
       <div class="edited" id="kr-edited" hidden>
         <p id="kr-editmsg"></p>
         <button class="btn small ghost" id="kr-back" type="button">Back to the real route</button>
       </div>
-      <p class="pace js-only">Drag the gold float along the route, or the bar. You set the pace: nobody publishes how fast a parade moves.</p>
-      <p class="whole">The whole route: {M.lengthMiles.toFixed(2)} miles, seven streets, one sentence. Traced from the {L.year} published map and checked by hand; not yet confirmed for 2027.</p>
+      <p class="pace js-only">Drag the gold float or the bar to set the pace. Nobody publishes how fast a parade moves.</p>
+      <p class="whole">{M.lengthMiles.toFixed(2)} miles, seven streets. Traced from the {L.year} published map and checked by hand; not yet confirmed for 2027.</p>
     </div>
   </div>
 </section>
@@ -228,11 +238,12 @@ const q = (s: string) => `"${s}"`;
       <p class="pinhint js-only" id="kr-pinhint" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 22s7-7.2 7-12.5A7 7 0 0 0 5 9.5C5 14.8 12 22 12 22z" fill="currentColor"/><circle cx="12" cy="9.5" r="2.6" fill="#1a0c2b"/></svg>Tap the map to drop your spot</p>
     </div>
     <div class="lay-side">
-      <ul class="chips" id="kr-chips" aria-label="Layers on the map">
-        {LAYERS.map((l) => <li><button type="button" class={`chip c-${l.id}`} data-layer={l.id} aria-pressed="true"><span class="sw" aria-hidden="true"></span><span class="nm">{l.name}</span><span class="tg">{l.tag}</span></button></li>)}
+      <p class="chiphead js-only" id="kr-chiphead">Seven layers, each its own switch</p>
+      <ul class="chips" id="kr-chips" aria-labelledby="kr-chiphead">
+        {LAYERS.map((l) => <li><button type="button" class={`chip c-${l.id}`} data-layer={l.id} aria-pressed="true"><span class="ck" aria-hidden="true"></span><span class="sw" aria-hidden="true"></span><span class="nmw"><span class="nm">{l.name}</span><span class="hn">{l.hint}</span></span><span class="tg">{l.tag}</span></button></li>)}
       </ul>
       <div class="explain" id="kr-explain" aria-live="polite">
-        <div class="ex ex-spot" data-ex="spot" hidden><h3>Your spot <span>(worked out in your browser)</span></h3><ul id="kr-spot"></ul><p class="src">By the project's own lib/along.mjs and lib/boxed-in.mjs, unchanged, the code the app runs when you tap "How far along am I?". Distances are straight lines.</p></div>
+        <div class="ex ex-spot" data-ex="spot" hidden><h3>Your spot <span>(worked out in your browser)</span></h3><ul id="kr-spot"></ul><p class="src">Worked out by the same code the app runs when you tap "How far along am I?", copied unchanged from the project. Distances are straight lines.</p></div>
         {LAYERS.map((l, i) => <div class="ex" data-ex={l.id} hidden={i > 0 ? true : undefined}><h3>{l.name} <span>({l.tag})</span></h3><p>{l.body}</p>{l.id === 'sun' && <p class="sides">{L.sun.legs.map((s) => `${s.label.replace(/^Along /, '').replace(/ to .*/, '')}: ${s.text.replace(/^The /, '').replace(/\.$/, '')}`).join(' · ')}</p>}</div>)}
       </div>
       <p class="also js-only"><b>Try it:</b> tap anywhere on the map to drop your spot. The page answers the way the app does on the curb: how far along you are, whether you are boxed in, which side keeps the sun behind you, and the nearest lot.</p>
@@ -252,25 +263,40 @@ const q = (s: string) => `"${s}"`;
         <p class="sigsay" id="kr-sigsay">On. Switch it off.</p>
       </div>
       <ul class="facts">
-        <li><b>{M.offline.coreKB} KB</b><span>is the core a phone saves to work offline, against a {M.offline.budgetKB} KB budget. A change that breaks it fails CI.</span><i class="meter" style={`--p:${corePct}%`} aria-hidden="true"></i></li>
-        <li><b>About 7 MB</b><span>of offline map comes after, one file at a time, so a weak signal cannot stop the rest from installing.</span></li>
-        <li><b>Never mid-tap</b><span>A new version waits until you tap Reload. The page never changes under your thumb.</span></li>
+        <li><b>{M.offline.coreKB} KB</b><span>is all a phone has to save to work offline. The project keeps it under {M.offline.budgetKB} KB, and its automatic checks turn away any change that goes over.</span><i class="meter" style={`--p:${corePct}%`} aria-hidden="true"></i></li>
+        <li><b>About 7 MB</b><span>of offline map comes after, one file at a time, so a weak signal cannot stop the rest from saving.</span></li>
+        <li><b>Updates wait</b><span>A new version waits until you tap Reload, so the page never changes under your thumb.</span></li>
       </ul>
     </div>
+    {/* Two phones: the app, and an illustration of a page that saves nothing. Switching the signal off kills both
+        status bars; the illustration fails and the app opens each of its screens from what the phone saved. */}
     <div class="sig-phone">
-      <div class="sig-stack" id="kr-sigstack">
-        {SIG.map((s, i) => (
-          <div class={`sp${i === 0 ? ' on' : ''}`} data-sp={s.k}>
-            <Phone class="p-on" src={s.on} alt={sigAlt(s.k, false)} width={320} />
-            <Phone class="p-off" src={s.off} alt={sigAlt(s.k, true)} width={320} off />
-          </div>
-        ))}
-        <p class="stamp" aria-hidden="true">Opened with the network off</p>
-      </div>
       <div class="tabs js-only" role="group" aria-label="Which screen">
-        {SIG.map((s, i) => <button type="button" data-tab={s.k} aria-pressed={i === 0 ? 'true' : 'false'}>{s.name}</button>)}
+        {SIG.map((s, i) => <button type="button" data-tab={s.k} aria-pressed={i === 0 ? 'true' : 'false'}><span class="tk" aria-hidden="true"></span>{s.name}</button>)}
       </div>
-      <p class="cap">The project's own build in Chrome on {taken}. With the signal off, every screen here was opened with the network switched off, from what the phone had saved. CI switches the server off and walks the page on every change.</p>
+      <div class="duo">
+        <figure class="phone cmp" aria-label="Illustration: an ordinary page that saves nothing. With the signal off it cannot open.">
+          <div class="ph-body">
+            <div class="ph-bar" aria-hidden="true"><span class="ph-sig"><i></i><i></i><i></i><i></i><b>No service</b></span><span class="ph-isle"></span><span class="ph-bat"></span></div>
+            <div class="ph-screen" aria-hidden="true">
+              <div class="cmp-on"><i class="sk h"></i><i class="sk"></i><i class="sk s"></i><i class="sk img"></i><i class="sk"></i><i class="sk s"></i><i class="sk"></i></div>
+              <div class="cmp-off"><svg viewBox="0 0 48 48"><path d="M14 34h21a8 8 0 0 0 1-16 11 11 0 0 0-21-3A9 9 0 0 0 14 34z" fill="none" stroke="currentColor" stroke-width="3" stroke-linejoin="round"/><path d="M8 8l32 32" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg><b>You're offline</b><span>This page needs the network.</span><i class="retry">Try again</i></div>
+            </div>
+          </div>
+          <figcaption>A page that saves nothing <em>(illustration)</em></figcaption>
+        </figure>
+        <div class="sig-stack" id="kr-sigstack">
+          {SIG.map((s, i) => (
+            <div class={`sp${i === 0 ? ' on' : ''}`} data-sp={s.k}>
+              <Phone class="p-on" src={s.on} alt={sigAlt(s.k, false)} width={320} />
+              <Phone class="p-off" src={s.off} alt={sigAlt(s.k, true)} width={320} off />
+            </div>
+          ))}
+          <p class="sname" aria-hidden="true">Mardi Gras Mambo</p>
+        </div>
+      </div>
+      <p class="stamp" aria-hidden="true">Opened with the network off</p>
+      <p class="cap">The app's own screens, taken from its build on {taken}. The offline ones were opened with the network switched off.</p>
     </div>
   </div>
 </section>
@@ -339,7 +365,7 @@ const q = (s: string) => `"${s}"`;
       <ul class="key">
         <li><span class="bead c" aria-hidden="true"></span>Confirmed</li>
         <li><span class="bead e" aria-hidden="true"></span>Expected</li>
-        <li><span class="bead e rt" aria-hidden="true"></span>Rolls the route above</li>
+        <li><span class="rtk" aria-hidden="true"></span>Rolls the Biloxi route from 01</li>
       </ul>
       <div class="dow" aria-hidden="true">{['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((w) => <span>{w}</span>)}</div>
       <div class="weeks" role="group" aria-label={`The ${M.season.length} parades of the season, ${fmt(S0, { month: 'short', day: 'numeric' })} to ${fmt(S1, { month: 'short', day: 'numeric', year: 'numeric' })}, by day. Pick a day to read its parades.`}>
@@ -348,7 +374,7 @@ const q = (s: string) => `"${s}"`;
           const dn = dayOf(iso).getUTCDate();
           const mo = dn === 1 || iso === first ? fmt(iso, { month: 'short' }) : '';
           return rows.length
-            ? <button type="button" class:list={['dc', 'has', { fat: iso === FAT, sel: iso === SEL_DAY }]} data-day={iso} aria-label={dayLabel(iso)} aria-pressed={iso === SEL_DAY ? 'true' : 'false'}><span class="n">{mo && <em>{mo}</em>}{dn}</span>{iso === FAT && <span class="ft">Fat Tue</span>}<span class="bb">{rows.map((r) => <i class:list={['bead', r.status === 'confirmed' ? 'c' : 'e', { rt: onRoute.has(r.id) }]}></i>)}</span></button>
+            ? <button type="button" class:list={['dc', 'has', { fat: iso === FAT, sel: iso === SEL_DAY, rt: rows.some((r) => onRoute.has(r.id)) }]} data-day={iso} aria-label={dayLabel(iso)} aria-pressed={iso === SEL_DAY ? 'true' : 'false'}><span class="n">{mo && <em>{mo}</em>}{dn}</span>{iso === FAT && <span class="ft">Fat Tue</span>}<span class="bb">{rows.map((r) => <i class:list={['bead', r.status === 'confirmed' ? 'c' : 'e']}></i>)}</span>{rows.some((r) => onRoute.has(r.id)) && <span class="rtk" aria-hidden="true"></span>}</button>
             : <span class:list={['dc', { out: iso < S0 || iso > S1, fat: iso === FAT }]}><span class="n">{mo && <em>{mo}</em>}{dn}</span></span>;
         })}
       </div>
@@ -363,7 +389,7 @@ const q = (s: string) => `"${s}"`;
                 <p class="pn"><span class={`lbl ${r.status === 'confirmed' ? 'c' : 'e'}`}>{r.status === 'confirmed' ? 'Confirmed' : 'Expected'}</span>{r.name}</p>
                 <p class="pw">{r.city}{r.time ? `, ${fmtTime(r.time)}${r.usual ? ' (its usual time)' : ''}` : ', time not published'}</p>
                 <p class="ph">{how(r)} {checkedText(r)}</p>
-                {onRoute.has(r.id) && <p class="pr">It rolls the Biloxi route you rolled above.</p>}
+                {onRoute.has(r.id) && <p class="pr"><span class="rtk" aria-hidden="true"></span>It rolls the Biloxi route you rolled in 01.</p>}
               </li>
             ))}
           </ul>
@@ -371,7 +397,7 @@ const q = (s: string) => `"${s}"`;
       ))}
     </div>
   </div>
-  <p class="check wrap">Parades get moved and rained out, so every parade links its own source: check it on the day. The data checker refuses a Confirmed date without the organiser's, city's or transit authority's own page, and any date with no source or no checked day.</p>
+  <p class="check wrap">Parades get moved and rained out, so every parade links its own source to check on the day. The project's data checker refuses a Confirmed date without the organiser's, city's or transit authority's own page.</p>
 </section>
 
 <!-- ===================== how it is built ===================== -->
@@ -380,13 +406,14 @@ const q = (s: string) => `"${s}"`;
     <p class="eye"><b>06</b> How it's built</p>
     <h2 id="kr-h-built">Built to hold up on the curb.</h2>
   </div>
-  <ul class="stats wrap">
-    <li><b>0</b><span class="u">dependencies</span><span>Plain HTML, CSS and JavaScript modules. No framework, no bundler. Node's standard library does the rest, down to the map file reader and the QR code encoder.</span></li>
-    <li><b>{corePct}%</b><span class="u">of the offline budget</span><span>{M.offline.coreKB} KB of {M.offline.budgetKB} KB, gzipped, across {M.offline.coreFiles} files. CI fails a change that breaks it.</span></li>
-    <li><b>500+</b><span class="u">tests</span><span>Then headless Chrome loads the built page on throttled 4G, at phone and desktop sizes, switches the server off and walks it again.</span></li>
-    <li><b>6</b><span class="u">checks on every pull request</span><span>Code and data, the season dashboard, the phone budget, a real phone with no signal, the live features on a faked parade day, and the public record.</span></li>
-    <li><b>1</b><span class="u">data file</span><span>Every parade, source and notice lives in one JSON file, and a checker reads all of it on every change.</span></li>
-    <li><b>0</b><span class="u">trackers</span><span>No account, no ads, no analytics code. Your parked spot and your bingo card stay on your phone.</span></li>
+  {/* Six numbers as six doubloons, the coins a float throws. Each caption is one plain line. */}
+  <ul class="coins wrap" id="kr-coins">
+    <li class="cn g"><span class="coin"><b>0</b><span class="u">dependencies</span></span><span class="cc">Plain HTML, CSS and JavaScript. Nothing to install.</span></li>
+    <li class="cn v"><span class="coin"><b>{Math.round(M.offline.coreKB)}</b><span class="u">KB to save</span></span><span class="cc">All a phone keeps to work offline, under a {M.offline.budgetKB} KB cap.</span></li>
+    <li class="cn e"><span class="coin"><b>500+</b><span class="u">tests</span></span><span class="cc">Then a real browser on slow 4G, with the server switched off.</span></li>
+    <li class="cn g"><span class="coin"><b>6</b><span class="u">checks</span></span><span class="cc">Side by side on every proposed change, from the data to a page with no signal.</span></li>
+    <li class="cn v"><span class="coin"><b>1</b><span class="u">data file</span></span><span class="cc">Every parade and source, read by a checker on every change.</span></li>
+    <li class="cn e"><span class="coin"><b>0</b><span class="u">trackers</span></span><span class="cc">No account, no ads, no analytics. Your parked spot stays on your phone.</span></li>
   </ul>
   <div class="wont wrap">
     <h3>What it will not do</h3>
@@ -463,8 +490,11 @@ const q = (s: string) => `"${s}"`;
 .kr .ph-body{position:relative;border-radius:calc(var(--w) * .15);padding:calc(var(--w) * .035);background:linear-gradient(145deg,#3a2a4f,#120a1c 40%,#0b0612);box-shadow:0 0 0 1.5px #5a4672 inset,0 40px 80px -30px rgb(0 0 0/.75),0 18px 36px -18px rgb(0 0 0/.6)}
 .kr .ph-bar{position:relative;display:flex;align-items:center;justify-content:space-between;height:calc(var(--w) * .1);padding:0 calc(var(--w) * .07);background:#0b0612;border-radius:calc(var(--w) * .115) calc(var(--w) * .115) 0 0;color:#fff;font:700 calc(var(--w) * .045) var(--body)}
 .kr .ph-isle{position:absolute;left:50%;top:50%;width:30%;height:52%;border-radius:999px;background:#000;transform:translate(-50%,-50%)}
+.kr .ph-bat{position:relative;width:calc(var(--w) * .062);height:calc(var(--w) * .03);border:1.5px solid rgb(255 255 255/.85);border-radius:calc(var(--w) * .008);padding:1.5px}
+.kr .ph-bat::before{content:"";display:block;width:72%;height:100%;border-radius:1px;background:#fff}
+.kr .ph-bat::after{content:"";position:absolute;right:-4px;top:30%;width:2px;height:40%;border-radius:0 1px 1px 0;background:rgb(255 255 255/.85)}
 .kr .ph-sig{display:inline-flex;align-items:flex-end;gap:2px;height:calc(var(--w) * .04)}
-.kr .ph-sig i{width:calc(var(--w) * .012);background:#fff;border-radius:1px;transition:opacity .3s ease}
+.kr .ph-sig i{width:calc(var(--w) * .012);background:#fff;border-radius:1px;transition:opacity .25s ease}
 .kr .ph-sig i:nth-child(1){height:30%}.kr .ph-sig i:nth-child(2){height:55%}.kr .ph-sig i:nth-child(3){height:78%}.kr .ph-sig i:nth-child(4){height:100%}
 .kr .ph-sig b{display:none;font-size:calc(var(--w) * .038);font-weight:700;align-self:center}
 .kr .phone.off .ph-sig i{display:none}.kr .phone.off .ph-sig b{display:inline}
@@ -494,7 +524,8 @@ const q = (s: string) => `"${s}"`;
 /* ---- roll ---- */
 .kr .roll{background:var(--night);padding:clamp(80px,12vh,140px) 0 clamp(72px,10vh,120px)}
 .kr .roll-grid{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(400px,1fr);gap:clamp(24px,3vw,48px);margin-top:44px;align-items:start}
-.kr .stagebox{position:sticky;top:12px;display:flex;flex-direction:column;gap:14px}
+/* held below the Lab's back pill, so the map never slides under it */
+.kr .stagebox{position:sticky;top:64px;display:flex;flex-direction:column;gap:14px}
 .kr .stage{position:relative;height:clamp(320px,46vh,500px);border-radius:22px;background:radial-gradient(90% 90% at 50% 45%,#1f1033,#120920);border:1.5px solid #2f1b4b;overflow:hidden;touch-action:pan-y}
 .kr #kr-rollMap{cursor:grab}
 .kr #kr-rollMap.dragging{cursor:grabbing}
@@ -508,7 +539,8 @@ const q = (s: string) => `"${s}"`;
 .kr .play .i-pause,.kr .play .i-again{display:none}
 .kr .play.playing .i-play{display:none}.kr .play.playing .i-pause{display:block}
 .kr .play.done .i-play{display:none}.kr .play.done .i-again{display:block}
-.kr .bar{position:relative;flex:1;height:44px;cursor:pointer;touch-action:none;outline:none}
+/* inset by the knob's reach, so the knob at either end never touches the play button or the miles */
+.kr .bar{position:relative;flex:1;height:44px;margin-inline:10px 14px;cursor:pointer;touch-action:none;outline:none}
 .kr .bar:focus-visible{outline:3px solid var(--gold);outline-offset:4px;border-radius:8px}
 .kr .bar .track{position:absolute;left:0;right:0;top:50%;height:10px;transform:translateY(-50%);display:flex;gap:3px}
 .kr .bar .track i{height:100%;background:#3a2560;border-radius:3px;min-width:6px}
@@ -521,9 +553,22 @@ const q = (s: string) => `"${s}"`;
 .kr .readout .note{font-size:16px;color:var(--soft);margin-top:8px;max-width:40em}
 .kr .readout .note:empty{display:none}
 .kr .code{background:#0f0719;border:1.5px solid #2f1b4b;border-radius:18px;overflow:hidden}
-.kr .file{display:flex;align-items:center;gap:6px;padding:12px 16px;border-bottom:1px solid #2f1b4b;background:#170b26;font-size:14px;color:var(--dim)}
-.kr .file code{color:var(--soft);font-size:13.5px}
-.kr .file .tag{margin-left:auto;font:700 12px var(--body);letter-spacing:.08em;text-transform:uppercase;color:var(--gold)}
+.kr .file{display:flex;align-items:center;gap:6px;padding:10px 12px 10px 16px;border-bottom:1px solid #2f1b4b;background:#170b26;font-size:14px;color:var(--dim)}
+.kr .ftitle{display:flex;flex-direction:column;min-width:0;line-height:1.25}
+.kr .ftitle b{font:750 15px var(--body);color:var(--text)}
+.kr .ftitle code{color:var(--dim);font-size:12.5px}
+.kr .code[data-view="words"] .fname{display:none}
+.kr .view{margin-left:auto;display:inline-flex;padding:3px;border-radius:999px;background:#0f0719;border:1px solid #3a2560}
+.kr .view button{white-space:nowrap;min-height:36px;padding:0 14px;border-radius:999px;border:0;background:transparent;color:var(--dim);font:700 14px var(--body);cursor:pointer}
+.kr .view button[aria-pressed="true"]{background:var(--gold);color:var(--ink)}
+@media (hover:hover) and (pointer:fine){.kr .view button[aria-pressed="false"]:hover{color:var(--text)}}
+/* words or the file: both are rendered, the toggle shows one */
+.kr .code[data-view="words"] .j,.kr .code[data-view="words"] .j-only,.kr .code[data-view="json"] .w{display:none}
+.kr .json .w{font:500 16.5px/1.35 var(--body);color:var(--soft)}
+.kr .json .w b{font-weight:750;color:var(--text)}
+.kr .json li.on .w b{color:var(--gold)}
+.kr .json li.done .w b{color:#bfe9cf}
+.kr .code[data-view="words"] .json .leg{margin-left:0}
 .kr .json{padding:12px 8px 14px;font:400 14px/1.45 var(--mono);color:var(--soft);counter-reset:ln}
 .kr .json li{position:relative;display:flex;flex-wrap:wrap;align-items:center;padding-left:34px;padding-right:62px;border-radius:8px}
 .kr .json li::before{counter-increment:ln;content:counter(ln);position:absolute;left:4px;top:9px;width:20px;text-align:right;font-size:12px;color:#5d4a7a}
@@ -561,12 +606,19 @@ const q = (s: string) => `"${s}"`;
 .kr .lay-map .inapp{--w:clamp(120px,11vw,160px);position:absolute;right:22px;bottom:-70px;z-index:2;transform:rotate(4deg)}
 .kr .inapp-cap{position:absolute;right:calc(22px + clamp(120px,11vw,160px) + 14px);bottom:22px;z-index:2;font:700 13px var(--body);color:var(--soft);background:rgb(26 12 43/.85);padding:4px 10px;border-radius:999px}
 .kr .chips{display:grid;gap:8px}
-.kr .chip{width:100%;display:flex;align-items:center;gap:12px;min-height:50px;padding:8px 14px;border-radius:14px;border:1.5px solid var(--line);background:#2b1545;color:var(--text);font:700 17px var(--body);cursor:pointer;text-align:left;transition:background-color .2s ease,border-color .2s ease,opacity .2s ease}
+.kr .chiphead{font:700 14px var(--body);letter-spacing:.08em;text-transform:uppercase;color:var(--dim);margin-bottom:12px}
+/* every chip is its own switch: a box that is ticked or empty, never a single choice */
+.kr .chip{width:100%;display:flex;align-items:center;gap:12px;min-height:56px;padding:8px 14px;border-radius:14px;border:1.5px solid var(--line);background:#2b1545;color:var(--text);font:700 17px/1.2 var(--body);cursor:pointer;text-align:left;transition:background-color .2s ease,border-color .2s ease}
+.kr .chip .ck{flex:none;position:relative;width:22px;height:22px;border-radius:6px;border:2px solid var(--dim);transition:background-color .2s ease,border-color .2s ease}
+.kr .chip[aria-pressed="true"] .ck{background:var(--gold);border-color:var(--gold)}
+.kr .chip[aria-pressed="true"] .ck::after{content:"";position:absolute;left:5px;top:2px;width:6px;height:11px;border-right:3px solid var(--ink);border-bottom:3px solid var(--ink);transform:rotate(45deg)}
 .kr .chip .sw{flex:none;width:28px;height:14px;border-radius:4px}
+.kr .chip .nmw{display:flex;flex-direction:column;min-width:0}
+.kr .chip .hn{font:500 14px/1.25 var(--body);color:var(--dim);margin-top:2px}
 .kr .chip .tg{margin-left:auto;font:600 12.5px var(--body);color:var(--dim);letter-spacing:.04em;white-space:nowrap}
-.kr .chip[aria-pressed="false"]{background:transparent;opacity:.62}
+.kr .chip[aria-pressed="false"]{background:transparent}
+.kr .chip[aria-pressed="false"] .nm{color:var(--soft)}
 .kr .chip[aria-pressed="false"] .sw{filter:grayscale(1) brightness(.6)}
-.kr .chip.cur{border-color:var(--gold)}
 @media (hover:hover) and (pointer:fine){.kr .chip:hover{border-color:var(--gold)}}
 .kr .c-boxed .sw{background:var(--orange)}
 .kr .c-rings .sw{background:repeating-linear-gradient(90deg,var(--blue) 0 6px,transparent 6px 10px);height:4px}
@@ -613,16 +665,50 @@ const q = (s: string) => `"${s}"`;
 .kr .facts span{font-size:16.5px;color:var(--soft)}
 .kr .meter{grid-column:2;display:block;height:8px;margin-top:8px;border-radius:4px;background:linear-gradient(90deg,var(--green) var(--p),#3a2560 var(--p))}
 .kr .sig-phone{display:flex;flex-direction:column;align-items:center}
-.kr .sig-stack{position:relative;--w:clamp(260px,22vw,330px);width:var(--w)}
+.kr .duo{--mw:clamp(210px,min(19vw,31svh),290px);margin-top:24px;display:flex;align-items:flex-end;justify-content:center;gap:clamp(14px,2.2vw,32px)}
+.kr .sig-stack{position:relative;--w:var(--mw);width:var(--w)}
 .kr .sp{display:none}.kr .sp.on{display:block}
 .kr .sp .phone{--w:inherit}
 .kr .sp .p-off{display:none}
 .kr .signal.dark .sp .p-on{display:none}.kr .signal.dark .sp .p-off{display:block}
-.kr .stamp{position:absolute;left:50%;bottom:-20px;z-index:3;transform:translateX(-50%) rotate(-6deg) scale(.6);opacity:0;padding:8px 16px;border:3px solid var(--red);border-radius:10px;background:rgb(20 6 14/.9);color:var(--red);font:400 15px var(--disp);text-transform:uppercase;white-space:nowrap;transition:opacity .25s ease,transform .35s cubic-bezier(.3,1.6,.5,1);pointer-events:none}
-.kr .signal.dark .stamp{opacity:1;transform:translateX(-50%) rotate(-6deg) scale(1)}
-.kr .tabs{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin-top:40px}
-.kr .tabs button{min-height:44px;padding:0 16px;border-radius:999px;border:1.5px solid var(--line);background:transparent;color:var(--soft);font:700 15.5px var(--body);cursor:pointer}
+.kr.kr-js .signal.dark .sp.flip .ph-screen img{animation:kr-open .45s cubic-bezier(.2,.8,.3,1)}
+@keyframes kr-open{from{opacity:.2;transform:translateY(14px) scale(.97)}}
+.kr .sname,.kr .cmp figcaption{margin-top:12px;text-align:center;font:700 14.5px/1.3 var(--body);color:var(--soft)}
+.kr .cmp figcaption{color:var(--dim);font-weight:600}
+.kr .cmp figcaption em{font-style:normal;color:var(--dim);opacity:.8}
+/* the comparison: an ordinary page, drawn, not captured */
+.kr .cmp{--w:calc(var(--mw) * .62);margin-bottom:0}
+.kr .cmp .ph-screen{background:#f3f1f6}
+.kr .cmp-on{position:absolute;inset:0;padding:14% 10%;display:flex;flex-direction:column;gap:7%}
+.kr .cmp-on .sk{display:block;height:4.5%;border-radius:4px;background:#d9d3e2}
+.kr .cmp-on .sk.h{height:7%;width:70%;background:#b8aec8}
+.kr .cmp-on .sk.s{width:60%}
+.kr .cmp-on .sk.img{height:22%;background:#e4dfeb}
+.kr .cmp-off{position:absolute;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;gap:6px;padding:12%;text-align:center;color:#6b6475;font:500 calc(var(--w) * .065)/1.3 var(--body)}
+.kr .cmp-off svg{width:34%;height:auto;color:#8c8597;margin-bottom:6px}
+.kr .cmp-off b{font-size:calc(var(--w) * .085);color:#3b3546}
+.kr .cmp-off .retry{margin-top:10px;font-style:normal;padding:5px 12px;border-radius:999px;background:#d9d3e2;color:#3b3546;font-weight:700}
+.kr .signal.dark .cmp-on{display:none}
+.kr .signal.dark .cmp-off{display:flex}
+.kr.kr-js .signal.dark .cmp .ph-body{animation:kr-shake .5s ease}
+@keyframes kr-shake{20%{transform:translateX(-7px)}40%{transform:translateX(6px)}60%{transform:translateX(-4px)}80%{transform:translateX(2px)}}
+.kr .signal.dark .cmp figcaption{color:var(--red)}
+.kr .signal.dark .cmp .ph-sig i{display:none}.kr .signal.dark .cmp .ph-sig b{display:inline}
+/* the bars fall one by one, the tallest first */
+.kr .signal.dying .ph-sig i{opacity:0}
+.kr .signal.dying .ph-sig i:nth-child(3){transition-delay:.12s}
+.kr .signal.dying .ph-sig i:nth-child(2){transition-delay:.24s}
+.kr .signal.dying .ph-sig i:nth-child(1){transition-delay:.36s}
+.kr .stamp{display:block;width:max-content;max-width:100%;margin:22px auto 0;transform:rotate(-3deg) scale(.6);opacity:0;padding:8px 16px;border:3px solid var(--red);border-radius:10px;background:rgb(20 6 14/.9);color:var(--red);font:400 15px var(--disp);text-transform:uppercase;white-space:nowrap;transition:opacity .25s ease,transform .35s cubic-bezier(.3,1.6,.5,1);pointer-events:none}
+.kr .signal.dark .stamp{opacity:1;transform:rotate(-3deg) scale(1)}
+.kr .tabs{display:flex;flex-wrap:wrap;justify-content:center;gap:8px}
+.kr .tabs button{display:inline-flex;align-items:center;gap:7px;min-height:44px;padding:0 16px;border-radius:999px;border:1.5px solid var(--line);background:transparent;color:var(--soft);font:700 15.5px var(--body);cursor:pointer}
 .kr .tabs button[aria-pressed="true"]{background:var(--gold);border-color:var(--gold);color:var(--ink)}
+/* a screen opened with the signal off gets its tick */
+.kr .tabs .tk{display:none;position:relative;width:16px;height:16px;border-radius:50%;background:var(--green)}
+.kr .tabs .tk::after{content:"";position:absolute;left:5px;top:2.5px;width:4px;height:8px;border-right:2px solid #0f2a1a;border-bottom:2px solid #0f2a1a;transform:rotate(45deg)}
+.kr .signal.dark .tabs button.seen .tk{display:inline-block;animation:kr-pop .3s cubic-bezier(.3,1.6,.5,1)}
+@keyframes kr-pop{from{transform:scale(0)}}
 @media (hover:hover) and (pointer:fine){.kr .tabs button:hover{border-color:var(--gold)}}
 .kr .sig-phone .cap{margin-top:16px;font-size:15px;color:var(--dim);max-width:30em;text-align:center}
 
@@ -672,9 +758,10 @@ const q = (s: string) => `"${s}"`;
 .kr .bead.c{background:var(--green);box-shadow:inset -2px -3px 0 rgb(0 0 0/.18)}
 .kr .bead.c::after{content:"";position:absolute;left:26%;top:27%;width:44%;height:24%;border-left:2px solid #12301f;border-bottom:2px solid #12301f;transform:rotate(-45deg)}
 .kr .bead.e{border:3px solid var(--gold);background:rgb(245 200 66/.1)}
-.kr .bead.rt{border-radius:4px;transform:rotate(45deg) scale(.88)}
-.kr .bead.e.rt{background:rgb(157 107 255/.55)}
-.kr .bead.c.rt::after{transform:rotate(-90deg)}
+/* the route mark: a short piece of the parade's own band from 01, purple round green round gold */
+.kr .rtk{display:inline-block;flex:none;width:30px;height:10px;border-radius:5px;background:linear-gradient(var(--gold),var(--gold)) center/100% 2px no-repeat,linear-gradient(var(--green),var(--green)) center/100% 6px no-repeat,var(--violet)}
+.kr .dc .rtk{position:absolute;left:7px;right:7px;bottom:6px;width:auto;height:7px}
+.kr .catch .pr .rtk{margin-right:9px;vertical-align:1px}
 .kr .key .bead{width:20px;height:20px}
 .kr .dow{display:grid;grid-template-columns:repeat(7,1fr);gap:6px;font:700 13px var(--body);letter-spacing:.08em;text-transform:uppercase;color:var(--dim);text-align:center;margin-bottom:6px}
 .kr .weeks{display:grid;grid-template-columns:repeat(7,1fr);gap:6px}
@@ -701,19 +788,34 @@ const q = (s: string) => `"${s}"`;
 .kr .catch .pw{margin-top:4px;font-size:16px;color:var(--soft)}
 .kr .catch .ph{margin-top:4px;font-size:15.5px;color:var(--dim)}
 .kr .catch .pr{margin-top:6px;font-size:15.5px;font-weight:700;color:var(--gold)}
+.kr .dc.rt{padding-bottom:17px}
+/* on a phone the day's parades open right under the week that was tapped, a notch pointing at the day */
+.kr .weeks > .catch{grid-column:1/-1;position:relative;min-height:0;margin:8px 0 10px}
+.kr .weeks > .catch::before{content:"";position:absolute;top:-9px;left:calc((var(--col, 0) + .5) / 7 * 100% - 9px);width:16px;height:16px;background:var(--panel);border-left:1.5px solid var(--line);border-top:1.5px solid var(--line);transform:rotate(45deg)}
 .kr .catch.drop .cd:not([hidden]){animation:kr-drop .4s cubic-bezier(.2,.9,.3,1.3)}
 @keyframes kr-drop{from{transform:translateY(-14px);opacity:0}}
 .kr .check{margin-top:28px;font-size:16px;color:var(--dim);max-width:60em}
 
 /* ---- built ---- */
 .kr .built{background:var(--ground);padding:clamp(88px,13vh,150px) 0 clamp(64px,9vh,110px)}
-.kr .stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px;margin-top:44px}
-.kr .stats li{padding:24px;border-radius:18px;background:var(--panel);border:1.5px solid var(--line);display:flex;flex-direction:column}
-.kr .stats b{font:400 clamp(44px,4.4vw,72px)/1 var(--disp);color:var(--gold)}
-.kr .stats li:nth-child(3n+2) b{color:var(--green)}
-.kr .stats li:nth-child(3n) b{color:#c4a6ff}
-.kr .stats .u{font:750 15px var(--body);letter-spacing:.1em;text-transform:uppercase;color:var(--text);margin-top:8px}
-.kr .stats span:not(.u){font-size:16px;color:var(--soft);margin-top:10px}
+/* doubloons: gold, purple and green coins with a stamped rim; they drop in when the row comes into view */
+.kr .coins{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:clamp(16px,2vw,30px);margin-top:52px}
+.kr .cn{display:flex;flex-direction:column;align-items:center;text-align:center}
+.kr .coin{--a:#f5c842;--hi:#ffe9a0;--lo:#a87a0c;--on:#2a1a02;position:relative;width:min(100%,184px);aspect-ratio:1;border-radius:50%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;color:var(--on);background:radial-gradient(circle at 34% 28%,var(--hi),var(--a) 46%,var(--lo) 100%);box-shadow:inset 0 0 0 5px rgb(0 0 0/.14),inset 0 0 0 8px rgb(255 255 255/.22),inset 0 -10px 18px rgb(0 0 0/.18),0 20px 34px -16px rgb(0 0 0/.75);transform:rotate(var(--r,0deg))}
+.kr .coin::before{content:"";position:absolute;inset:13px;border-radius:50%;border:2px dashed color-mix(in srgb,var(--on) 35%,transparent)}
+.kr .cn.v .coin{--a:#9d6bff;--hi:#d6c2ff;--lo:#4f2aa6;--on:#fff}
+.kr .cn.e .coin{--a:#5ccf8a;--hi:#bff5d4;--lo:#24804c;--on:#0d2a19}
+.kr .cn:nth-child(1) .coin{--r:-8deg}.kr .cn:nth-child(2) .coin{--r:5deg}.kr .cn:nth-child(3) .coin{--r:-3deg}
+.kr .cn:nth-child(4) .coin{--r:7deg}.kr .cn:nth-child(5) .coin{--r:-6deg}.kr .cn:nth-child(6) .coin{--r:4deg}
+.kr .coin b{position:relative;font:400 clamp(32px,2.9vw,48px)/1 var(--disp)}
+.kr .coin .u{position:relative;font:800 12.5px/1.15 var(--body);letter-spacing:.1em;text-transform:uppercase;max-width:8em}
+.kr .cc{margin-top:18px;font-size:16.5px;line-height:1.4;color:var(--soft);max-width:14em}
+.kr.kr-js .coins:not(.in) .coin{opacity:0}
+.kr.kr-js .coins.in .coin{animation:kr-toss .9s cubic-bezier(.25,1.4,.5,1) backwards}
+.kr .coins.in .cn:nth-child(2) .coin{animation-delay:.08s}.kr .coins.in .cn:nth-child(3) .coin{animation-delay:.16s}
+.kr .coins.in .cn:nth-child(4) .coin{animation-delay:.24s}.kr .coins.in .cn:nth-child(5) .coin{animation-delay:.32s}.kr .coins.in .cn:nth-child(6) .coin{animation-delay:.4s}
+@keyframes kr-toss{from{opacity:0;transform:translateY(-70px) rotate(calc(var(--r,0deg) - 160deg)) scale(.7)}}
+@media (hover:hover) and (pointer:fine){.kr .coin{transition:transform .5s cubic-bezier(.3,1.5,.5,1)}.kr .cn:hover .coin{transform:rotate(calc(var(--r,0deg) + 360deg))}}
 .kr .wont{margin-top:44px}
 .kr .wont h3{font:400 clamp(22px,2vw,30px) var(--disp);text-transform:uppercase}
 .kr .wont ul{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 28px;margin-top:16px;max-width:64em}
@@ -739,6 +841,7 @@ const q = (s: string) => `"${s}"`;
 .kr .t-bingo{grid-row:auto}
 .kr .bingo{margin-inline:auto;width:100%}
 .kr .t-live,.kr .t-biz{grid-column:span 2}
+.kr .coins{grid-template-columns:repeat(3,minmax(0,1fr));row-gap:40px}
 }
 @media (max-width:900px){
 .kr .hero-in{grid-template-columns:minmax(0,1fr);min-height:0;padding-top:28px;padding-bottom:0;gap:8px}
@@ -754,8 +857,13 @@ const q = (s: string) => `"${s}"`;
 .kr .readout .now{font-size:clamp(18px,4.8vw,24px);margin-top:0}
 .kr .readout .note{font-size:15px;margin-top:4px}
 .kr .lay-map{height:clamp(340px,60svh,520px)}
-.kr .sig-phone{margin-top:16px}
-.kr .stats{grid-template-columns:repeat(2,minmax(0,1fr))}
+/* one column: the phones come straight after the switch, so switching it off happens in view; the facts follow */
+.kr .sig-copy{display:contents}
+.kr .sig-grid{row-gap:0}
+.kr .sig-phone{order:1;margin-top:28px}
+.kr .facts{order:2}
+.kr .duo{--mw:clamp(200px,40vw,280px)}
+.kr .coins{grid-template-columns:repeat(3,minmax(0,1fr));row-gap:40px}
 .kr .wont ul{grid-template-columns:minmax(0,1fr)}
 }
 @media (max-width:620px){
@@ -785,7 +893,11 @@ const q = (s: string) => `"${s}"`;
 .kr .json .ln{padding:7px 4px;min-height:38px}
 .kr .json .len{display:none}
 .kr .edit select{font-size:12.5px;margin:2px 4px}
-.kr .file .tag{display:none}
+.kr .file .dots{display:none}
+.kr .file{padding:8px 8px 8px 12px}
+.kr .ftitle b{font-size:14px}
+.kr .view button{min-height:34px;padding:0 11px;font-size:13.5px}
+.kr .json .w{font-size:15px}
 .kr .try,.kr .edited,.kr .pace,.kr .whole{margin-inline:12px;font-size:15px}
 .kr .deck{gap:10px}
 .kr .play{width:50px;height:50px}
@@ -794,12 +906,20 @@ const q = (s: string) => `"${s}"`;
 .kr .lay-map{height:clamp(270px,46svh,380px)}
 .kr .inapp-cap{display:none}
 .kr .chips{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
-.kr .chip{min-height:48px;padding:6px 10px;font-size:14.5px;gap:8px;line-height:1.2}
-.kr .chip .sw{width:16px}
+.kr .chip{min-height:54px;padding:7px 10px;font-size:14.5px;gap:8px;line-height:1.15;align-items:center}
+.kr .chip .sw{display:none}
+.kr .chip .ck{width:20px;height:20px}
+.kr .chip[aria-pressed="true"] .ck::after{left:4.5px;top:1.5px}
+.kr .chip .hn{font-size:12.5px}
 .kr .chip .tg{display:none}
+.kr .chiphead{font-size:12.5px;margin-bottom:10px}
 .kr .explain{padding:16px;min-height:0}
 .kr .explain h3{font-size:18px}
 .kr .explain p{font-size:15.5px}
+.kr .duo{--mw:min(54vw,210px);gap:10px}
+.kr .sname,.kr .cmp figcaption{font-size:13px}
+.kr .stamp{font-size:12.5px;padding:6px 12px;margin-top:16px}
+.kr .tabs button{padding:0 13px;font-size:14.5px}
 .kr .facts li{grid-template-columns:minmax(0,1fr)}
 .kr .meter{grid-column:1}
 .kr .bento{grid-template-columns:minmax(0,1fr);gap:14px}
@@ -820,13 +940,19 @@ const q = (s: string) => `"${s}"`;
 .kr .dc .bb{gap:2px}
 .kr .dc .bead{width:12px;height:12px}
 .kr .dc .bead.e{border-width:2px}
-.kr .dc .bead.c::after{display:none}
+.kr .dc .bead.c::after{border-left-width:1.5px;border-bottom-width:1.5px}
+.kr .dc.rt{padding-bottom:12px}
+.kr .dc .rtk{left:4px;right:4px;bottom:4px;height:5px}
+.kr .weeks > .catch{margin:6px 0 8px}
 .kr .dc .ft{position:static;font-size:8.5px;padding:0 3px}
 .kr .dow{font-size:10.5px;letter-spacing:.02em}
 .kr .catch{padding:18px}
-.kr .stats{grid-template-columns:minmax(0,1fr);gap:12px}
-.kr .stats li{padding:18px}
-.kr .stats b{font-size:44px}
+.kr .coins{grid-template-columns:repeat(2,minmax(0,1fr));gap:30px 14px;margin-top:36px}
+.kr .coin{width:min(100%,150px)}
+.kr .coin b{font-size:36px}
+.kr .coin .u{font-size:11px}
+.kr .coin::before{inset:10px}
+.kr .cc{font-size:15px;margin-top:14px}
 }
 @media (max-width:360px){.kr .ctas{flex-wrap:wrap}.kr{--gut:16px}.kr .btn{padding:0 14px;font-size:16px}.kr .chips{grid-template-columns:minmax(0,1fr)}}
 
@@ -837,9 +963,16 @@ html:has(#kr) .hatch,html:has(#kr) details.label,html:has(#kr) details.plate{
   --line:color-mix(in srgb,#f6f0e4 22%,transparent);
   --line-accent:color-mix(in srgb,#f5c842 45%,transparent);
 }
-/* the back pill steps out of the way while the visitor reads down the page, and comes back on the way up */
+/* the back pill never rides over the page: stage.js hides it while reading down, and on the way up shows it only
+   where nothing of the page is under it (the gaps between sections, the top of the page) */
 html:has(#kr) .hatch{transition:transform .3s ease,opacity .3s ease}
-html.kr-down .hatch:not(:focus-visible){transform:translateY(-160%);opacity:0}
+html.kr-down .hatch:not(:focus-visible){transform:translateY(-160%);opacity:0;pointer-events:none}
+/* the plate's strip on this page: one line on a phone, and no tick (a lone gold bar read as a text cursor here) */
+html:has(#kr) details.plate .dash{display:none}
+@media (max-width:520px){
+  html:has(#kr) details.plate summary > .smallcaps{display:none}
+  html:has(#kr) details.plate summary .id{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+}
 @media (min-width:721px){
   html:has(#kr) details.label{left:auto;right:var(--space-4);z-index:21}
   html:has(#kr) details.label:not([open]){bottom:.4rem;right:3.75rem}

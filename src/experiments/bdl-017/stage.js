@@ -7,7 +7,8 @@
  *     street is a select from the start: the project's own lib/route-line.mjs traces the new end in the browser
  *   - layers: what the line works out, switched on one by one the first time the map comes into view; each chip
  *     switches its layer and says what it is
- *   - signal: the switch kills the status bar's bars and swaps each screen for the one taken with the network off
+ *   - signal: the switch kills both phones' bars; a drawn ordinary page fails while the app opens each of its five
+ *     screens in turn from the captures taken with the network off, ticking each one off
  *   - bingo: the app's nine throws; three in a row is a bingo
  *   - dates: a day of the calendar shows its parades and where each date came from
  * Every number comes from data/mambo.json (scripts/lab/port-mambo.mjs). The street map is the page's own
@@ -77,7 +78,7 @@ function band(parent, pts, w) {
 }
 /** A flag at a route end: a dot, a word, and the corner under it, set off the end of the route (away = a unit
  *  vector pointing away from the line), kept inside the map. */
-function flag(svg, [x, y], { word, corner, color, away, W, H, small }) {
+function flag(svg, [x, y], { word, corner, color, away, W, H, small, avoid = [] }) {
   const g = el('g', {}, svg);
   el('circle', { cx: x, cy: y, r: small ? 7 : 9, fill: color, stroke: C.night, 'stroke-width': 3 }, g);
   const t1 = el('text', { 'font-size': small ? 11.5 : 13, 'letter-spacing': '0.14em', fill: color, 'paint-order': 'stroke', stroke: C.night, 'stroke-width': 5, 'stroke-linejoin': 'round' }, g);
@@ -86,11 +87,21 @@ function flag(svg, [x, y], { word, corner, color, away, W, H, small }) {
   t2.textContent = corner;
   if (!corner) t2.remove();
   const w = Math.max(t1.getComputedTextLength(), corner ? t2.getComputedTextLength() : 0), lh = corner ? (small ? 14 : 16) : 0, gap = small ? 14 : 18;
-  let lx, ly; // left edge, first baseline
-  if (Math.abs(away[1]) >= Math.abs(away[0])) { lx = x - w / 2; ly = away[1] < 0 ? y - gap - lh : y + gap + 9; }
-  else { lx = away[0] < 0 ? x - gap - w : x + gap; ly = y - 3; }
-  lx = clamp(lx, 8, W - w - 8); ly = clamp(ly, 14, H - lh - 6);
-  for (const [t, yy] of corner ? [[t1, ly], [t2, ly + lh]] : [[t1, ly + (Math.abs(away[1]) >= Math.abs(away[0]) ? 0 : 4)]]) { t.setAttribute('x', lx.toFixed(1)); t.setAttribute('y', yy.toFixed(1)); }
+  // the side away from the line first, then the other three; the first whose words clear every icon in `avoid`
+  // ([x, y, radius] each) wins
+  const vert = Math.abs(away[1]) >= Math.abs(away[0]);
+  const sides = vert ? [away[1] < 0 ? 'up' : 'down', away[0] < 0 ? 'left' : 'right', away[0] < 0 ? 'right' : 'left', away[1] < 0 ? 'down' : 'up']
+    : [away[0] < 0 ? 'left' : 'right', away[1] < 0 ? 'up' : 'down', away[1] < 0 ? 'down' : 'up', away[0] < 0 ? 'right' : 'left'];
+  const place = (s) => {
+    let lx, ly; // left edge, first baseline
+    if (s === 'up' || s === 'down') { lx = x - w / 2; ly = s === 'up' ? y - gap - lh : y + gap + 9; }
+    else { lx = s === 'left' ? x - gap - w : x + gap; ly = y - 3 + (corner ? 0 : 4); }
+    lx = clamp(lx, 8, W - w - 8); ly = clamp(ly, 14, H - lh - 6);
+    return [lx, ly];
+  };
+  const hits = ([lx, ly]) => avoid.some(([ax, ay, ar]) => ax + ar > lx - 3 && ax - ar < lx + w + 3 && ay + ar > ly - 12 && ay - ar < ly + lh + 4);
+  const [lx, ly] = place(sides.find((s) => !hits(place(s))) ?? sides[0]);
+  for (const [t, yy] of corner ? [[t1, ly], [t2, ly + lh]] : [[t1, ly]]) { t.setAttribute('x', lx.toFixed(1)); t.setAttribute('y', yy.toFixed(1)); }
   return g;
 }
 /** A unit vector from point b toward point a. */
@@ -102,6 +113,7 @@ export function mount() {
   const $ = (id) => document.getElementById('kr-' + id);
   const sizeSvg = (svg) => { const r = svg.getBoundingClientRect(); svg.setAttribute('viewBox', `0 0 ${r.width} ${r.height}`); svg.replaceChildren(); return [r.width, r.height]; };
   const narrow = () => innerWidth <= 620;
+  const stacked = () => innerWidth <= 900; // one column: the roll's map is held at the top, the calendar stacks
 
   /* ---------- copy buttons ---------- */
   root.querySelectorAll('[data-copy]').forEach((b) => b.addEventListener('click', async () => {
@@ -111,14 +123,28 @@ export function mount() {
     setTimeout(() => (b.textContent = 'Copy'), 1600);
   }));
 
-  /* ---------- the Lab's back pill steps aside while reading down ---------- */
-  // and stays away while the roll's map is held at the top of a phone screen, where it would cover the map
-  let lastY = scrollY, down = false;
-  const stuck = () => { const sb = root.querySelector('.stagebox'), rg = root.querySelector('.roll-grid'); if (!sb || innerWidth > 900) return false; const a = sb.getBoundingClientRect(), b = rg.getBoundingClientRect(); return a.top <= 1 && b.bottom > a.bottom; };
+  /* ---------- the Lab's back pill never rides over the page ---------- */
+  // It steps aside while reading down. On the way up it comes back only where nothing of the page sits under it
+  // (a heading, a map, a card): the gaps between sections and the top of the page. Keyboard focus always shows it.
+  const hatch = document.querySelector('.hatch');
+  const OPEN = new Set(['SECTION', 'MAIN', 'BODY', 'HTML']);
+  const openSpace = (e) => !root.contains(e) || e === root || OPEN.has(e.tagName) || e.matches('.wrap,.roll-grid,.lay-grid,.sig-grid,.cal-grid,.bento,.hero-in,.hero-copy,.roll-head,.sig-copy,.sig-phone,.lay-side,.duo,.beadline');
+  const clear = () => {
+    if (!hatch) return true;
+    const r = hatch.getBoundingClientRect(), h = r.height || 34, x0 = r.left, x1 = r.left + (r.width || 140) + 12, y0 = 8, y1 = 8 + h + 14;
+    for (let i = 0; i <= 4; i++) for (let j = 0; j <= 2; j++) {
+      const x = x0 + ((x1 - x0) * i) / 4, y = y0 + ((y1 - y0) * j) / 2;
+      const e = document.elementsFromPoint(x, y).find((n) => n !== hatch && !hatch.contains(n));
+      if (e && !openSpace(e)) return false;
+    }
+    return true;
+  };
+  let lastY = scrollY, down = false, pillRaf = 0;
+  const pill = () => { pillRaf = 0; document.documentElement.classList.toggle('kr-down', scrollY > 120 && (down || !clear())); };
   addEventListener('scroll', () => {
     const y = scrollY;
-    if (Math.abs(y - lastY) > 6) { down = y > lastY && y > 160; lastY = y; }
-    document.documentElement.classList.toggle('kr-down', down || stuck());
+    if (Math.abs(y - lastY) > 6) { down = y > lastY; lastY = y; }
+    if (!pillRaf) pillRaf = requestAnimationFrame(pill);
   }, { passive: true });
 
   /* ================= roll ================= */
@@ -129,7 +155,7 @@ export function mount() {
   let R = null;       // the drawn scene
   let edit = null;    // { coords (metres), miles, legMiles, to } once the visitor changes the last street
   let pos = 0;        // where the front is: leg k (0..N-1) and f (0..1) as k + f, 0..N
-  let playing = false, raf = 0, glideRaf = 0, autoplayed = false, touched = false, drag = null;
+  let playing = false, raf = 0, glideRaf = 0, autoplayed = false, touched = false, drag = null, aim = null;
   const legMiles = (k) => (k === N - 1 && edit ? edit.legMiles : M.legs[k].miles);
   const totalMiles = () => (edit ? edit.miles : M.lengthMiles);
   const milesAt = (p) => { let m = 0; for (let k = 0; k < N; k++) { const f = clamp(p - k, 0, 1); m += legMiles(k) * f; } return m; };
@@ -219,12 +245,14 @@ export function mount() {
     let x = 0;
     if (pos > 0 && segs.length) { const s = segs[k].getBoundingClientRect(); x = s.left - br.left + s.width * f; }
     fillEl.style.width = x.toFixed(1) + 'px'; knob.style.left = x.toFixed(1) + 'px';
-    bar.setAttribute('aria-valuenow', mi.toFixed(2));
+    // the slider's value: where a key glide is headed, never a value passed on the way
+    const ap = aim ?? pos, ak = Math.min(N - 1, Math.floor(ap)), ami = milesAt(ap), al = M.legs[ak];
+    bar.setAttribute('aria-valuenow', ami.toFixed(2));
     bar.setAttribute('aria-valuemax', totalMiles().toFixed(2));
+    bar.setAttribute('aria-valuetext', ap <= 0 ? `At the start, ${M.def.start.street} and ${M.def.start.cross}` : `${ami.toFixed(2)} of ${totalMiles().toFixed(2)} miles, along ${al.along} to ${ak === N - 1 && edit ? edit.to : al.to}`);
     const l = M.legs[k], endTo = k === N - 1 && edit ? edit.to : l.to;
-    bar.setAttribute('aria-valuetext', cur < 0 ? `At the start, ${M.def.start.street} and ${M.def.start.cross}` : `${mi.toFixed(2)} of ${totalMiles().toFixed(2)} miles, along ${l.along} to ${endTo}`);
     if (cur < 0) { stepEl.textContent = 'At the start'; nowEl.textContent = `Start at ${M.def.start.street} and ${M.def.start.cross}`; noteEl.textContent = ''; }
-    else if (pos >= N) { stepEl.textContent = edit ? 'Your edit' : 'The end'; nowEl.textContent = edit ? `Your edit: ${totalMiles().toFixed(2)} miles. Not a real route` : `${totalMiles().toFixed(2)} miles, seven streets, one sentence`; noteEl.textContent = edit ? `Ends at ${l.along} and ${edit.to}.` : `Ends at ${l.along} and ${l.to}.`; }
+    else if (pos >= N) { stepEl.textContent = edit ? 'Your edit' : 'All seven streets rolled'; nowEl.textContent = edit ? `Your edit: ${totalMiles().toFixed(2)} miles. Not a real route` : `${totalMiles().toFixed(2)} miles, seven streets, one sentence`; noteEl.textContent = edit ? `Ends at ${l.along} and ${edit.to}.` : `Ends at ${l.along} and ${l.to}.`; }
     else { stepEl.textContent = `Street ${k + 1} of ${N}`; nowEl.textContent = `Along ${l.along} to ${endTo}`; noteEl.textContent = NOTES[k] || ''; }
     rows.forEach((r) => { const rk = +r.dataset.k; r.classList.toggle('on', rk === cur || (rk === N - 1 && pos >= N)); r.classList.toggle('done', cur >= 0 && (rk < cur || (pos >= N && rk < N - 1)) || (rk === -1 && pos > 0)); });
   }
@@ -236,7 +264,7 @@ export function mount() {
   }
   /** Roll on at a steady pace: about 11 seconds for the route, a beat on each corner. */
   function play(fromStart = false) {
-    cancelAnimationFrame(raf); cancelAnimationFrame(glideRaf);
+    cancelAnimationFrame(raf); cancelAnimationFrame(glideRaf); aim = null;
     if (fromStart || pos >= N) pos = 0;
     setPlay('playing');
     let last = performance.now(), dwell = last + 500;
@@ -259,11 +287,13 @@ export function mount() {
   function glide(to, ms = 650) {
     cancelAnimationFrame(raf); cancelAnimationFrame(glideRaf);
     const a = pos, t0 = performance.now();
+    aim = to;
     setPlay(to >= N ? 'done' : 'paused');
-    const step = (now) => { const k = clamp((now - t0) / ms, 0, 1); pos = a + (to - a) * ease(k); paint(); if (k < 1) glideRaf = requestAnimationFrame(step); };
+    paint();
+    const step = (now) => { const k = clamp((now - t0) / ms, 0, 1); pos = a + (to - a) * ease(k); if (k >= 1) { pos = to; aim = null; } paint(); if (k < 1) glideRaf = requestAnimationFrame(step); };
     glideRaf = requestAnimationFrame(step);
   }
-  const takeOver = () => { touched = true; cancelAnimationFrame(raf); cancelAnimationFrame(glideRaf); };
+  const takeOver = () => { touched = true; aim = null; cancelAnimationFrame(raf); cancelAnimationFrame(glideRaf); };
   playB.addEventListener('click', () => { touched = true; if (playing) pause(); else play(pos >= N); });
   // drag the float: the front follows the pointer along the line
   const posFromLen = (len) => { for (let k = 0; k < N; k++) if (len <= R.to[k] || k === N - 1) return clamp(k + (len - R.from[k]) / Math.max(1, R.to[k] - R.from[k]), 0, N); return N; };
@@ -292,9 +322,11 @@ export function mount() {
   bar.addEventListener('pointerup', () => (bdrag = null)); bar.addEventListener('pointercancel', () => (bdrag = null));
   bar.addEventListener('keydown', (e) => {
     const k = e.key;
-    const to = k === 'ArrowRight' || k === 'ArrowUp' || k === 'PageUp' ? Math.min(N, Math.floor(pos + 1e-6) + 1) : k === 'ArrowLeft' || k === 'ArrowDown' || k === 'PageDown' ? Math.max(0, Math.ceil(pos - 1e-6) - 1) : k === 'Home' ? 0 : k === 'End' ? N : null;
+    // steps count from where a running key glide is headed, so quick presses add up
+    const from = aim ?? pos;
+    const to = k === 'ArrowRight' || k === 'ArrowUp' || k === 'PageUp' ? Math.min(N, Math.floor(from + 1e-6) + 1) : k === 'ArrowLeft' || k === 'ArrowDown' || k === 'PageDown' ? Math.max(0, Math.ceil(from - 1e-6) - 1) : k === 'Home' ? 0 : k === 'End' ? N : null;
     if (to === null) return;
-    e.preventDefault(); takeOver(); glide(to, 380);
+    e.preventDefault(); takeOver(); glide(to, 280);
   });
   // a line of the JSON rolls the parade to the end of that street
   rows.forEach((r) => r.querySelector('button')?.addEventListener('click', () => { takeOver(); const k = +r.dataset.k; glide(k < 0 ? 0 : k + 1, 700); }));
@@ -324,8 +356,23 @@ export function mount() {
     editMsg.append(b, ' The tracer cannot know one-way streets or this year\'s changes, so every line it draws stays unreviewed until someone who knows the route checks it.');
     pos = N - 1; paint(); glide(N, 1100);
   }
-  sel.addEventListener('change', () => retrace(sel.value));
-  backB.addEventListener('click', () => { sel.value = REAL; retrace(REAL); sel.focus(); });
+  // on a phone the map is held at the top; once the line is redrawn, bring the street just picked back out from
+  // under it (the readout above can grow by a line)
+  const keepInView = (elx) => {
+    if (!stacked()) return;
+    requestAnimationFrame(() => {
+      const sb = root.querySelector('.stagebox').getBoundingClientRect(), r = elx.getBoundingClientRect();
+      const lo = sb.bottom + 12, hi = innerHeight - 76;
+      if (r.top < lo) scrollBy({ top: r.top - lo, behavior: 'smooth' });
+      else if (r.bottom > hi) scrollBy({ top: Math.min(r.bottom - hi, r.top - lo), behavior: 'smooth' });
+    });
+  };
+  sel.addEventListener('change', async () => { await retrace(sel.value); keepInView(sel.closest('li')); });
+  backB.addEventListener('click', async () => { sel.value = REAL; await retrace(REAL); sel.focus({ preventScroll: true }); keepInView(sel.closest('li')); });
+
+  /* ---------- the route as words, or as the project's file ---------- */
+  const codeEl = $('code'), viewBs = [...codeEl.querySelectorAll('.view [data-view]')];
+  viewBs.forEach((b) => b.addEventListener('click', () => { codeEl.dataset.view = b.dataset.view; viewBs.forEach((x) => x.setAttribute('aria-pressed', String(x === b))); }));
 
   // the first time the map is in view, the parade rolls once on its own; the tracer loads near it
   new IntersectionObserver((es, io) => { if (es.some((e) => e.isIntersecting)) { io.disconnect(); loadLive(); } }, { rootMargin: '800px 0px' }).observe(stage);
@@ -337,7 +384,7 @@ export function mount() {
   $('go').addEventListener('click', (e) => {
     e.preventDefault();
     autoplayed = true; touched = true;
-    const g = root.querySelector('.roll-grid'), y = g.getBoundingClientRect().top + scrollY - (narrow() ? 0 : 24);
+    const g = root.querySelector('.roll-grid'), y = g.getBoundingClientRect().top + scrollY - (stacked() ? 0 : 76);
     scrollTo({ top: y, behavior: 'smooth' });
     pos = 0; paint(); setPlay('paused');
     setTimeout(() => { play(true); playB.focus({ preventScroll: true }); }, 750);
@@ -374,24 +421,21 @@ export function mount() {
     for (const ln of L.closure.lines) el('path', { d: pd(ln.map(P)), fill: 'none', stroke: C.red, 'stroke-width': 4.5, 'stroke-dasharray': '8 5' }, G.closure);
     for (const p of L.closure.points) { const [x, y] = P(p); el('circle', { cx: x, cy: y, r: 6, fill: C.red, stroke: C.lay, 'stroke-width': 2 }, G.closure); }
     const B = band(svgL, pts, bw); void B;
-    const ahead = (i, d) => pts[clamp(i + d * 6, 0, pts.length - 1)];
-    flag(svgL, pts[0], { word: 'START', corner: '', color: C.green, away: away(pts[0], ahead(0, 1)), W, H, small: true });
-    flag(svgL, pts.at(-1), { word: 'END', corner: '', color: C.red, away: away(pts.at(-1), ahead(pts.length - 1, -1)), W, H, small: true });
+    const icons = []; // [x, y, r] of every icon drawn, so the START and END words can keep clear of them
     G.lots = grp('lots');
     for (const l of L.lots) {
       const [x, y] = P(l.at), s = small ? 13 : 16;
+      icons.push([x, y, s / 2 + 1]);
       el('rect', { x: x - s / 2, y: y - s / 2, width: s, height: s, rx: 3.5, fill: C.lot, stroke: '#e8f3ff', 'stroke-width': 1.5 }, G.lots);
       const t = el('text', { x, y: y + s * 0.33, 'text-anchor': 'middle', 'font-size': s * 0.72, fill: '#fff', 'font-weight': 800 }, G.lots); t.textContent = 'P';
     }
     G.sit = grp('sit');
     for (const p of M.sitDown) {
       const [x, y] = P(p.at), g = el('g', { transform: `translate(${x.toFixed(1)} ${y.toFixed(1)})` }, G.sit);
+      icons.push([x, y, 10]);
       el('rect', { x: -9, y: -9, width: 18, height: 18, rx: 5, fill: '#c9f2d8', stroke: C.lay, 'stroke-width': 2 }, g);
       el('path', { d: 'M-5 -1h10M-5 2.5h10M-4 2.5v4M4 2.5v4', stroke: '#1a3d29', 'stroke-width': 1.8, 'stroke-linecap': 'round', fill: 'none' }, g);
     }
-    G.pin = el('g', { 'pointer-events': 'none' }, svgL);
-    LF = f;
-    drawPin();
     G.sun = grp('sun');
     const DIR = { north: [0, -1], south: [0, 1], east: [1, 0], west: [-1, 0] };
     L.sun.legs.forEach((s, i) => {
@@ -400,9 +444,17 @@ export function mount() {
       const lp = pts.slice(M.legs[i].from, M.legs[i].until + 1), m = at(lp, cum(lp), cum(lp).at(-1) / 2), [dx, dy] = DIR[side[1]];
       const x = m[0] + dx * (bw / 2 + 15), y = m[1] + dy * (bw / 2 + 15);
       const g = el('g', { transform: `translate(${x.toFixed(1)} ${y.toFixed(1)})` }, G.sun);
+      icons.push([x, y, 13]);
       for (let a = 0; a < 8; a++) { const t = (a * Math.PI) / 4; el('line', { x1: Math.cos(t) * 8.5, y1: Math.sin(t) * 8.5, x2: Math.cos(t) * 12.5, y2: Math.sin(t) * 12.5, stroke: C.gold, 'stroke-width': 2, 'stroke-linecap': 'round' }, g); }
       el('circle', { r: 6, fill: C.gold, stroke: C.lay, 'stroke-width': 1.5 }, g);
     });
+    // the route's ends and the visitor's pin go on top of every layer, so no icon covers their words
+    const ahead = (i, d) => pts[clamp(i + d * 6, 0, pts.length - 1)];
+    flag(svgL, pts[0], { word: 'START', corner: '', color: C.green, away: away(pts[0], ahead(0, 1)), W, H, small: true, avoid: icons });
+    flag(svgL, pts.at(-1), { word: 'END', corner: '', color: C.red, away: away(pts.at(-1), ahead(pts.length - 1, -1)), W, H, small: true, avoid: icons });
+    G.pin = el('g', { 'pointer-events': 'none' }, svgL);
+    LF = f;
+    drawPin();
   }
   const L = M.layers;
   const SUN_AT = (() => { const [h, m] = L.sun.time.split(':').map(Number); return `${((h + 11) % 12) + 1}:${String(m).padStart(2, '0')} ${h < 12 ? 'am' : 'pm'} roll on ${new Date(L.sun.date + 'T12:00:00Z').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' })}`; })();
@@ -431,8 +483,12 @@ export function mount() {
     el('ellipse', { cx: x, cy: y + 1, rx: 7, ry: 3, fill: '#000', opacity: 0.35 }, G.pin);
     el('path', { d: `M${x} ${y}c-3-6-11-11-11-18a11 11 0 0 1 22 0c0 7-8 12-11 18z`, fill: C.gold, stroke: C.lay, 'stroke-width': 2.5 }, G.pin);
     el('circle', { cx: x, cy: y - 18, r: 4.5, fill: C.lay }, G.pin);
-    const t = el('text', { x, y: y - 36, 'text-anchor': 'middle', 'font-size': 12.5, 'letter-spacing': '0.12em', fill: C.gold, 'paint-order': 'stroke', stroke: C.lay, 'stroke-width': 4 }, G.pin);
+    // the word sits on its own dark tag above the pin, so a sun or a lot under it never reads through
+    const tag = el('rect', { x: x - 22, y: y - 51, width: 44, height: 20, rx: 10, fill: C.lay, stroke: C.gold, 'stroke-width': 1.5 }, G.pin);
+    const t = el('text', { x, y: y - 36.5, 'text-anchor': 'middle', 'font-size': 12, 'letter-spacing': '0.12em', fill: C.gold }, G.pin);
     t.textContent = 'YOU';
+    const tw = t.getComputedTextLength() + 16;
+    tag.setAttribute('x', (x - tw / 2).toFixed(1)); tag.setAttribute('width', tw.toFixed(1));
   }
   const hav = (a, b) => { const r = Math.PI / 180, dLa = (b[1] - a[1]) * r, dLo = (b[0] - a[0]) * r, h = Math.sin(dLa / 2) ** 2 + Math.cos(a[1] * r) * Math.cos(b[1] * r) * Math.sin(dLo / 2) ** 2; return 2 * 6371000 * Math.asin(Math.sqrt(h)); };
   svgL.addEventListener('click', async (e) => {
@@ -459,15 +515,42 @@ export function mount() {
   /* ================= the signal ================= */
   const sigSec = $('signal'), sw = $('switch'), say = $('sigsay');
   const tabs = [...root.querySelectorAll('.tabs [data-tab]')], sps = [...root.querySelectorAll('.sp')];
+  // Off: the bars fall on both phones, the drawn ordinary page fails, then the app opens each of its five screens
+  // in turn from what the phone saved, ticking each one off. A tab pressed by the visitor stops the tour there.
+  let sigT = [];
+  const later = (fn, ms) => sigT.push(setTimeout(fn, ms));
+  const show = (k, seen) => {
+    tabs.forEach((x) => { x.setAttribute('aria-pressed', String(x.dataset.tab === k)); if (seen && x.dataset.tab === k) x.classList.add('seen'); });
+    sps.forEach((s) => { const on = s.dataset.sp === k; s.classList.toggle('on', on); s.classList.remove('flip'); if (on && seen) { void s.offsetWidth; s.classList.add('flip'); } });
+  };
+  const seenCount = () => tabs.filter((x) => x.classList.contains('seen')).length;
+  const tally = () => { const n = seenCount(); say.textContent = n < tabs.length ? `No service. Opening screens from what the phone saved: ${n} of ${tabs.length}.` : `No service. All ${tabs.length} screens opened from what the phone saved.`; };
   sw.addEventListener('click', () => {
+    sigT.forEach(clearTimeout); sigT = [];
     const off = sw.getAttribute('aria-checked') === 'true';
     sw.setAttribute('aria-checked', String(!off));
-    sigSec.classList.toggle('dark', off);
-    say.textContent = off ? 'No service. Every screen still opens.' : 'On. Switch it off.';
+    if (!off) {
+      sigSec.classList.remove('dark', 'dying'); tabs.forEach((x) => x.classList.remove('seen'));
+      say.textContent = 'On. Switch it off.';
+      return;
+    }
+    sigSec.classList.add('dying');
+    say.textContent = 'Losing the signal...';
+    later(() => {
+      sigSec.classList.add('dark');
+      const order = [...tabs.map((x) => x.dataset.tab)];
+      const cur = tabs.find((x) => x.getAttribute('aria-pressed') === 'true')?.dataset.tab ?? order[0];
+      const seq = [cur, ...order.filter((k) => k !== cur)];
+      show(seq[0], true); tally();
+      seq.slice(1).forEach((k, i) => later(() => { show(k, true); tally(); }, 1500 * (i + 1)));
+      later(() => { show(seq[0], false); }, 1500 * seq.length + 400);
+    }, 700);
   });
   tabs.forEach((t) => t.addEventListener('click', () => {
-    tabs.forEach((x) => x.setAttribute('aria-pressed', String(x === t)));
-    sps.forEach((s) => s.classList.toggle('on', s.dataset.sp === t.dataset.tab));
+    const dark = sigSec.classList.contains('dark');
+    if (dark) { sigT.forEach(clearTimeout); sigT = []; }
+    show(t.dataset.tab, dark);
+    if (dark) tally();
   }));
 
   /* ================= bingo ================= */
@@ -497,16 +580,35 @@ export function mount() {
   $('breset').addEventListener('click', () => { cells.forEach((c) => (c.querySelector('input').checked = false)); had = 0; score(); });
 
   /* ================= the dates ================= */
+  // On a phone the day's parades open right under the week of the day tapped (the grid's next row), with a notch
+  // pointing at the day, and the page scrolls only as far as it takes to show them. Wider, they sit beside the calendar.
   const days = [...root.querySelectorAll('.dc.has')], cds = [...root.querySelectorAll('#kr-catch .cd')], catchEl = $('catch');
+  const weeksEl = root.querySelector('#kr-cal .weeks'), calGrid = catchEl.parentElement, dayCells = [...weeksEl.children];
+  const placeCatch = (b) => {
+    if (!stacked()) { if (catchEl.parentElement !== calGrid) calGrid.append(catchEl); return; }
+    const i = dayCells.indexOf(b), after = dayCells[Math.min(dayCells.length - 1, Math.floor(i / 7) * 7 + 6)];
+    catchEl.style.setProperty('--col', String(i % 7));
+    if (after.nextElementSibling !== catchEl) after.after(catchEl);
+  };
+  const selDay = () => days.find((x) => x.getAttribute('aria-pressed') === 'true') ?? days[0];
   days.forEach((b) => b.addEventListener('click', () => {
     days.forEach((x) => { const on = x === b; x.classList.toggle('sel', on); x.setAttribute('aria-pressed', String(on)); });
     cds.forEach((x) => (x.hidden = x.dataset.cd !== b.dataset.day));
+    placeCatch(b);
     catchEl.classList.remove('drop'); void catchEl.offsetWidth; catchEl.classList.add('drop');
-    if (narrow()) { const r = catchEl.getBoundingClientRect(); if (r.top > innerHeight - 120) scrollBy({ top: r.top - innerHeight * 0.45, behavior: 'smooth' }); }
+    if (stacked()) {
+      const r = catchEl.getBoundingClientRect(), row = b.getBoundingClientRect(), hi = innerHeight - 76;
+      if (r.bottom > hi) scrollBy({ top: Math.max(0, Math.min(r.bottom - hi, row.top - 70)), behavior: 'smooth' });
+    }
   }));
+  placeCatch(selDay());
+
+  /* ================= the doubloons drop in ================= */
+  const coins = $('coins');
+  new IntersectionObserver((es, io) => { if (es.some((e) => e.isIntersecting)) { io.disconnect(); coins.classList.add('in'); } }, { threshold: 0.35 }).observe(coins);
 
   /* ---------- layout, now and on every resize ---------- */
-  function all() { drawRoll(); drawLayers(); }
+  function all() { drawRoll(); drawLayers(); placeCatch(selDay()); }
   document.fonts.ready.then(() => { all(); pos = 0; paint(); });
   let rt, lw = innerWidth;
   addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => { if (innerWidth === lw && narrow()) { paint(); return; } lw = innerWidth; all(); }, 150); });
