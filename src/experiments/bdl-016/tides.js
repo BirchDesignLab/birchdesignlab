@@ -46,6 +46,20 @@ export function gridIn(Y, rowH, cols, span, norm) {
   return { lay, grid: { cols, rows: lay.rows, f, b }, lo, hi };
 }
 
+/**
+ * The same grid with each row held flat and only a short step between rows, so a print of a few dozen rows reads as rows
+ * rather than soft cloud (the shader samples the grid linearly). Row r stays centred where it was: at r / (rows - 1).
+ */
+export function terrace(g, R = 8, edge = 0.2) {
+  const rows = (g.rows - 1) * R + 1, cols = g.cols, f = new Float32Array(rows * cols), b = new Uint8Array(rows * cols);
+  for (let j = 0; j < rows; j++) {
+    const i = Math.min(g.rows - 2, Math.floor(j / R)), x = j / R - i;
+    let t = Math.min(1, Math.max(0, (x - 0.5) / edge + 0.5)); t = t * t * (3 - 2 * t);
+    for (let c = 0; c < cols; c++) { const v = g.f[i * cols + c] * (1 - t) + g.f[(i + 1) * cols + c] * t, k = j * cols + c; f[k] = v; b[k] = Math.round(v * 255); }
+  }
+  return { cols, rows, f, b };
+}
+
 /** January, in local standard time: the span the January and cut screens print. */
 export const january = (Y) => ({ start: Y.span.start, end: Y.span.start + 31 * DAY });
 

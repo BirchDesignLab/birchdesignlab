@@ -12,8 +12,8 @@
  * Writes, derived:
  *   photogram.js           the print shader from app/src/sunprint.js (its FRAG, unchanged) with one addition, a
  *                          photogram mask: R, objects that shade the coat (it stays unexposed, then washes to paper);
- *                          G, the same shapes blurred, a thin deep keyline round them after the wash; B, a burn, printed
- *                          deeper under the page's small type so it reads over pale water.
+ *                          G, the same shapes blurred, a thin deep keyline round them after the wash; B, a burn cut from
+ *                          the small type's own letters, printed deeper right round them so they read over pale water.
  *   data/stations-7.json   the seven README stations, in stations.json's row shape
  *   data/harmonics-7.json  their constants only (harmonics.json is 514 KB; this is a few KB), same shape
  *   data/quarters-2027.json  new, first quarter, full and last quarter moons over 2027 (astronomy-engine, as sky.js)
@@ -58,7 +58,7 @@ frag = frag
   .replace(END, `  // ---- BDL-016 photogram (added by scripts/lab/port-tides.mjs) ----
   // R: an object lies here, so the coat never sees the sun; the wash (uWash) rinses that coat to bare paper.
   // G: the same shapes blurred, a thin deep keyline round each after the wash, so pale type holds on pale water.
-  // B: a burn, the small type's own lines blurred wide: the print goes deeper under it once it develops.
+  // B: a burn, the small type's own letters drawn thick and blurred a few px: the print goes deeper right round them.
   vec4 m = texture2D(uM, gl_FragCoord.xy / uRes);
   float shade = m.r * cover;
   col = mix(col, mix(coat, paper, uWash), shade);

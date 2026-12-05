@@ -8,7 +8,7 @@
  * Every figure is computed here from the project's data with its own engine (tides.js over engine/), nothing typed in.
  */
 import { makePrint, domMask, isFlat } from './print.js';
-import { stationsOf, makeYear, grid, gridIn, january, measuredSlip, dayOf, sweepStats, MOON_DAY_H, HOUR, DAY } from './tides.js';
+import { stationsOf, makeYear, grid, gridIn, terrace, january, measuredSlip, dayOf, sweepStats, MOON_DAY_H, HOUR, DAY } from './tides.js';
 import { titleCase } from './engine/src/data.js';
 import stationsJson from './engine/data/stations-7.json';
 import harmonics from './engine/data/harmonics-7.json';
@@ -55,12 +55,14 @@ function holdButton(btn, run, { onHeld } = {}) {
   btn.addEventListener('contextmenu', (e) => e.preventDefault());
 }
 
-/** The burn is cut from the words' own lines: when a readout's words change, cut it again (once they settle). */
+/** The burn is cut from the words' own letters: when a line's words change, cut it again (once they settle). */
 function rewordRemask(print, els, ms = 160) {
   let t = 0;
   const mo = new MutationObserver(() => { clearTimeout(t); t = setTimeout(() => print()?.remask(), ms); });
   for (const el of els) if (el) mo.observe(el, { childList: true, characterData: true, subtree: true });
 }
+/** The small type on a screen (not the heads or the big figures, which carry themselves): what the burn is cut from. */
+const small = (root, sel) => () => [...root.querySelectorAll(sel)].filter((el) => el.getClientRects().length > 0);
 
 const objEl = (text, cls = '') => {
   const o = document.createElement('span'); o.className = `o ${cls}`.trim();
@@ -97,10 +99,16 @@ export function mount() {
   function placeHeroMarks({ box, w }) {
     const n = narrow(), y = (ms) => box.y0 + (yLay.rowOf(ms) / (yLay.rows - 1)) * (box.y1 - box.y0);
     const top = n ? 34 : 64, foot = hero.clientHeight - (n ? 76 : 84);
-    const ys = MONTHS.map((_, m) => clamp(y(Date.UTC(2027, m, 15) - Y.station.tz * HOUR), top, foot));
-    for (let m = 1; m < 12; m++) ys[m] = Math.max(ys[m], ys[m - 1] + 17);
-    for (let m = 10; m >= 0; m--) ys[m] = Math.min(ys[m], ys[m + 1] - 17);
-    months.forEach((o, m) => { o.style.top = `${ys[m]}px`; });
+    // each month on its own rows: at mid-month, or as near it as the sheet's free edge allows while still inside the
+    // month; a month with no room on the sheet, or too close to the one above, is left off rather than stacked
+    const at = (m, d) => y(Date.UTC(2027, m, d) - Y.station.tz * HOUR), gap = 1.6 * (n ? 12 : 13);
+    let prev = -Infinity;
+    months.forEach((o, m) => {
+      const a = Math.max(top, at(m, 2)), b = Math.min(foot, at(m + 1, 1) - 6), yy = clamp(at(m, 15), a, b);
+      const show = a <= b && yy - prev >= gap;
+      o.style.display = show ? '' : 'none'; o.style.top = `${yy}px`;
+      if (show) prev = yy;
+    });
     // where each block of small type sits down the sheet: it turns cream once the developing front has passed it
     const hr = hero.getBoundingClientRect();
     softAt = softEls.map((el) => { const r = el.getBoundingClientRect(); return { el, fy: ((r.top + r.bottom) / 2 - hr.top - box.y0) / (box.y1 - box.y0) }; });
@@ -116,9 +124,9 @@ export function mount() {
   }
   const heroMask = domMask($('tdHeroCv'), {
     objects: () => [...hero.querySelectorAll('.title .g, .mo .g, .key .o .g'), ...marks.querySelectorAll('.moon[data-shape]')].filter((el) => el.getClientRects().length > 0),
-    burn: () => [hero.querySelector('.top'), $('tdLede'), $('tdMeta'), sun.querySelector('.sunwords')].filter((el) => el && el.getClientRects().length > 0),
+    burn: small(hero, '.top span, .lede, .meta, .sunwords'),
   });
-  const heroPrint = makePrint($('tdHeroCv'), { pad: () => ({ x: -24, y: -24 }), onLayout: placeHeroMarks, mask: heroMask, burn: 1 });
+  const heroPrint = makePrint($('tdHeroCv'), { pad: () => ({ x: -24, y: -24 }), onLayout: placeHeroMarks, mask: heroMask });
   heroPrint.setField(yearGrid.grid);
   if (isFlat()) root.classList.add('td-flat');
 
@@ -136,7 +144,7 @@ export function mount() {
     onAfter: (w) => heroPrint.set({ wash: w }),
     onState: (s, d) => {
       lbl.textContent = s === 'done' ? 'Hold to print a fresh sheet' : 'Hold the sun on it';
-      stateLine.textContent = s === 'fresh' ? 'Or tap once. The sheet is still unexposed.' : s === 'running' ? `Exposing: ${(d * 3.2).toFixed(1)} s of 3.2. Let go to stop.` : s === 'after' ? 'Printed. The words lift off; the coat under them never saw the sun.' : 'Printed. Pale is high water, blue is low.';
+      stateLine.textContent = s === 'fresh' ? 'Or tap once.' : s === 'running' ? `Exposing: ${(d * 3.2).toFixed(1)} s of 3.2. Let go to stop.` : s === 'after' ? 'Printed. The words lift off; the coat under them never saw the sun.' : 'Printed. Pale is high water, blue is low.';
       heroCv.setAttribute('aria-label', `The 2027 tides at St. Louis Bay, Mississippi, one row a moon day, January at the top and December at the foot, new and full moons down the right edge. ${s === 'fresh' ? 'The sheet is still unexposed.' : s === 'running' ? 'The sheet is exposing.' : 'Printed: pale bands are high water, deep blue is low.'}`);
     },
   });
@@ -152,7 +160,7 @@ export function mount() {
   // print stays full bleed while Jan 1 and Jan 31 sit in full view: k0 days before, k1 after.
   let k0 = 2, k1 = 2, jLay = null, janLo = 0, janHi = 1, janKey = '';
   const janSpan = () => ({ start: JAN.start - k0 * DAY, end: JAN.end + k1 * DAY });
-  function janRows() { const r = gridIn(Y, 24, 128, janSpan(), JAN); jLay = r.lay; janLo = r.lo; janHi = r.hi; return r.grid; }
+  function janRows() { const r = gridIn(Y, 24, 128, janSpan(), JAN); jLay = r.lay; janLo = r.lo; janHi = r.hi; return terrace(r.grid); }
   function janPad(w, h) {
     const n = narrow(), a = n ? 70 : 84, b = h - (3.5 * 16 + (n ? 34 : 44)), s = (b - a) / 30;
     const kk0 = Math.max(1, Math.ceil((a + 12) / s)), kk1 = Math.max(1, Math.ceil((h + 12 - b) / s));
@@ -185,17 +193,17 @@ export function mount() {
   const rowY = (d) => jBox.y0 + ((d + k0) / (jLay.rows - 1)) * (jBox.y1 - jBox.y0);
   function placeJan({ box, w, h }) {
     jBox = box; jW = w; jH = h;
-    const n = narrow(), sx = w - (n ? 24 : 40), nx = sx - (n ? 24 : 32);
+    const n = narrow(), sx = w - (n ? 34 : 40), nx = sx - (n ? 34 : 38);
     dn.forEach((s, d) => { s.style.left = `${nx}px`; s.style.top = `${rowY(d)}px`; });
     for (const { d, el, m } of noteEls) {
-      el.style.left = `${nx - (n ? 30 : 40)}px`; el.style.top = `${rowY(d)}px`;
+      el.style.left = `${nx - (n ? 30 : 36)}px`; el.style.top = `${rowY(d)}px`;
       if (m) { m.style.left = `${sx}px`; m.style.top = `${rowY(d)}px`; }
     }
     paintDay();
   }
   function paintDay() {
     if (!jBox) return;
-    const n = narrow(), sx = jW - (n ? 24 : 40), y = rowY(day), rh = (jBox.y1 - jBox.y0) / (jLay.rows - 1);
+    const n = narrow(), sx = jW - (n ? 34 : 40), y = rowY(day), rh = (jBox.y1 - jBox.y0) / (jLay.rows - 1);
     const lim = jH - (3.5 * 16 + 34);
     handle.style.left = `${sx}px`; handle.style.top = `${clamp(y, 30, lim)}px`;
     dn.forEach((s, d) => s.classList.toggle('on', d === day));
@@ -215,14 +223,14 @@ export function mount() {
     g.strokeStyle = '#ffe7a8'; g.lineWidth = 2; g.stroke(); g.restore();
     const o = days[day], r = o.range.toFixed(1);
     $('tdJanBig').textContent = `${r} ft`;
-    $('tdJanSub').textContent = `Jan ${day + 1}. The water rises and falls ${r} ft${o.highs === 1 ? ', in one tide' : o.highs === 2 ? ', in two tides' : ''}.`;
+    $('tdJanSub').textContent = `Jan ${day + 1}. The water rises and falls ${r} ft${o.highs === 1 ? ', in one tide' : o.highs === 2 ? ', in two small tides, as the day tide splits' : ''}.`;
     handle.setAttribute('aria-valuenow', String(day + 1));
     handle.setAttribute('aria-valuetext', `Jan ${day + 1}, the water rises and falls ${r} ft`);
   }
   let janPrint = null;
-  janPrint = makePrint($('tdJanCv'), { pad: janPad, dev: 1, wash: 1, onLayout: placeJan, mask: domMask($('tdJanCv'), { burn: () => [...jan.querySelectorAll('.head, .read, .hint'), janMarks] }) });
+  janPrint = makePrint($('tdJanCv'), { pad: janPad, dev: 1, wash: 1, onLayout: placeJan, mask: domMask($('tdJanCv'), { burn: small(jan, '.say, .sub, .hint') }) });
   janPrint.setField(janRows());
-  rewordRemask(() => janPrint, [$('tdJanBig'), $('tdJanSub')]);
+  rewordRemask(() => janPrint, [$('tdJanSub')]);
   const setDay = (d) => { d = clamp(Math.round(d), 0, 30); if (!touchedDay) { touchedDay = true; handle.classList.remove('fresh'); } if (d !== day) { day = d; paintDay(); } };
   const dayAt = (clientY) => { const r = jan.getBoundingClientRect(), y = clientY - r.top; return ((y - jBox.y0) / (jBox.y1 - jBox.y0)) * (jLay.rows - 1) - k0; };
   handle.classList.add('fresh');
@@ -274,9 +282,10 @@ export function mount() {
   function startCut() {
     if (cutPrint) return;
     E = makeYear(station('8410140'), harmonics); EJ = january(E);
-    cutPrint = makePrint(cutCv, { pad: () => ({ x: -24, y: -12 }), dev: 1, wash: 1, mask: domMask(cutCv, { burn: () => [...cut.querySelectorAll('.head, .read')] }) });
+    cutPrint = makePrint(cutCv, { pad: () => ({ x: -24, y: -12 }), dev: 1, wash: 1, mask: domMask(cutCv, { burn: small(cut, '.say, .sub') }) });
     setCut(Number(range.value));
   }
+  rewordRemask(() => cutPrint, [sub]);
   range.addEventListener('input', () => { track.classList.add('touched'); setCut(Number(range.value)); });
   // a finger that lands on the rail and then scrolls the page: the browser takes the gesture (pointercancel), so put the
   // value back where it was before the touch moved it
@@ -284,7 +293,6 @@ export function mount() {
   range.addEventListener('pointerdown', (e) => { if (e.pointerType === 'touch') v0 = Number(range.value); });
   range.addEventListener('pointerup', () => { v0 = null; });
   range.addEventListener('pointercancel', () => { if (v0 !== null) { range.value = String(v0); setCut(v0); v0 = null; } });
-  rewordRemask(() => cutPrint, [big, sub]);
   let tw = 0;
   snaps.forEach((b) => b.addEventListener('click', () => {
     track.classList.add('touched'); cancelAnimationFrame(tw);
@@ -349,7 +357,7 @@ export function mount() {
     // each station a fixed height in the band, scattered about its middle (Box-Muller on a seeded hash); the file rounds
     // to 0.001 ft, so each value is spread within its rounding (half a thousandth either way), or equal values stack in lines
     specks = j.rows.filter((r) => r[4] != null).map((r, i) => { const g = Math.sqrt(-2 * Math.log(1 - rnd(i))) * Math.cos(2 * Math.PI * rnd(i + 5000)); const j = (rnd(i + 7919) - 0.5) * 0.001; return [Math.max(0.0006, r[3] + j), Math.max(0.0006, r[4] + j), clamp(0.5 + 0.2 * g, 0.03, 0.97)]; });
-    sweepPrint = makePrint(sweepCv, { pad: () => ({ x: -24, y: -12 }), dev: 1, wash: 1, onLayout: layoutSweep, mask: domMask(sweepCv, { burn: () => [...sweep.querySelectorAll('.head, .read, .sunwords')] }) });
+    sweepPrint = makePrint(sweepCv, { pad: () => ({ x: -24, y: -12 }), dev: 1, wash: 1, onLayout: layoutSweep, mask: domMask(sweepCv, { burn: small(sweep, '.say, .sub, .sunwords') }) });
     sweepPrint.relayout();
   }
   const fixArc = fix.querySelector('.arc'), fixLbl = $('tdFixLbl'), fixState = $('tdFixState');
@@ -359,7 +367,7 @@ export function mount() {
     onState: (s) => {
       if (s === 'done') { fixed = mixB <= 0; }
       fixLbl.textContent = s === 'done' ? (fixed ? 'Hold to take the fix away' : 'Hold the sun on the fix') : s === 'running' ? (fixed ? 'Taking the fix away' : 'Applying the fix') : (fixed ? 'Hold to take the fix away' : 'Hold the sun on the fix');
-      fixState.textContent = s === 'running' ? 'Let go to stop.' : s === 'done' ? (fixed ? 'Every station within 0.05 ft of NOAA.' : 'The first version again.') : 'Or tap once.';
+      fixState.textContent = s === 'running' ? 'Let go to stop.' : s === 'done' ? (fixed ? 'Every station within 0.05 ft of NOAA.' : 'Before the fix again.') : 'Or tap once.';
     },
   });
   // a finished run starts over from where it stands: the next hold runs the other way
@@ -367,14 +375,14 @@ export function mount() {
   const fresh0 = fixRun.fresh;
   fixRun.fresh = () => { const was = mixB; fresh0(); mixB = was; stamp(); };
   holdButton(fix, fixRun);
-  rewordRemask(() => sweepPrint, [$('tdSweepBig'), $('tdSweepSub'), fixLbl, fixState]);
+  rewordRemask(() => sweepPrint, [$('tdSweepSub'), fixLbl, fixState]);
 
   /* ================= 5. the close ================= */
   const close = $('tdClose');
   let closePrint = null;
   function startClose() {
     if (closePrint) return;
-    closePrint = makePrint($('tdCloseCv'), { pad: () => ({ x: -24, y: -24 }), dev: 1, wash: 1, mask: domMask($('tdCloseCv'), { burn: () => [...close.querySelectorAll('.head, .cmds, .credit')], }) });
+    closePrint = makePrint($('tdCloseCv'), { pad: () => ({ x: -24, y: -24 }), dev: 1, wash: 1, mask: domMask($('tdCloseCv'), { burn: small(close, '.say, .sub, pre, .then, .gh, .credit') }) });
     closePrint.setField(grid(Y, 24).grid);
   }
   const copy = $('tdCopy');

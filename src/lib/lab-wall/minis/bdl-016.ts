@@ -2,6 +2,8 @@
  * BDL-016 Year of the Tides: the page's first screen, small. The unexposed coat with the title laid on it; the pointer is
  * the sun, and while it rests on the tile the year develops down the sheet in Prussian blue, then the title lifts off and
  * leaves its shape in pale paper. Left alone and awake (a phone's middle tile) it runs the exposure slowly on its own.
+ * At rest it is the page's first screen in small: the coat, the title, the strip of moons down the right edge, and the
+ * sun low left with its hint beside it.
  *
  * The print is the project's own small print, the picker swatch (engine/src/swatch.js: M2, S2, K1 and O1 at St. Louis Bay,
  * 2027, moon-day rows, its tone ramp and grain), so the tile shows the real year at that place, not a pattern.
@@ -18,16 +20,21 @@ import spartan from '@fontsource-variable/league-spartan/files/league-spartan-la
 export const hint = 'Rest on it to expose';
 
 const COAT = '#d6db6b', OBJECT = '#1f2631', PAPER = '#ece6d8', DEEP = '#0a1e4a';
-const FACE = '"League Spartan Variable","Arial Black",system-ui,sans-serif';
+const FACE = '"League Spartan Variable","Arial Black",system-ui,sans-serif', MONO = '"IBM Plex Mono",ui-monospace,Consolas,monospace';
+const SUN = '#ffe7a8';
 const STATION = { id: '8747437', tz: -6 };
-let fontAsked = false;
-function askFont(): void {
-  if (fontAsked || typeof document === 'undefined' || typeof FontFace === 'undefined') return;
-  fontAsked = true;
+let fontAsked: Promise<unknown> | null = null;
+function askFont(): Promise<unknown> {
+  if (fontAsked) return fontAsked;
+  if (typeof document === 'undefined' || typeof FontFace === 'undefined') return (fontAsked = Promise.resolve());
   const f = new FontFace('League Spartan Variable', `url(${spartan})`, { weight: '100 900' });
   document.fonts.add(f);
-  f.load().catch(() => {});
+  return (fontAsked = f.load().catch(() => {}));
 }
+// the tile's rest frame is drawn once, as soon as this module arrives, and nothing asks for it again: so the module waits
+// for the title's face (or a second and a half) before it hands the wall its miniature, and the rest frame is never set
+// in a fallback face
+await Promise.race([askFont(), new Promise((r) => setTimeout(r, 1500))]);
 
 /**
  * The St. Louis Bay year from January as the swatch prints it, `rows` moon-day rows by COLS, 0..1: the whole year (353
@@ -66,13 +73,15 @@ const factory: MiniFactory = (): Mini => {
     fx = document.createElement('canvas'); fx.width = print.width; fx.height = print.height;
   }
 
-  /** The title as the page sets it: two lines, caps, tight, left, about 60% of the width. */
+  /** A strip far wider than tall (the desktop wall's long tile) sets the title on one line and the sun at its foot right. */
+  const wide = (): boolean => W > H * 3.2;
+  /** The title as the page sets it: two lines (one on a long strip), caps, tight, left. */
   function title(c: CanvasRenderingContext2D, style: 'object' | 'paper', k: number): void {
-    const size = Math.min(W * 0.13, H * 0.26), x = Math.max(12, W * 0.07), y0 = H * 0.42;
+    const one = wide(), size = one ? Math.min(H * 0.44, W * 0.075) : Math.min(W * 0.13, H * 0.26), x = Math.max(12, W * (one ? 0.035 : 0.07)), y0 = one ? H * 0.5 + size * 0.34 : H * 0.42;
     c.save();
     c.font = `800 ${size}px ${FACE}`; c.textBaseline = 'alphabetic';
     if ('letterSpacing' in c) (c as CanvasRenderingContext2D & { letterSpacing: string }).letterSpacing = `${-size * 0.025}px`;
-    const lines = ['YEAR OF', 'THE TIDES'];
+    const lines = one ? ['YEAR OF THE TIDES'] : ['YEAR OF', 'THE TIDES'];
     if (style === 'object') {
       c.globalAlpha = 1 - k; c.translate(-14 * k * (size / 120), -30 * k * (size / 120)); c.rotate(-0.02 * k);
       c.shadowColor = `rgba(20,24,10,${0.38 - 0.2 * k})`; c.shadowOffsetX = 5 + 20 * k; c.shadowOffsetY = 9 + 34 * k; c.shadowBlur = 6 + 20 * k;
@@ -81,6 +90,37 @@ const factory: MiniFactory = (): Mini => {
       c.globalAlpha = k; c.shadowColor = DEEP; c.shadowBlur = Math.max(4, size * 0.08); c.fillStyle = PAPER;
     }
     lines.forEach((l, i) => c.fillText(l, x, y0 + i * size * 0.88));
+    c.restore();
+  }
+
+  /** The strip of moons down the right edge, new and full by turns: objects on the coat, so they lift with the title. */
+  function moons(c: CanvasRenderingContext2D, k: number): void {
+    if (k >= 1) return;
+    const r = clamp(H * 0.022, 3, 5), x = W - Math.max(14, Math.min(26, W * 0.025)), step = Math.max(r * 4.2, 14), n = Math.floor((H - 24) / step);
+    c.save(); c.globalAlpha = 1 - k; c.shadowColor = 'rgba(20,24,10,.35)'; c.shadowOffsetX = 1.5; c.shadowOffsetY = 3; c.shadowBlur = 3;
+    for (let i = 0; i < n; i++) {
+      const y = 12 + step * (i + 0.5); c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2);
+      if (i % 2) { c.lineWidth = Math.max(1.5, r * 0.45); c.strokeStyle = OBJECT; c.stroke(); } else { c.fillStyle = OBJECT; c.fill(); }
+    }
+    c.restore();
+  }
+
+  /** The sun, low left (low right on a long strip), and while the sheet is bare the hint beside it. */
+  function sunMark(c: CanvasRenderingContext2D, d: number): void {
+    const r = clamp(H * 0.1, 9, 24), one = wide();
+    const cx = one ? W - Math.max(14, Math.min(26, W * 0.025)) - 30 - r : Math.max(12, W * 0.07) + r, cy = H - r - Math.max(10, H * 0.06);
+    const g = c.createRadialGradient(cx, cy, 0, cx, cy, r * 1.4);
+    g.addColorStop(0, '#fff8dc'); g.addColorStop(0.3, '#fff8dc'); g.addColorStop(0.36, SUN); g.addColorStop(0.55, SUN); g.addColorStop(1, 'rgba(255,231,168,0)');
+    c.save(); c.fillStyle = g; c.beginPath(); c.arc(cx, cy, r * 1.4, 0, Math.PI * 2); c.fill();
+    c.lineWidth = 1.2; c.strokeStyle = d > 0.35 ? 'rgba(244,239,227,.7)' : 'rgba(31,38,49,.55)'; c.beginPath(); c.arc(cx, cy, r, 0, Math.PI * 2); c.stroke();
+    const a = clamp(1 - d * 3);
+    if (a > 0) {
+      const fs = clamp(H * 0.065, 9, 12);
+      c.globalAlpha = a; c.font = `500 ${fs}px ${MONO}`; c.textBaseline = 'middle'; c.fillStyle = OBJECT;
+      if ('letterSpacing' in c) (c as CanvasRenderingContext2D & { letterSpacing: string }).letterSpacing = `${fs * 0.06}px`;
+      const t = hint.toUpperCase();
+      if (one) { c.textAlign = 'right'; c.fillText(t, cx - r * 1.5 - 6, cy); } else { c.textAlign = 'left'; c.fillText(t, cx + r * 1.5 + 6, cy); }
+    }
     c.restore();
   }
 
@@ -112,7 +152,9 @@ const factory: MiniFactory = (): Mini => {
         c.drawImage(fx!, 0, 0, W, H);
       }
       if (lift > 0) title(c, 'paper', lift);
+      moons(c, clamp(lift * 1.2));
       title(c, 'object', clamp(lift * 1.2));
+      sunMark(c, dev);
     },
   };
 };

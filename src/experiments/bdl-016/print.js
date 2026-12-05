@@ -152,7 +152,10 @@ export function makePrint(canvas, { pad = () => ({ x: -24, y: -12 }), dev = 0, w
 /* ------------------------------------------------------------------------------------------------------------------
    The mask: what lies on the sheet, drawn from the page's own boxes so it registers with the type the visitor sees.
    R  objects, hard: each character of an object's text at its own box, in its computed font; dots and rings by box.
-   G  the objects blurred (a keyline after the wash).  B  the burn: each word of the small type, blurred wide.
+   G  the objects blurred (a keyline after the wash).
+   B  the burn, cut from the small type's own letters: each one drawn thick and blurred a few px, so the print goes deeper
+      right round the words and nowhere else. It follows the letters, never a line's or a block's box, so no block of
+      words prints as a card.
    Blur comes from canvas shadows (every browser draws them), cast from shapes drawn off to the left.
    ------------------------------------------------------------------------------------------------------------------ */
 function chars(el, cb) {
@@ -167,18 +170,7 @@ function chars(el, cb) {
     }
   }
 }
-function words(el, cb) {
-  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
-  for (let n = walker.nextNode(); n; n = walker.nextNode()) {
-    const re = /\S+/g; let m;
-    while ((m = re.exec(n.data))) {
-      const rg = document.createRange(); rg.setStart(n, m.index); rg.setEnd(n, m.index + m[0].length);
-      for (const r of rg.getClientRects()) if (r.width) cb(r, getComputedStyle(n.parentElement));
-    }
-  }
-}
-
-export function domMask(canvas, { objects = () => [], burn = () => [], keyline = 7, burnBlur = 2.6 } = {}) {
+export function domMask(canvas, { objects = () => [], burn = () => [], keyline = 7 } = {}) {
   return (W, H, dpr) => {
     const cr = canvas.getBoundingClientRect();
     const out = document.createElement('canvas'); out.width = W; out.height = H;
@@ -209,23 +201,17 @@ export function domMask(canvas, { objects = () => [], burn = () => [], keyline =
     g.shadowColor = '#00ff00'; g.shadowOffsetX = OFF; g.shadowBlur = keyline * 2 * dpr;
     paintObjects('#fff');
     g.restore();
-    // B: the burn. A darkroom burn-in under the small type: each line's box, grown and blurred about two line heights,
-    // so the print goes deeper under the words and fades out round them with no edge.
+    // B: the burn, from the letters (drawn OFF px to the left, the blurred copy cast back): a stroke over two fifths of the
+    // type size wide fills the counters and the gaps between letters, and a blur of about half the size feathers it out
     g.save(); g.setTransform(dpr, 0, 0, dpr, -cr.left * dpr - OFF, -cr.top * dpr);
-    g.shadowColor = '#0000ff'; g.shadowOffsetX = OFF; g.fillStyle = '#fff';
-    for (const el of burn()) {
-      const lines = [];
-      words(el, (r, cs) => {
-        const fs = parseFloat(cs.fontSize) || 16, L = lines.find((l) => Math.abs(l.cy - (r.top + r.bottom) / 2) < r.height * 0.4);
-        if (L) { L.x0 = Math.min(L.x0, r.left); L.x1 = Math.max(L.x1, r.right); L.y0 = Math.min(L.y0, r.top); L.y1 = Math.max(L.y1, r.bottom); }
-        else lines.push({ cy: (r.top + r.bottom) / 2, x0: r.left, x1: r.right, y0: r.top, y1: r.bottom, fs });
-      });
-      for (const l of lines) {
-        const fs = Math.min(l.fs, 40);
-        g.shadowBlur = Math.min(110, fs * burnBlur) * dpr;
-        for (let k = 0; k < 3; k++) g.fillRect(l.x0 - fs * 0.5, l.y0 - fs * 0.25, l.x1 - l.x0 + fs, l.y1 - l.y0 + fs * 0.5);
-      }
-    }
+    g.shadowColor = '#0000ff'; g.shadowOffsetX = OFF; g.fillStyle = g.strokeStyle = '#fff'; g.lineJoin = 'round'; g.textBaseline = 'alphabetic';
+    for (const el of burn()) chars(el, (ch, r, cs) => {
+      const fs = parseFloat(cs.fontSize) || 16;
+      g.font = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+      g.lineWidth = fs * 0.44; g.shadowBlur = fs * 0.5 * dpr;
+      const y = r.top + g.measureText('Hg').fontBoundingBoxAscent;
+      g.strokeText(ch, r.left, y); g.fillText(ch, r.left, y);
+    });
     g.restore();
     // R: the objects, hard
     g.save(); g.setTransform(dpr, 0, 0, dpr, -cr.left * dpr, -cr.top * dpr);
