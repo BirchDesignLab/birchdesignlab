@@ -13,6 +13,7 @@ import BDL013 from './bdl-013/Experiment.astro';
 import BDL014 from './bdl-014/Experiment.astro';
 import BDL015 from './bdl-015/Experiment.astro';
 import BDL016 from './bdl-016/Experiment.astro';
+import BDL017 from './bdl-017/Experiment.astro';
 
 // Values are Astro component imports; typed loosely because Astro's
 // component factory type lives at an internal path that shifts between minors.
@@ -28,4 +29,5 @@ export const experimentComponents: Record<string, any> = {
   'BDL-014': BDL014,
   'BDL-015': BDL015,
   'BDL-016': BDL016,
+  'BDL-017': BDL017,
 };
