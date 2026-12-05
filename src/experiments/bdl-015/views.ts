@@ -18,14 +18,17 @@ const cents = (n: number): string => (n < 0.01 ? '$0.01' : usd(n));
 
 export const feedHead = (f: Feed): string => `<span class="nm">${f.id}</span><small>${modelName(f.model)}</small>`;
 
-/** The feed's foot: its state, its context, and the next call; past the line, the band's alarm row in place of the price. */
+/**
+ * The feed's foot: its state, its context, and the next call; past the line, how far past (from the band's alarm row) in
+ * place of the price. The band's buttons stay in the slip's manager log: on a feed they wrapped the foot to two lines.
+ */
 export const feedFoot = (f: Feed): string => {
   const cls = f.state === 'fresh' ? 'fresh' : f.state;
   const word = f.state === 'fresh' ? 'fresh from the handoff' : f.state;
-  // the band's row past the line, its figure already printed beside the state: `352k · 52k past the line · Hand off · $0.13 · ...`
-  const [past, act] = f.band ? f.band.split(' · ').slice(1).join(' · ').split(' · Hand off') : ['', ''];
+  // the band's row: `352k · 52k past the line · Hand off · $0.13 · ...`; a raw count under 1k reads as noise on a feed
+  const past = f.band ? f.band.split(' · ')[1]!.replace(/^\d{1,3} past/, 'just past') : '';
   const tail = f.band
-    ? ` <span class="al"><span class="d">${esc(past!)}</span><span class="w"> · Hand off${esc(act ?? '')}</span></span>`
+    ? ` <span class="al"><span class="d">${esc(past)}</span></span>`
     : `<span class="nx"> · next call ${cents(f.next)}</span>`;
   return `<span class="s ${cls}">${word}</span><b>${tok(f.ctx)}</b>${tail}`;
 };

@@ -59,7 +59,8 @@ const factory: MiniFactory = (): Mini => {
       c.textAlign = 'center';
       c.globalAlpha = fade;
       for (const [i, col] of cols.entries()) {
-        if (col.ctx < 1000) continue;
+        // while the four still overlap their figures would pile up: they show once the columns part
+        if (col.ctx < 1000 || (split > 0 && split < 0.5)) continue;
         const ty = field.topY(col.ctx) * H - 6;
         c.fillStyle = INK; c.font = `${fs}px ${PX}`;
         c.fillText(`${Math.round(col.ctx / 1000)}k`, col.x * W, ty);

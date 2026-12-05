@@ -9,7 +9,7 @@
  * Canvases draw on demand. The afternoon plays at 30 frames a second at most and stops when it leaves the screen or
  * the tab is hidden.
  */
-import { SESSION, LAST, frameAt, idleAt, lineRow, tok, usd, END, CHOICE_AT, pathNext, pathSpent, OPUS, SESSIONS } from './model';
+import { SESSION, LAST, HANDOFF, frameAt, idleAt, lineRow, tok, usd, END, CHOICE_AT, pathNext, pathSpent, OPUS, SESSIONS } from './model';
 import { makeHeat } from './heat';
 import { feedHead, feedFoot, stripCss, marks, rowVal, slipHtml, youHtml, pslipHtml, tallyRow } from './views';
 
@@ -49,6 +49,8 @@ export function mount() {
     heat.draw(cs);
     $('tr-ghost').classList.toggle('gone', n > 0);
     let html = '';
+    // in the first half of the split the four columns still overlap: their tags would pile up, so none show until they part
+    if (split && split < 0.5) { tags.innerHTML = ''; return; }
     for (const c of cs) {
       if (!c.ctx) continue;
       html += `<span class="tag" style="left:${c.x * 100}%;top:${heat.topY(c.ctx) * 100}%">${tok(c.ctx)}</span>`;
@@ -60,7 +62,8 @@ export function mount() {
     const c = n ? SESSION[n - 1] : null;
     let st, rs, label;
     if (split) {
-      st = 'manager 96k · lane-a 100k · lane-b 100k · lane-c 100k';
+      // each name stays with its figure when the line wraps
+      st = FLEET0.map((f) => `<span class="nw">${f.id} ${tok(f.ctx)}</span>`).join(' · ');
       rs = 'Four sessions hold more in total than one did, but each call re-reads only its own, and none is near the line. No overall saving is claimed.';
       label = 'Watch the fleet';
     } else if (c && c.ctx > 300e3) {
@@ -72,7 +75,7 @@ export function mount() {
       rs = c ? c.rest : `One press pours a demo session on Opus 5.5 to the line, in about three seconds.`;
       label = pouring ? 'Pouring...' : 'Pour one session';
     }
-    setText($('tr-st'), st);
+    setHtml($('tr-st'), st);
     setHtml($('tr-rs'), rs);
     setText(pourBtn, label);
     pourBtn.setAttribute('aria-disabled', pouring ? 'true' : 'false');
@@ -83,7 +86,13 @@ export function mount() {
   };
   const pour = () => {
     if (pouring) return;
-    if (split) { $('tr-fleet').scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
+    if (split) {
+      $('tr-fleet').scrollIntoView({ behavior: 'smooth', block: 'start' });
+      // focus follows the scroll: the next press plays the afternoon
+      const go = $('tr-go');
+      (go.hidden ? $('tr-play') : go).focus({ preventScroll: true });
+      return;
+    }
     if (n >= SESSION.length) {
       const t0 = performance.now();
       const anim = (now) => {
@@ -119,7 +128,7 @@ export function mount() {
     const cls = s.warmth === 'warm' ? ['', ''] : ['faded', 'redink'];
     $('tr-beside').innerHTML = s.beside.map((b, i) => `<span class="${cls[i]}">${b}</span>`).join('');
     setText($('tr-band'), s.band);
-    setText($('tr-idle-out'), `${v} minute${v === 1 ? '' : 's'} idle${s.warmth === 'cold' ? ': the cache has gone cold' : ''}. The band's row is printed here as text; in Claude Code its words are buttons. Its Hand off price is Tare's estimate: a cache read plus 3k of output.`);
+    setText($('tr-idle-out'), `${v} minute${v === 1 ? '' : 's'} idle${s.warmth === 'cold' ? ': the cache has gone cold' : ''}. Hand off ${usd(HANDOFF)} is Tare's estimate: a cache read plus 3k of output.`);
   };
   idle.addEventListener('input', idlePaint);
 
@@ -148,6 +157,7 @@ export function mount() {
   /* ======================= fleet ======================= */
   const feedsEl = $('tr-feeds'), board = $('tr-board'), tl = $('tr-tl'), over = tl.querySelector('.tlo');
   const playBtn = $('tr-play'), goBtn = $('tr-go'), rewBtn = $('tr-rew'), choice = $('tr-choice'), endEl = $('tr-end');
+  const bar = $('tr-bar'), cmEl = over.querySelector('.cm');
   const FEEDS = [...feedsEl.querySelectorAll('.feed')].map((el) => ({ el, heat: makeHeat(el.querySelector('canvas'), { res: 0.3, base: 0.1 }), h: el.querySelector('.h'), f: el.querySelector('.f') }));
   const strips = [...tl.querySelectorAll('.strip')], vals = [...tl.querySelectorAll('.rv')];
   let T = 0, path = 'handover', chosen = false, playing = false, praf = 0, slipKey = '';
@@ -170,15 +180,27 @@ export function mount() {
     const ratio = pathNext('keep') / pathNext('handover');
     const close = Math.abs(mine - theirs) / Math.max(mine, theirs) < 0.1;
     const b = F.feeds[2];
-    const lane = path === 'keep'
-      ? `lane-b kept going and ends white-hot at ${tok(b.ctx)}: its next call is ${usd(pathNext('keep'))}. Since 14:40 it has cost ${usd(mine)}.`
-      : `lane-b handed over at 14:43 and ends fresh at ${tok(b.ctx)}: its next call is ${usd(pathNext('handover'))}. Since 14:40 it has cost ${usd(mine)}, the fresh session's cold start included.`;
+    // lane-b's outcome leads, with its price; the counts close
+    const out = path === 'keep'
+      ? `lane-b kept going: it ends <b>white-hot at ${tok(b.ctx)}</b>, and its next call is <b>${usd(pathNext('keep'))}</b>.`
+      : `lane-b handed over at 14:43: it ends <b>fresh at ${tok(b.ctx)}</b>, and its next call is <b>${usd(pathNext('handover'))}</b>.`;
+    const spent = `Since 14:40 it has cost ${usd(mine)}${path === 'keep' ? '' : ", the fresh session's cold start included"}.`;
     const verdict = close
-      ? `Over this hour the two ways cost about the same. From here, each call on the hot one costs ${ratio >= 2 ? 'more than twice' : `${ratio.toFixed(1)} times`} as much.`
+      ? `The two ways cost about the same over this hour; from here, each call on the hot one costs ${ratio >= 2 ? 'more than twice' : `${ratio.toFixed(1)} times`} as much.`
       : `The other way would have cost ${usd(theirs)} since 14:40.`;
-    endEl.innerHTML = `<span class="t">15:00</span><h3>One hour. Four sessions. ${F.messages} lane messages; the manager woke ${F.wakes} times.</h3>`
-      + `<p class="pl">${F.merges} pull requests, and you merged them.</p><p>${lane}</p><p>${verdict} Demo arithmetic at list prices.</p>`
+    endEl.innerHTML = `<span class="t">15:00</span><div class="rings" aria-hidden="true">${'<span class="pr">PR</span>'.repeat(F.merges)}</div>`
+      + `<h3>You merged ${F.merges}. That is all you did.</h3>`
+      + `<p class="out">${out}</p><p>${spent} ${verdict} Demo arithmetic at list prices.</p>`
+      + `<p class="cn">One hour, four sessions: ${F.messages} lane messages, and the manager woke ${F.wakes} times.</p>`
       + `<div class="acts"><button type="button" class="btn" data-act="again">Play it again</button><button type="button" class="btn line" data-act="other">Back to 14:40, the other way</button></div>`;
+  };
+  // on a desktop the board fits one screen when its top sits under the Lab pill: the transport, the caption and the
+  // timeline stay in view for the whole run (phones scroll the feeds or the cards instead)
+  const smooth = matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
+  const toBoard = () => {
+    if (phone.matches) return;
+    const top = board.getBoundingClientRect().top;
+    if (top < 60 || top > 96) board.scrollIntoView({ block: 'start', behavior: smooth });
   };
 
   const paint = () => {
@@ -208,25 +230,35 @@ export function mount() {
     const p = (T / END) * 100;
     $('tr-ph').style.left = `${p}%`;
     $('tr-ph').classList.toggle('flip', p > 82);
+    // the 14:40 marker's label steps aside while the playhead's own label is beside it
+    cmEl.classList.toggle('near', Math.abs(T - CHOICE_AT) / END < 0.07);
     setText($('tr-ph-t'), F.clock);
     $('tr-mask').style.left = `${p}%`;
     tl.setAttribute('aria-valuenow', String(Math.round(T)));
     tl.setAttribute('aria-valuetext', `${F.clock}, ${F.messages ? `${F.messages} lane message${F.messages === 1 ? '' : 's'}, ${F.wakes} wake${F.wakes === 1 ? '' : 's'}` : 'no lane messages yet'}`);
     goBtn.hidden = T > 0 || playing;
-    const atEnd = T >= END;
+    root.classList.toggle('tare-playing', playing);
+    bar.classList.toggle('rest', T === 0 && !playing);
+    const atEnd = T >= END && !playing;
     if (atEnd && endEl.hidden) {
       endCard(); endEl.hidden = false;
-      // on a phone the card sits under the feeds: bring its buttons clear of the sticky bar
-      if (phone.matches) endEl.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+      // the bar's own replay buttons give way to the card's
+      if (document.activeElement === playBtn || document.activeElement === rewBtn) endEl.querySelector('.btn').focus({ preventScroll: true });
+      // on a phone the card sits above the feeds: bring both into view, under the pill
+      if (phone.matches) endEl.scrollIntoView({ block: 'start', behavior: smooth });
     }
     if (!atEnd) endEl.hidden = true;
-    playBtn.textContent = playing ? 'Pause' : atEnd ? 'Play again' : T > 0 ? 'Play on' : 'Play';
+    board.classList.toggle('ended', atEnd);
+    playBtn.hidden = atEnd;
+    rewBtn.hidden = !chosen || atEnd;
+    playBtn.textContent = playing ? 'Pause' : T > 0 ? 'Play on' : 'Play';
   };
 
   const stop = () => { playing = false; cancelAnimationFrame(praf); paint(); };
   const showChoice = (focus) => {
     choice.hidden = false;
-    choice.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    if (phone.matches) choice.scrollIntoView({ block: 'nearest', behavior: smooth });
+    else toBoard();
     if (focus) choice.querySelector('.opt').focus({ preventScroll: true });
     say('14:40. lane-b is at 285k with T5 done. Hand over now, or keep going?');
   };
@@ -235,6 +267,7 @@ export function mount() {
     if (T >= END) { T = 0; chosen = false; path = 'handover'; rewBtn.hidden = true; setStrips(); }
     if (!chosen && T >= CHOICE_AT) return choose('handover');
     playing = true;
+    toBoard();
     let last = performance.now(), lastPaint = 0;
     const tick = (now) => {
       const dt = Math.min(0.1, (now - last) / 1000);
