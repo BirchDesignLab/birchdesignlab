@@ -1,20 +1,20 @@
 /**
- * BDL-016 stage: Year of the Tides as a sheet you print with your own light, then four screens that teach it.
- *   1. the sheet: your light (the pointer, a sideways finger) exposes the coat where it lingers; at about 60% the wash
- *      rises like a tide and the coat clears to Prussian blue; the words were objects lying on it, and they lift off
+ * BDL-016 stage: Year of the Tides as a sheet you print with your own sun, then screens that teach it.
+ *   1. the sheet: the pointer is the sun (a glowing disc follows it; on a phone, a sideways finger). Where it lingers the
+ *      coat darkens; a ring on the sun button fills as the sheet is covered, and at half covered the print is rinsed,
+ *      the blue rising from the foot like a tide; the words were objects lying on it, and they lift off
  *   2. every row is one day: January, a day lifting off the print as a strip of paper with its curve and its times
- *   3. tides keep the moon's time: the whole year, cut at 24 hours or at 24 hours 50 minutes (the moon's day)
- *   4. every coast prints its own pattern: the seven ported coasts, each reprinted behind the shader's own front
- *   5. the poster: the chosen coast hung on its paper
+ *   3. the tide keeps the moon's time: two moon months, cut at 24 hours or at 24 hours 50 minutes (the moon's day)
+ *   4. every coast prints its own sheet: the seven ported coasts as small posters; the chosen one hung big, reprinted
+ *      behind the shader's own front, and saved as the tool's own 18 x 24 in PNG (poster.js)
  * Every figure is computed here from the project's data with its own engine (tides.js over engine/), nothing typed in.
+ * The page also keeps the Lab's back pill out of the way while reading down, and Escape folds the wall label.
  */
 import { makePrint, domMask, isFlat } from './print.js';
-import { makeYear, grid, dayGrid, rangeOf, terrace, january, measuredSlip, dayOf, MOON_DAY_H, DAY } from './tides.js';
-import { clockAt, yearSpan } from './engine/src/field.js';
-import { fourOf, skyAt, swatchField, toneOf, paintSwatch, ROW_MS } from './engine/src/swatch.js';
-import { palette } from './engine/src/palette.js';
+import { makeYear, grid, dayGrid, rangeOf, terrace, january, dayOf, MOON_DAY_H, DAY } from './tides.js';
+import { clockAt, HOUR } from './engine/src/field.js';
 import harmonics from './engine/data/harmonics-7.json';
-import { START, coast } from './coast.js';
+import { START, WALL, coast } from './coast.js';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const HOURS = [['Midnight', 0], ['6 am', 6], ['Noon', 12], ['6 pm', 18], ['Midnight', 24]];
@@ -27,6 +27,12 @@ const firstOf = (m) => Math.round((Date.UTC(2027, m, 1) - Date.UTC(2027, 0, 1)) 
 const years = new Map();
 // 100 days either side: the sheets bleed rows of the year before and after off their edges
 const yearOf = (id) => { if (!years.has(id)) years.set(id, makeYear(coast(id), harmonics, 2027, 100)); return years.get(id); };
+// the coasts and the poster: the year from a day before it, as the app loads a year for its poster
+const walls = new Map();
+const wallYear = (id) => { if (!walls.has(id)) walls.set(id, makeYear(coast(id), harmonics, 2027, 1)); return walls.get(id); };
+// the print's box on the 18 x 24 in sheet (the app's print.js), for the poster and its small copies
+const PX0 = 0.1333, PX1 = 0.8667, PY0 = 0.1083, PY1 = 0.7667;
+const posterPad = (w, h) => ({ x0: w * PX0, x1: w * (1 - PX1), y0: h * PY0, y1: h * (1 - PY1) });
 
 const objEl = (text, cls = '') => {
   const o = document.createElement('span'); o.className = `o ${cls}`.trim();
@@ -57,9 +63,25 @@ export function mount() {
   const C = coast(START), Y = yearOf(START);
   const fonts = document.fonts?.ready ?? Promise.resolve();
 
+  // the Lab's back pill steps away while reading down the page and comes back on any scroll up
+  {
+    const html = document.documentElement; let lastY = scrollY;
+    addEventListener('scroll', () => {
+      const y = scrollY;
+      if (y < innerHeight * 0.5 || y < lastY - 6) html.classList.remove('td-away'); else if (y > lastY + 6) html.classList.add('td-away');
+      lastY = y;
+    }, { passive: true });
+  }
+  // Escape folds the open wall label
+  addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    const l = document.querySelector('details.label[open]'); if (!l) return;
+    const had = l.contains(document.activeElement); l.open = false; if (had) l.querySelector('summary')?.focus();
+  });
+
   /* ================= 1. the sheet ================= */
   const hero = $('tdHero'), marks = $('tdMarks'), sun = $('tdSun'), heroCv = $('tdHeroCv');
-  const lbl = $('tdSunLbl'), stateLine = $('tdSunState');
+  const lbl = $('tdSunLbl'), stateLine = $('tdSunState'), lamp = $('tdLamp'), probe = $('tdProbe'), probeT = $('tdProbeT');
   const hourEls = HOURS.map(([t], i) => { const o = objEl(t, 'hr'); o.dataset.i = String(i); marks.appendChild(o); return o; });
   const monthEls = MONTHS.map((m) => { const o = objEl(m, 'mo'); marks.appendChild(o); return o; });
   const objs = [...hero.querySelectorAll('.title .o'), ...hourEls, ...monthEls];
@@ -108,7 +130,10 @@ export function mount() {
     DW = narrow() ? 56 : 96; DH = Math.round(clamp((DW * (g.y1 - g.y0)) / (w + 48), 24, 220));
     dose = new Float32Array(DW * DH); doseB = new Uint8Array(DW * DH);
   }
-  const RADIUS = () => (narrow() ? 46 : 74), RATE = 1.7;
+  const RADIUS = () => (narrow() ? 60 : 104), RATE = 2.2, ENOUGH = 0.55;
+  // the sun the visitor holds: a disc and the circle of its light, the size of what it prints
+  function lampAt(x, y) { lamp.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px)`; lamp.style.setProperty('--lr', `${RADIUS() * 3}px`); }
+  const lampOn = (v) => { hero.dataset.lamp = v && exposing() ? 'on' : 'off'; };
   function splat(x, y, amt) {
     const g = geo; if (!g) return;
     const cw = (g.w + 48) / DW, ch = (g.y1 - g.y0) / DH, sx = RADIUS() / cw, sy = RADIUS() / ch;
@@ -129,17 +154,18 @@ export function mount() {
   }
 
   const LINES = {
-    fresh: 'The sheet has not seen the light yet.',
-    exposing: 'Where your light lingers, the year begins to show.',
-    washing: 'Washing the sheet. The tide comes in.',
-    lifting: 'The words lift off.',
-    done: 'Printed. The words were lying on the sheet, and the paper under them never saw the light.',
+    fresh: 'The paper has not seen the sun yet.',
+    exposing: 'Keep sweeping. Where the sun lingers, the paper darkens.',
+    washing: 'Rinsing it in water. The blue comes up like a tide.',
+    lifting: 'Lifting the words off the paper.',
+    done: `Printed. Under the words the paper stayed pale. ${matchMedia('(hover: none)').matches ? 'Tap' : 'Point at'} any spot to read the tide there.`,
   };
   function setState(s) {
     const was = state; state = s; root.dataset.sheet = s;
-    lbl.textContent = s === 'done' ? 'Print a fresh sheet' : 'Print it all at once';
+    lbl.textContent = s === 'done' ? 'Print it again' : 'Let the sun print it';
+    if (s !== 'fresh' && s !== 'exposing') lampOn(false);
     stateLine.textContent = LINES[s];
-    heroCv.setAttribute('aria-label', `A year of tides at ${C.label}, 2027, one row a day, January at the top, midnight to midnight across. ${s === 'done' ? 'Printed: pale where the tide is high, deep blue where it is low.' : 'The sheet is still the yellow green of an unexposed coat.'}`);
+    heroCv.setAttribute('aria-label', `A year of tides at ${C.label}, 2027, one row a day, January at the top, midnight to midnight across. ${s === 'done' ? 'Printed: pale where the tide is high, deep blue where it is low.' : 'The paper is still the yellow green it is before the sun reaches it.'}`);
     // the burn is cut from the words' own letters: cut it again once the changed words have settled
     if (s !== was && heroPrint) { clearTimeout(remaskT); remaskT = setTimeout(() => heroPrint.remask(), 60); }
   }
@@ -155,7 +181,8 @@ export function mount() {
       still = dist < 0.5 ? still + 1 : 0; lastX = px; lastY = py;
       pushDose();
       if (state === 'fresh') setState('exposing');
-      if (coverage() >= 0.6) { wash(); return; }
+      const cov = coverage(); sun.style.setProperty('--p', clamp(cov / ENOUGH).toFixed(3));
+      if (cov >= ENOUGH) { wash(); return; }
     }
     // a light held still prints its spot through, then rests until it moves again
     if (on && exposing() && still < 80) raf = requestAnimationFrame(tick); else { raf = 0; lastT = 0; }
@@ -164,12 +191,12 @@ export function mount() {
   const at = (e) => { const r = hero.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
   function move(e) {
     const p = at(e); px = p.x; py = p.y; light = p; touched = true; still = 0;
-    swing(px, py); run();
+    swing(px, py); if (!demoing) { lampAt(px, py); lampOn(!e.target.closest?.('.sunbtn')); } run();
   }
   hero.addEventListener('pointermove', (e) => { if (e.pointerType === 'mouse' || on) { if (e.pointerType === 'mouse') on = true; move(e); } });
-  hero.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') { on = false; lastX = lastY = null; } });
+  hero.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') { on = false; lastX = lastY = null; if (!demoing) lampOn(false); } });
   hero.addEventListener('pointerdown', (e) => { if (e.pointerType !== 'mouse') { on = true; lastX = lastY = null; move(e); } });
-  const off = (e) => { if (e.pointerType !== 'mouse') { on = false; lastX = lastY = null; } };
+  const off = (e) => { if (e.pointerType !== 'mouse') { on = false; lastX = lastY = null; if (!demoing) lampOn(false); } };
   hero.addEventListener('pointerup', off); hero.addEventListener('pointercancel', off);
 
   // the light run across the sheet by itself (the button's path, and the keyboard's): a few passes, then the wash
@@ -180,9 +207,11 @@ export function mount() {
       const k = Math.min(1, (now - t0) / ms), dt = Math.min(0.05, (now - last) / 1000); last = now;
       const a = path(Math.max(0, k - 0.012)), b = path(k);
       for (let i = 1; i <= 4; i++) splat(a.x + ((b.x - a.x) * i) / 4, a.y + ((b.y - a.y) * i) / 4, (amt * dt) / 4);
-      pushDose(); light = b; swing(b.x, b.y);
+      pushDose(); light = b; swing(b.x, b.y); lampAt(b.x, b.y); lampOn(true);
       if (state === 'fresh') setState('exposing');
-      if (k < 1 && exposing()) requestAnimationFrame(step); else { demoing = false; then?.(); }
+      sun.style.setProperty('--p', clamp(coverage() / ENOUGH).toFixed(3));
+      if (k < 1 && exposing()) requestAnimationFrame(step);
+      else { demoing = false; if (on) lampAt(px, py); else lampOn(false); then?.(); }
     };
     requestAnimationFrame(step);
   }
@@ -215,8 +244,25 @@ export function mount() {
     root.classList.add('lifted');
     setTimeout(() => setState('done'), 1900);
   }
+  // once printed, the sheet reads back: the day and hour under the pointer, and what the water is doing then
+  function readAt(x, y) {
+    const g = geo; if (!g || state !== 'done') { probe.classList.remove('on'); return; }
+    const d = Math.round((y - g.T) / g.s), hr = g.h0 + ((x + 24) / (g.w + 48)) * (g.h1 - g.h0);
+    if (d < 0 || d > 364 || hr < 0 || hr >= 24 || e2sun(x, y)) { probe.classList.remove('on'); return; }
+    const t = Y.span.start + d * DAY + hr * HOUR, ft = Y.s.feet(t), lv = Y.s.level(t), up = Y.s.feet(t + 600e3) > ft;
+    const date = new Date(Date.UTC(2027, 0, 1) + d * DAY), what = lv > 0.82 ? 'high water' : lv < 0.18 ? 'low water' : up ? 'rising' : 'falling';
+    probeT.textContent = `${MONTHS[date.getUTCMonth()]} ${date.getUTCDate()}, ${clockAt(t, C.tz).time}: ${what}, about ${Math.round(ft)} ft`;
+    // the tag sits over the ring, kept inside the sheet
+    const tw = probeT.offsetWidth; probeT.style.left = `${clamp(-tw / 2, 10 - x, g.w - 10 - x - tw).toFixed(1)}px`; probeT.style.top = y < 70 ? '20px' : `${-probeT.offsetHeight - 16}px`;
+    probe.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px)`; probe.classList.add('on');
+  }
+  const e2sun = (x, y) => { const r = sun.getBoundingClientRect(), h = hero.getBoundingClientRect(); return x > r.left - h.left - 10 && x < r.right - h.left && y > r.top - h.top - 10 && y < r.bottom - h.top + 10; };
+  hero.addEventListener('pointermove', (e) => { if (state === 'done' && (e.pointerType === 'mouse' || e.buttons)) { const p = at(e); readAt(p.x, p.y); } });
+  hero.addEventListener('pointerdown', (e) => { if (state === 'done') { const p = at(e); readAt(p.x, p.y); } });
+  hero.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') probe.classList.remove('on'); });
+
   function fresh() {
-    dose.fill(0); pushDose(); heroDev = 0;
+    dose.fill(0); pushDose(); heroDev = 0; sun.style.setProperty('--p', '0'); probe.classList.remove('on');
     root.classList.remove('lifted'); rects.forEach((o) => { o.s.style.transitionDelay = '0ms'; });
     heroPrint.set({ dev: 0, wash: 0 }); litSoft(0); setState('fresh');
   }
@@ -225,7 +271,7 @@ export function mount() {
   // once, if the visitor has not moved yet: a short stroke of light by itself, so the sheet shows it answers light
   new IntersectionObserver((es, io) => {
     if (!es[0].isIntersecting) return; io.disconnect();
-    setTimeout(() => { if (touched || state !== 'fresh' || !geo) return; const g = geo; sweepBy(1100, (k) => ({ x: g.w * (0.56 + 0.34 * k), y: g.h * (0.34 + 0.2 * Math.sin(Math.PI * k)) }), 2.4); }, 1600);
+    setTimeout(() => { if (touched || state !== 'fresh' || !geo) return; const g = geo; sweepBy(1800, (k) => ({ x: g.w * (0.52 + 0.38 * k), y: g.h * (0.32 + 0.22 * Math.sin(Math.PI * k)) }), 1.6); }, 1200);
   }, { threshold: 0.6 }).observe(hero);
   fonts.then(() => heroPrint.relayout());
 
@@ -236,7 +282,7 @@ export function mount() {
   const hl = HOURS.map(([t], i) => { const s = document.createElement('span'); s.className = 'hl'; s.dataset.i = String(i); s.textContent = t; janMarks.appendChild(s); return s; });
   const dn = days.map((_, d) => { const s = document.createElement('span'); s.className = 'dn'; s.textContent = String(d + 1); janMarks.appendChild(s); return s; });
   function janPad(w, h) {
-    const n = narrow(), g = sheetGeo(w, h, { L: n ? 16 : 40, R: n ? 62 : 100, T: n ? 40 : 76, B: h - (n ? 24 : 48), days: 31 });
+    const n = narrow(), g = sheetGeo(w, h, { L: n ? 70 : 104, R: n ? 14 : 40, T: n ? 40 : 76, B: h - (n ? 24 : 48), days: 31 });
     if (!jg || g.key !== jg.key) queueMicrotask(() => janPrint.setField(terrace(dayGrid(Y, { d0: g.d0, n: g.n, h0: g.h0, h1: g.h1, cols: 160, norm: JR }))));
     jg = g;
     return g.pad;
@@ -244,13 +290,13 @@ export function mount() {
   function placeJan() {
     const n = narrow(), g = jg;
     hl.forEach((s, i) => { s.style.left = `${g.xOf(HOURS[i][1])}px`; s.style.top = `${g.T - (n ? 18 : 26)}px`; });
-    dn.forEach((s, d) => { s.style.left = `${g.xOf(24) + (n ? 8 : 12)}px`; s.style.top = `${g.yOf(d)}px`; });
+    dn.forEach((s, d) => { s.style.left = `${g.xOf(0) - (n ? 8 : 12)}px`; s.style.top = `${g.yOf(d)}px`; });
     paintDay();
   }
   function paintDay() {
     if (!jg) return;
     const n = narrow(), g = jg, o = days[day], t0 = JAN.start + day * DAY;
-    handle.style.left = `${g.w - (n ? 20 : 30)}px`; handle.style.top = `${g.yOf(day)}px`;
+    handle.style.left = `${n ? 22 : 30}px`; handle.style.top = `${g.yOf(day)}px`;
     dn.forEach((s, d) => s.classList.toggle('on', d === day));
     const dpr = Math.min(2, devicePixelRatio || 1), W = Math.round(g.w * dpr), H = Math.round(g.h * dpr);
     if (janOv.width !== W || janOv.height !== H) { janOv.width = W; janOv.height = H; }
@@ -305,40 +351,40 @@ export function mount() {
     });
   }
 
-  /* ================= 3. tides keep the moon's time ================= */
+  /* ================= 3. the tide keeps the moon's time ================= */
+  // two moon months from January 1: few enough rows that a slant of 50 minutes a row reads at a glance
   const cut = $('tdCut'), range = $('tdRow'), track = $('tdTrack'), snaps = [...track.querySelectorAll('.end')];
-  const big = $('tdCutBig'), sub = $('tdCutSub'), cutCv = $('tdCutCv');
-  let cutPrint = null, rowH = 24, pend = 0, slipT = 0, shearRaf = 0, cutTouched = false;
+  const big = $('tdCutBig'), sub = $('tdCutSub'), cutCv = $('tdCutCv'), ovBig = $('tdOvBig'), ovSub = $('tdOvSub');
+  const CUT = { start: Y.span.start, end: Y.span.start + 59 * DAY };
+  let cutPrint = null, rowH = 24, pend = 0, shearRaf = 0, cutTouched = false;
   const hm = (h) => { const m = Math.round(h * 60), H = Math.floor(m / 60), M = m % 60; return M ? `${H} h ${M} min` : `${H} h`; };
   function setCut(v) {
     rowH = 24 + (MOON_DAY_H - 24) * (v / 1000);
-    big.textContent = hm(rowH);
-    range.setAttribute('aria-valuetext', `${hm(rowH)} a row${v <= 0 ? ', a day by the clock' : v >= 1000 ? ', a day by the moon' : ''}`);
+    // how much later high tide comes each row: the moon's day less the row, the same arithmetic as the slant on the print
+    const slip = Math.round((MOON_DAY_H - rowH) * 60), t = hm(rowH);
+    big.textContent = t; ovBig.textContent = t;
+    sub.textContent = v >= 1000 ? 'Rows of 24 h 50 min, a day by the moon. High tide comes back at the same moment every row, so the stripes stand straight up. Every sheet below is printed this way.'
+      : v <= 0 ? 'Rows of 24 hours, a day by the clock. High tide comes about 50 minutes later every row, so the stripes slant.'
+      : `Rows of ${t}. High tide comes about ${slip} minutes later every row, so the stripes ${slip <= 8 ? 'nearly stand up' : 'slant'}.`;
+    ovSub.textContent = v >= 1000 ? "the moon's day: the high tides stand up" : `high tide about ${slip} min later each row`;
+    range.setAttribute('aria-valuetext', `${t} a row${v <= 0 ? ', a day by the clock' : v >= 1000 ? ', a day by the moon' : ''}, high tide ${slip ? `about ${slip} minutes later each row` : 'at the same moment each row'}`);
     snaps.forEach((b) => b.setAttribute('aria-pressed', String(Number(b.dataset.v) === v)));
     if (!cutPrint) return;
     cancelAnimationFrame(pend);
     pend = requestAnimationFrame(() => {
-      const r = grid(Y, rowH, narrow() ? 144 : 192); cutPrint.setField(r.grid);
-      cutCv.setAttribute('aria-label', `All of 2027 at ${C.label}, cut into ${r.lay.rows} rows of ${hm(rowH)}. Pale stripes are high tides.`);
-      clearTimeout(slipT);
-      slipT = setTimeout(() => {
-        const s = Math.round(measuredSlip(Y, r.lay));
-        sub.textContent = v >= 1000 ? 'A day by the moon. High tide comes back at the same moment every row, so the stripes stand up.'
-          : Math.abs(s) < 5 ? 'High tide comes back at about the same moment every row.'
-          : `${v <= 0 ? 'A day by the clock. ' : ''}High tide comes about ${Math.abs(s)} minutes ${s > 0 ? 'later' : 'earlier'} every row, so the stripes slant.`;
-      }, 90);
+      const r = grid(Y, rowH, narrow() ? 128 : 192, CUT); cutPrint.setField(terrace(r.grid, 6));
+      cutCv.setAttribute('aria-label', `January and February 2027 at ${C.label}, cut into ${r.lay.rows} rows of ${t}. Pale stripes are high tides${v >= 1000 ? ', standing straight up' : ', slanting'}.`);
     });
   }
   function startCut() { if (cutPrint) return; cutPrint = makePrint(cutCv, { pad: () => ({ x: -24, y: -12 }), dev: 1, wash: 1 }); setCut(Number(range.value)); }
   const stopShear = () => { cancelAnimationFrame(shearRaf); shearRaf = 0; };
+  let lastV = 0, v0 = null;
   range.addEventListener('input', () => {
     cutTouched = true; stopShear();
     let v = Number(range.value);
     if (v > lastV && v >= 960 && v < 1000) { v = 1000; range.value = '1000'; } // a soft detent at the moon's day, on the way up
     lastV = v; setCut(v);
   });
-  let lastV = 0;
-  let v0 = null;
   range.addEventListener('pointerdown', (e) => { cutTouched = true; stopShear(); if (e.pointerType === 'touch') v0 = Number(range.value); });
   range.addEventListener('pointerup', () => { v0 = null; });
   range.addEventListener('pointercancel', () => { if (v0 !== null) { range.value = String(v0); setCut(v0); v0 = null; } });
@@ -348,67 +394,58 @@ export function mount() {
     shearRaf = requestAnimationFrame(step);
   }
   snaps.forEach((b) => b.addEventListener('click', () => { cutTouched = true; tweenTo(Number(b.dataset.v), 1100); }));
-  // once, the first time the year is in view: the cut moves from the clock's day to the moon's by itself
-  new IntersectionObserver((es, io) => { if (!es[0].isIntersecting) return; io.disconnect(); startCut(); setTimeout(() => { if (!cutTouched) tweenTo(1000, 2800); }, 700); }, { threshold: 0.55 }).observe($('tdCutStage'));
+  // once, the first time the print is in view: the cut moves from the clock's day to the moon's by itself
+  new IntersectionObserver((es, io) => { if (!es[0].isIntersecting) return; io.disconnect(); startCut(); setTimeout(() => { if (!cutTouched) tweenTo(1000, 2800); }, 900); }, { threshold: 0.55 }).observe($('tdCutStage'));
   setCut(0);
 
-  /* ================= 4. every coast prints its own pattern ================= */
-  const coCv = $('tdCoCv'), coList = $('tdCoasts'), coButtons = [...coList.querySelectorAll('button[data-id]')];
-  let chosen = START, coPrint = null;
-  // printed in moon days, as the tool prints them, so each coast's tides stand in its own pattern
-  const yearGrid = (id) => grid(yearOf(id), MOON_DAY_H, narrow() ? 144 : 192).grid;
-  function startCoasts() {
-    if (coPrint) return;
-    coPrint = makePrint(coCv, { pad: () => ({ x: -24, y: -12 }), dev: 1, wash: 1 });
-    coPrint.setField(yearGrid(chosen));
-    const tone = toneOf(palette());
-    coButtons.forEach((b, i) => {
-      const cv = b.querySelector('canvas'), r = cv.getBoundingClientRect(), d = Math.min(2, devicePixelRatio || 1), w = Math.max(2, Math.round(r.width * d)), h = Math.max(2, Math.round(r.height * d));
-      const c = coast(b.dataset.id), four = fourOf(harmonics.names, harmonics.stations[c.id]); if (!four) return;
-      const t0 = yearSpan(c, 2027).start, rows = 28, cols = 40;
-      const px = paintSwatch(swatchField(four, skyAt(t0 + 14 * ROW_MS), t0, rows, cols), rows, cols, w, h, tone, i + 1, d);
-      cv.width = w; cv.height = h; cv.getContext('2d').putImageData(new ImageData(px, w, h), 0, 0);
-    });
+  /* ================= 4. every coast prints its own sheet ================= */
+  const wall = $('tdWall'), coList = $('tdCoasts'), coButtons = [...coList.querySelectorAll('button[data-id]')];
+  const poCv = $('tdPoCv'), save = $('tdSave'), saveNote = $('tdSaveNote');
+  let chosen = WALL, poPrint = null, minis = null;
+  const yearGrid = (id, cols) => grid(wallYear(id), MOON_DAY_H, cols).grid;
+  function startWall() {
+    if (poPrint) return;
+    poPrint = makePrint(poCv, { pad: posterPad, dev: 1, wash: 1, halo: 0 });
+    poPrint.setField(yearGrid(chosen, 192));
+    // the seven small sheets, each printed by the same shader at its own range
+    minis = coButtons.map((b) => { const p = makePrint(b.querySelector('canvas'), { pad: posterPad, dev: 1, wash: 1, halo: 0 }); p.setField(yearGrid(b.dataset.id, 96)); return p; });
   }
   function choose(id) {
     if (id === chosen) return;
     chosen = id; const c = coast(id);
     coButtons.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.id === id)));
-    coPrint?.reprint(yearGrid(id), 1600);
-    coCv.setAttribute('aria-label', `All of 2027 at ${c.label}, one row a moon day: ${c.kind}.`);
-    $('tdCoNow').textContent = `Now printing ${c.label}: ${c.kind}.`;
-    setPoster(id);
+    $('tdPoName').textContent = c.label;
+    $('tdPoKind').textContent = `${c.says[0].toUpperCase()}${c.says.slice(1)}. Predicted tides through 2027, printed as a sun print. Pale is high water, deep blue is low.`;
+    poCv.setAttribute('aria-label', `The poster: all of 2027 at ${c.label} as a sun print on its paper, the brushed edge of its coating showing.`);
+    $('tdCoNow').textContent = `Hung: ${c.label}, ${c.says}.`;
+    saveNote.textContent = "A PNG at 18 x 24 inches, made in your browser by the tool's own poster maker.";
+    poPrint?.reprint(yearGrid(id, 192), 1400);
   }
   coButtons.forEach((b) => b.addEventListener('click', () => choose(b.dataset.id)));
 
-  /* ================= 5. the poster ================= */
-  const poCv = $('tdPoCv'); let poPrint = null;
-  const PX0 = 0.1333, PX1 = 0.8667, PY0 = 0.1083, PY1 = 0.7667; // the print's box on the 18 x 24 in sheet (the app's print.js)
-  function startPoster() {
-    if (poPrint) return;
-    poPrint = makePrint(poCv, { pad: (w, h) => ({ x0: w * PX0, x1: w * (1 - PX1), y0: h * PY0, y1: h * (1 - PY1) }), dev: 1, wash: 1, halo: 0 });
-    poPrint.setField(grid(yearOf(chosen), MOON_DAY_H, 192).grid);
-  }
-  function setPoster(id) {
-    const c = coast(id);
-    $('tdPoName').textContent = c.label;
-    $('tdPoKind').textContent = `${c.kind[0].toUpperCase()}${c.kind.slice(1)}. Predicted tides through 2027, printed as a sun print. Pale is high water, deep blue is low.`;
-    poCv.setAttribute('aria-label', `The poster: all of 2027 at ${c.label} as a sun print on its paper, the brushed edge of the coat showing.`);
-    if (poPrint) poPrint.reprint(grid(yearOf(id), MOON_DAY_H, 192).grid, 1400);
-  }
-  const copy = $('tdCopy');
-  copy.addEventListener('click', async () => {
-    const el = $('tdCmds'), reset = () => setTimeout(() => (copy.textContent = 'Copy the three lines'), 1800);
-    try { await navigator.clipboard.writeText(el.textContent.trim()); copy.textContent = 'Copied'; }
-    catch { const r = document.createRange(); r.selectNodeContents(el); const s = getSelection(); s.removeAllRanges(); s.addRange(r); copy.textContent = 'Selected: press Ctrl+C'; }
-    reset();
+  // the poster file: the tool's own poster, drawn offscreen at 18 x 24 in and saved as a PNG
+  let saving = false;
+  save.addEventListener('click', async () => {
+    if (saving) return;
+    saving = true; save.setAttribute('aria-busy', 'true');
+    const c = coast(chosen); saveNote.textContent = `Printing ${c.label} at poster size.`;
+    await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 30))); // let the note show before the GPU is busy
+    try {
+      const { posterPng } = await import('./poster.js');
+      const { png, name, size } = await posterPng(c, wallYear(chosen).s);
+      const a = document.createElement('a'); a.href = URL.createObjectURL(png); a.download = `${name}.png`;
+      document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 10e3);
+      saveNote.textContent = `Saved ${name}.png, ${size[0]} x ${size[1]} pixels: 18 x 24 inches.`;
+    } catch (err) {
+      console.error(err); saveNote.textContent = 'The poster did not print this time. Try again.';
+    } finally { saving = false; save.removeAttribute('aria-busy'); }
   });
 
   // each screen's year is computed when it nears the view, not all at load
   const near = new IntersectionObserver((es) => {
-    for (const e of es) if (e.isIntersecting) { if (e.target === cut) startCut(); if (e.target.id === 'tdCoasts-sec') startCoasts(); if (e.target.id === 'tdPoster') startPoster(); near.unobserve(e.target); }
+    for (const e of es) if (e.isIntersecting) { if (e.target === cut) startCut(); if (e.target === wall) startWall(); near.unobserve(e.target); }
   }, { rootMargin: '100% 0px' });
-  [cut, $('tdCoasts-sec'), $('tdPoster')].forEach((el) => near.observe(el));
-  fonts.then(() => { for (const p of [janPrint, cutPrint, coPrint, poPrint]) p?.relayout(); paintDay(); });
+  [cut, wall].forEach((el) => near.observe(el));
+  fonts.then(() => { for (const p of [janPrint, cutPrint, poPrint, ...(minis || [])]) p?.relayout(); paintDay(); });
   void jan;
 }
