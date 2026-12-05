@@ -434,7 +434,7 @@ export function mount() {
     const h = frameAt(END, 'handover').spent, k = frameAt(END, 'keep').spent;
     const bh = ctxAt(SESSIONS[2], END, 'handover'), bk = ctxAt(SESSIONS[2], END, 'keep');
     const nh = pathNext('handover'), nk = pathNext('keep');
-    const lead = path === 'handover' ? 'By 15:00 the handoff had paid for itself.' : 'Keeping going looked free. By 15:00 it had cost as much as the handoff.';
+    const lead = path === 'handover' ? 'By 15:00 the handoff had caught up. Every message from here costs less than half.' : 'Keeping going looked free. By 15:00 it had cost as much, and every message from here costs more than twice as much.';
     $('tr-out').innerHTML = `<strong>${lead}</strong>Since 14:40 worker B spent <span class="num">${usd(h)}</span> handed off, the handoff and a fresh start included, and <span class="num">${usd(k)}</span> kept going. From here on, each of its messages re-reads <span class="num">${tok(bh)}</span> instead of <span class="num">${tok(bk)}</span>: <span class="num">${usd(nh)}</span> instead of <span class="num">${usd(nk)}</span>, every message, for as long as it works. Demo arithmetic at list price.`;
     chart();
   };
