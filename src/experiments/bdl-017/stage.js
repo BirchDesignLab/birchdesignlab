@@ -1,21 +1,22 @@
 /**
  * BDL-017 stage: Mardi Gras Mambo's showcase page, as one mount(). Experiment.astro renders everything a visitor
- * reads; this draws the maps to fit the screen and answers the controls:
- *   - the hero: the route with the parade's striped band part way along it; any street rolls the parade from there
- *   - roll it: scroll, drag or arrow keys move the parade's front along the real line. Each street's sentence shows
- *     large, then is laid onto that street as the band passes; what the line works out lights as the front goes by.
- *     At the end the last street of the sentence is a select: the project's own lib/route-line.mjs traces again
- *   - the signal: lose it, the street map drops away, the route stays, and the real offline screens arrive
- *   - the dates: beads hung from a strand by day; a touch sways it, a tap catches a bead and reads its source
+ * reads; this draws the two maps to fit the screen and answers the controls:
+ *   - roll: the parade's front rolls along Biloxi's real line, once on its own when the map first comes into view
+ *     (or from the hero's button), then only when the visitor plays, drags the float, drags the bar, presses the
+ *     arrow keys or picks a line of the JSON. The line of the JSON for the street being rolled lights up. The last
+ *     street is a select from the start: the project's own lib/route-line.mjs traces the new end in the browser
+ *   - layers: what the line works out, switched on one by one the first time the map comes into view; each chip
+ *     switches its layer and says what it is
+ *   - signal: the switch kills the status bar's bars and swaps each screen for the one taken with the network off
+ *   - bingo: the app's nine throws; three in a row is a bingo
+ *   - dates: a day of the calendar shows its parades and where each date came from
  * Every number comes from data/mambo.json (scripts/lab/port-mambo.mjs). The street map is the page's own
  * <path id="kr-streets">, in metres; each map places it with a transform and keeps its line width.
- * Nothing moves on a clock but two one-off sequences (the hero's first roll, the band re-rolling an edit):
- * the repo publishes no parade speed, so the visitor sets the pace.
  */
 import M from './data/mambo.json';
 
 const NS = 'http://www.w3.org/2000/svg';
-const C = { street: '#3a2160', nightStreet: '#2b1746', violet: '#9d6bff', green: '#5ccf8a', gold: '#f5c842', red: '#ff8a94', text: '#f6f0e4', dim: '#b3a2d0', ground: '#241038', night: '#130a20' };
+const C = { street: '#3a2160', nightStreet: '#33204f', violet: '#9d6bff', green: '#5ccf8a', gold: '#f5c842', red: '#ff7a85', text: '#f6f0e4', dim: '#b6a5d3', night: '#140a22', lay: '#1a0c2b', orange: '#f0915a', blue: '#6fb6ff', lot: '#2f86c4' };
 const N = M.legs.length;
 const line = M.line;
 const boxOf = (pts) => pts.reduce((b, [x, y]) => ({ x0: Math.min(b.x0, x), y0: Math.min(b.y0, y), x1: Math.max(b.x1, x), y1: Math.max(b.y1, y) }), { x0: 1e9, y0: 1e9, x1: -1e9, y1: -1e9 });
@@ -23,14 +24,11 @@ const ROUTE_BOX = boxOf(line);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const ease = (t) => t * t * (3 - 2 * t);
 const pd = (pts) => pts.map((p, i) => (i ? 'L' : 'M') + p[0].toFixed(1) + ' ' + p[1].toFixed(1)).join('');
-const dayOf = (iso) => new Date(iso + 'T12:00:00Z');
-const fmtDate = (iso, o = { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' }) => dayOf(iso).toLocaleDateString('en-US', { ...o, timeZone: 'UTC' });
-const fmtTime = (hm) => { if (!hm) return null; const [h, m] = hm.split(':').map(Number); return `${((h + 11) % 12) + 1}:${String(m).padStart(2, '0')} ${h < 12 ? 'am' : 'pm'}`; };
-const PHRASES = [`Start at ${M.def.start.street} and ${M.def.start.cross}`, ...M.legs.map((l) => `Along ${l.along} to ${l.to}`)];
+const abbr = (s) => s.replace(/ Street$/, ' St').replace(/ Avenue$/, ' Ave').replace(/ Boulevard$/, ' Blvd');
 const legIx = (name) => M.legs.findIndex((l) => l.along === name);
 const NOTES = {
-  [legIx('Washington Loop')]: '<b>Locals call this Dr. Martin Luther King Jr. Boulevard.</b> The map data calls it Washington Loop, so the route uses that name and notes it.',
-  [legIx('Howard Avenue')]: '<b>Howard Avenue changes name along the way:</b> West Howard, East Howard, Vieux Marche. The route counts them as one street.',
+  [legIx('Washington Loop')]: 'The open map data calls Dr. Martin Luther King Jr. Boulevard "Washington Loop", so the route does too.',
+  [legIx('Howard Avenue')]: 'Howard Avenue changes name along the way. The route counts it as one street.',
 };
 let uid = 0;
 
@@ -40,37 +38,25 @@ function el(tag, attrs = {}, parent) {
   if (parent) parent.appendChild(x);
   return x;
 }
-
-/**
- * Fit a box (metres) into a rect of the stage (px). rot turns the map a quarter (east up, the Gulf to the right),
- * which stands the long route upright on a phone. P maps a point, tf places the street map.
- */
-function fit(box, r, pad = 0.04, rot = false) {
+/** Fit a box (metres) into a rect (px): P maps a point, tf places the street map. */
+function fit(box, r, pad = 0.04) {
   const bw = box.x1 - box.x0, bh = box.y1 - box.y0, cx = (box.x0 + box.x1) / 2, cy = (box.y0 + box.y1) / 2;
-  const [w, h] = rot ? [bh, bw] : [bw, bh];
-  const s = Math.max(0.01, Math.min((r.w * (1 - pad * 2)) / w, (r.h * (1 - pad * 2)) / h));
+  const s = Math.max(0.01, Math.min((r.w * (1 - pad * 2)) / bw, (r.h * (1 - pad * 2)) / bh));
   const mx = r.x + r.w / 2, my = r.y + r.h / 2;
-  if (!rot) return { s, rot, P: ([x, y]) => [(x - cx) * s + mx, (y - cy) * s + my], tf: `matrix(${s.toFixed(5)} 0 0 ${s.toFixed(5)} ${(mx - cx * s).toFixed(2)} ${(my - cy * s).toFixed(2)})` };
-  // (x, y) -> (y, -x) about the centre: east goes up, south goes right
-  return { s, rot, P: ([x, y]) => [(y - cy) * s + mx, -(x - cx) * s + my], tf: `matrix(0 ${(-s).toFixed(5)} ${s.toFixed(5)} 0 ${(mx - cy * s).toFixed(2)} ${(my + cx * s).toFixed(2)})` };
+  return { s, P: ([x, y]) => [(x - cx) * s + mx, (y - cy) * s + my], Q: ([sx, sy]) => [(sx - mx) / s + cx, (sy - my) / s + cy], tf: `matrix(${s.toFixed(5)} 0 0 ${s.toFixed(5)} ${(mx - cx * s).toFixed(2)} ${(my - cy * s).toFixed(2)})` };
 }
 const streets = (parent, f, attrs) => el('use', { href: '#kr-streets', transform: f.tf, fill: 'none', ...attrs }, parent);
-
-/** Points ordered so text set along them reads left to right, or top to bottom. */
 function readable(pts) {
   const dx = pts.at(-1)[0] - pts[0][0], dy = pts.at(-1)[1] - pts[0][1];
   return (Math.abs(dx) > Math.abs(dy) ? dx < 0 : dy < 0) ? pts.slice().reverse() : pts;
 }
-/** Running length along a polyline, one value per point. */
 function cum(pts) { const c = [0]; for (let i = 1; i < pts.length; i++) c.push(c[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1])); return c; }
-/** The point at length t along a polyline with running lengths c. */
 function at(pts, c, t) {
   t = clamp(t, 0, c.at(-1));
   let i = 1; while (i < c.length - 1 && c[i] < t) i++;
   const k = (t - c[i - 1]) / Math.max(1e-6, c[i] - c[i - 1]);
   return [pts[i - 1][0] + (pts[i][0] - pts[i - 1][0]) * k, pts[i - 1][1] + (pts[i][1] - pts[i - 1][1]) * k];
 }
-/** The length along a polyline nearest a screen point. */
 function nearest(pts, c, [px, py]) {
   let best = { d: Infinity, t: 0 };
   for (let i = 1; i < pts.length; i++) {
@@ -80,36 +66,42 @@ function nearest(pts, c, [px, py]) {
   }
   return best;
 }
-
 /** The parade's band: purple, green and gold, one inside the other, filled to a length. */
 function band(parent, pts, w) {
   const dd = pd(pts), g = el('g', { 'stroke-linejoin': 'round', 'stroke-linecap': 'round', fill: 'none' }, parent);
   const ps = [[C.violet, w], [C.green, w * 0.62], [C.gold, w * 0.26]].map(([stroke, sw]) => el('path', { d: dd, stroke, 'stroke-width': sw.toFixed(1) }, g));
   const L = cum(pts).at(-1);
-  const set = (len) => { for (const p of ps) { p.style.strokeDasharray = `${Math.max(0.01, len).toFixed(1)} ${(L * 2 + 10).toFixed(0)}`; } };
-  set(0);
+  const set = (len) => { for (const p of ps) p.style.strokeDasharray = `${Math.max(0.01, len).toFixed(1)} ${(L * 2 + 10).toFixed(0)}`; };
+  set(L + 1);
   return { g, set, L };
 }
-
-/**
- * The open ground inside the route's U, fitted by P: right of Porter Avenue (and its words), left of Lameuse
- * Street, under Howard Avenue. Returns where a box w wide can sit, { left, top, w }.
- */
-function uSeat(P, gap, w) {
-  const legPts = (i) => line.slice(M.legs[i].from, M.legs[i].until + 1).map(P);
-  const left = Math.max(...legPts(legIx('Porter Avenue')).map((p) => p[0])) + gap, right = Math.min(...legPts(legIx('Lameuse Street')).map((p) => p[0])) - 18;
-  const ww = Math.min(w, right - left), pts = line.map(P);
-  const ys = pts.filter(([x]) => x >= left - 6 && x <= left + ww + 6).map((p) => p[1]);
-  return { left, top: (ys.length ? Math.max(...ys) : 0) + 22, w: ww };
+/** A flag at a route end: a dot, a word, and the corner under it, set off the end of the route (away = a unit
+ *  vector pointing away from the line), kept inside the map. */
+function flag(svg, [x, y], { word, corner, color, away, W, H, small }) {
+  const g = el('g', {}, svg);
+  el('circle', { cx: x, cy: y, r: small ? 7 : 9, fill: color, stroke: C.night, 'stroke-width': 3 }, g);
+  const t1 = el('text', { 'font-size': small ? 11.5 : 13, 'letter-spacing': '0.14em', fill: color, 'paint-order': 'stroke', stroke: C.night, 'stroke-width': 5, 'stroke-linejoin': 'round' }, g);
+  t1.textContent = word;
+  const t2 = el('text', { 'font-size': small ? 12 : 14, fill: C.text, 'font-weight': 600, 'paint-order': 'stroke', stroke: C.night, 'stroke-width': 5, 'stroke-linejoin': 'round' }, g);
+  t2.textContent = corner;
+  if (!corner) t2.remove();
+  const w = Math.max(t1.getComputedTextLength(), corner ? t2.getComputedTextLength() : 0), lh = corner ? (small ? 14 : 16) : 0, gap = small ? 14 : 18;
+  let lx, ly; // left edge, first baseline
+  if (Math.abs(away[1]) >= Math.abs(away[0])) { lx = x - w / 2; ly = away[1] < 0 ? y - gap - lh : y + gap + 9; }
+  else { lx = away[0] < 0 ? x - gap - w : x + gap; ly = y - 3; }
+  lx = clamp(lx, 8, W - w - 8); ly = clamp(ly, 14, H - lh - 6);
+  for (const [t, yy] of corner ? [[t1, ly], [t2, ly + lh]] : [[t1, ly + (Math.abs(away[1]) >= Math.abs(away[0]) ? 0 : 4)]]) { t.setAttribute('x', lx.toFixed(1)); t.setAttribute('y', yy.toFixed(1)); }
+  return g;
 }
+/** A unit vector from point b toward point a. */
+const away = (a, b) => { const dx = a[0] - b[0], dy = a[1] - b[1], L = Math.hypot(dx, dy) || 1; return [dx / L, dy / L]; };
 
 export function mount() {
   const root = document.getElementById('kr');
   if (!root) return;
   const $ = (id) => document.getElementById('kr-' + id);
-  const sizeSvg = (svg) => { const r = svg.getBoundingClientRect(); svg.setAttribute('viewBox', `0 0 ${r.width} ${r.height}`); svg.replaceChildren(); return [r.width, r.height, r]; };
-  const rectIn = (e, svg) => { const a = e.getBoundingClientRect(), b = svg.getBoundingClientRect(); return { x: a.left - b.left, y: a.top - b.top, w: a.width, h: a.height }; };
-  const stripH = () => { const p = document.querySelector('details.plate > summary'); return p ? p.getBoundingClientRect().height : 56; };
+  const sizeSvg = (svg) => { const r = svg.getBoundingClientRect(); svg.setAttribute('viewBox', `0 0 ${r.width} ${r.height}`); svg.replaceChildren(); return [r.width, r.height]; };
+  const narrow = () => innerWidth <= 620;
 
   /* ---------- copy buttons ---------- */
   root.querySelectorAll('[data-copy]').forEach((b) => b.addEventListener('click', async () => {
@@ -119,88 +111,55 @@ export function mount() {
     setTimeout(() => (b.textContent = 'Copy'), 1600);
   }));
 
-  /* ================= roll it ================= */
-  const sec = $('roll'), stage = $('stage'), svgR = $('rollMap'), phraseEl = $('phrase'), noteEl = $('note');
-  const milesEl = $('miles'), editEl = $('edit'), backBtn = $('back'), paceEl = $('pace'), sel = $('to'), selHome = sel.parentElement;
-  const PACE = paceEl.textContent;
-  // scroll shares: a beat on the start corner, each street by its length (short ones get enough to read), a hold at the end
-  const share = [0.07, ...M.legs.map((l) => Math.max(l.miles, 0.14) / M.lengthMiles * 0.76), 0.17];
-  const tot = share.reduce((a, b) => a + b, 0), edges = share.reduce((a, s) => [...a, a.at(-1) + s / tot], [0]);
-  const milesBefore = M.legs.map((_, i) => M.legs.slice(0, i).reduce((a, l) => a + l.miles, 0));
-  let R = null; // the drawn scene
-  let edit = null; // { coords (metres), miles, lastMiles, to } once the visitor changes the last street
-  let shown = -2, secTop = 0, moved = false;
+  /* ---------- the Lab's back pill steps aside while reading down ---------- */
+  // and stays away while the roll's map is held at the top of a phone screen, where it would cover the map
+  let lastY = scrollY, down = false;
+  const stuck = () => { const sb = root.querySelector('.stagebox'), rg = root.querySelector('.roll-grid'); if (!sb || innerWidth > 900) return false; const a = sb.getBoundingClientRect(), b = rg.getBoundingClientRect(); return a.top <= 1 && b.bottom > a.bottom; };
+  addEventListener('scroll', () => {
+    const y = scrollY;
+    if (Math.abs(y - lastY) > 6) { down = y > lastY && y > 160; lastY = y; }
+    document.documentElement.classList.toggle('kr-down', down || stuck());
+  }, { passive: true });
 
-  const narrow = () => innerWidth <= 720;
-  /** Where the scene's scroll stands, 0..1 across the section. */
-  const prog = () => clamp((scrollY - secTop) / Math.max(1, sec.offsetHeight - innerHeight), 0, 1);
-  const scrollFor = (p) => secTop + p * (sec.offsetHeight - innerHeight) + 2;
-  /** The phase at a progress: -1 the start corner, 0..N-1 a street (with t across it), N the end. */
-  function phaseAt(p) {
-    for (let k = 0; k < edges.length - 1; k++) if (p < edges[k + 1]) return { k: k - 1, t: (p - edges[k]) / (edges[k + 1] - edges[k]) };
-    return { k: N, t: 1 };
-  }
+  /* ================= roll ================= */
+  const svgR = $('rollMap'), stage = $('stage'), playB = $('play'), bar = $('bar'), fillEl = $('fill'), knob = $('knob'), miEl = $('mi');
+  const stepEl = $('step'), nowEl = $('now'), noteEl = $('note'), sel = $('to'), tryEl = $('try'), editedEl = $('edited'), editMsg = $('editmsg'), backB = $('back'), lastLen = $('lastlen');
+  const rows = [...root.querySelectorAll('#kr-json li[data-k]')];
+  const segs = [...bar.querySelectorAll('.track i')];
+  let R = null;       // the drawn scene
+  let edit = null;    // { coords (metres), miles, legMiles, to } once the visitor changes the last street
+  let pos = 0;        // where the front is: leg k (0..N-1) and f (0..1) as k + f, 0..N
+  let playing = false, raf = 0, glideRaf = 0, autoplayed = false, touched = false, drag = null;
+  const legMiles = (k) => (k === N - 1 && edit ? edit.legMiles : M.legs[k].miles);
+  const totalMiles = () => (edit ? edit.miles : M.lengthMiles);
+  const milesAt = (p) => { let m = 0; for (let k = 0; k < N; k++) { const f = clamp(p - k, 0, 1); m += legMiles(k) * f; } return m; };
 
   function drawRoll() {
     const [W, H] = sizeSvg(svgR);
-    const nar = narrow(), rot = nar && H > W * 1.2;
-    // the biggest sentence decides where the map starts; the readout where it stops
-    phraseEl.style.transform = ''; phraseEl.style.opacity = '';
-    let ph = 0;
-    const longest = M.options.reduce((a, o) => (o.name.length > a.length ? o.name : a), '');
-    for (const t of [...PHRASES, `Along ${M.legs[N - 1].along} to ${longest}`]) { phraseEl.textContent = t; ph = Math.max(ph, phraseEl.getBoundingClientRect().height); }
-    const pTop = rectIn(phraseEl, svgR).y;
-    // the readout keeps the foot: its miles and one or two short lines (a phone keeps room for the end's words too)
-    const roTop = H - stripH() - (nar ? 190 : 104);
-    const y0 = pTop + ph + (nar ? 14 : 26), y1 = roTop - (nar ? 8 : 14);
-    const rect = { x: W * 0.03, y: y0, w: W * 0.94, h: Math.max(160, y1 - y0) };
+    const small = W < 520;
     const coords = edit ? edit.coords : line;
-    const lastFrom = M.legs[N - 1].from;
-    // an edit keeps the scale while its new end still lands on the stage; only a far one zooms out
-    let f = fit(ROUTE_BOX, rect, 0.03, rot);
-    if (edit && !edit.coords.map(f.P).every(([x, y]) => x > 16 && x < W - 16 && y > 16 && y < H - stripH() - 16)) f = fit(boxOf([...line, ...edit.coords]), rect, 0.03, rot);
+    const padT = small ? 46 : 62, padB = small ? 50 : 66;
+    const rect = { x: 14, y: padT, w: W - 28, h: Math.max(80, H - padT - padB) };
+    // an edit keeps the real route's framing while its new end still lands on the map; only a far one zooms out
+    let f = fit(ROUTE_BOX, rect, 0.02);
+    if (edit && !edit.coords.map(f.P).every(([x, y]) => x > 12 && x < W - 12 && y > 34 && y < H - 30)) f = fit(boxOf([...line, ...edit.coords]), rect, 0.02);
     const P = f.P, pts = coords.map(P), c = cum(pts);
-    const bw = clamp(f.s * 24, nar ? 10 : 12, nar ? 15 : 20);
-    const dense = Array.from({ length: Math.ceil(c.at(-1) / 6) + 1 }, (_, i) => at(pts, c, i * 6));
+    const bw = clamp(f.s * 26, small ? 9 : 12, small ? 13 : 19);
     streets(svgR, f, { stroke: C.nightStreet, 'stroke-width': 1.2 });
-    // what the line works out: boxed-in streets and places to sit, dark until the front passes
     const defs = el('defs', {}, svgR);
-    const boxed = M.boxedIn.streets.map((s) => {
-      const sp = s.map(P), mid = sp[Math.floor(sp.length / 2)];
-      return { e: el('path', { d: pd(sp), fill: 'none', stroke: C.green, 'stroke-width': 6, 'stroke-linecap': 'round', opacity: 0 }, svgR), at: nearest(pts, c, mid).t, mid };
-    }).sort((a, b) => a.at - b.at);
-    const boxLab = el('text', { class: 'lab', fill: C.green, 'font-size': nar ? 13 : 15, 'paint-order': 'stroke', stroke: C.night, 'stroke-width': 5, opacity: 0 }, svgR);
-    boxLab.textContent = 'Boxed in while it rolls (estimate)';
-    const places = M.sitDown.map((pl) => {
-      const q = P(pl.at), g = el('g', { opacity: 0 }, svgR);
-      el('circle', { cx: q[0], cy: q[1], r: 9, fill: C.night, stroke: C.gold, 'stroke-width': 3 }, g);
-      const right = rot ? q[0] + 240 > W : q[0] > W / 2;
-      const t = el('text', { x: q[0] + (rot ? (right ? -16 : 16) : right ? 10 : -10), y: q[1] + (rot ? 5 : 44), 'text-anchor': right ? 'end' : 'start', class: 'lab', fill: C.gold, 'font-size': nar ? 13 : 15, 'paint-order': 'stroke', stroke: C.night, 'stroke-width': 5 }, g);
-      t.textContent = `${pl.name}: a place to sit`;
-      if (rot) { // a phone: beside the dot, held inside the stage, under it when it has to slide back
-        const tl = t.getComputedTextLength(), x = clamp(q[0] + 16, 10, W - tl - 10);
-        Object.entries({ x: x.toFixed(1), y: (q[1] + (x < q[0] + 16 ? 28 : 5)).toFixed(1), 'text-anchor': 'start' }).forEach(([k, v]) => t.setAttribute(k, v));
-      }
-      // step the words down until no part of the route runs through them
-      for (let k = 0; k < 4 && !rot; k++) { const b = t.getBBox(); if (!dense.some(([x, y]) => x > b.x - 4 && x < b.x + b.width + 4 && y > b.y - 4 && y < b.y + b.height + 4)) break; t.setAttribute('y', +t.getAttribute('y') + 24); }
-      return { g, at: nearest(pts, c, q).t };
-    });
-    // the route still to come, faint; the real last street dashed under an edit
-    el('path', { d: pd(pts), fill: 'none', stroke: '#5a3d8c', 'stroke-width': 3, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }, svgR);
-    if (edit) el('path', { d: pd(line.slice(lastFrom).map(P)), fill: 'none', stroke: C.dim, 'stroke-width': 3, 'stroke-dasharray': '2 7', 'stroke-linecap': 'round' }, svgR);
+    // the route still to come, faint; under an edit, the real last street dotted
+    el('path', { d: pd(pts), fill: 'none', stroke: '#5b3d8f', 'stroke-width': 3, 'stroke-linejoin': 'round', 'stroke-linecap': 'round', 'stroke-dasharray': '1 7' }, svgR);
+    if (edit) el('path', { d: pd(line.slice(M.legs[N - 1].from).map(P)), fill: 'none', stroke: C.dim, 'stroke-width': 2.5, 'stroke-dasharray': '2 6', 'stroke-linecap': 'round', opacity: 0.8 }, svgR);
     const B = band(svgR, pts, bw);
-    // the sentences, laid on their streets: each shows only behind the front
-    const legEnds = M.legs.map((l, i) => (i === N - 1 ? pts.length - 1 : l.until));
-    const legFrom = M.legs.map((l) => l.from);
-    const laid = M.legs.map((l, i) => {
-      const lp = pts.slice(legFrom[i], legEnds[i] + 1), Lc = cum(lp), Li = Lc.at(-1);
-      const to = i === N - 1 && edit ? edit.to : l.to;
-      const words = [`Along ${l.along} to ${to}`, l.along, l.along.replace(/ Street$/, ' St').replace(/ Avenue$/, ' Ave').replace(/ Boulevard$/, ' Blvd')];
-      const tid = 'krt' + uid++, mid = 'krk' + uid++;
-      // a nearly straight street carries its words on the straight line, so a jog in the data never bunches the letters
+    // where each leg starts and ends along the drawn line
+    const from = M.legs.map((l) => c[l.from]);
+    const to = M.legs.map((l, i) => (i === N - 1 ? c.at(-1) : c[l.until]));
+    // the street being rolled, named along itself (one at a time, so nothing collides)
+    const labels = M.legs.map((l, i) => {
+      const lp = pts.slice(l.from, (i === N - 1 ? pts.length - 1 : l.until) + 1);
+      const Li = cum(lp).at(-1);
       const [a0, a1] = [lp[0], lp.at(-1)], ch = Math.hypot(a1[0] - a0[0], a1[1] - a0[1]) || 1;
       const straight = lp.every(([x, y]) => Math.abs((a1[0] - a0[0]) * (a0[1] - y) - (a0[0] - x) * (a1[1] - a0[1])) / ch < 12);
-      // a curved one carries them on one smooth arc through its ends and its furthest point, so no corner stacks letters
       let tdp;
       if (straight) tdp = pd(readable([a0, a1]));
       else {
@@ -208,354 +167,347 @@ export function mount() {
         const [u0, u1] = readable([a0, a1]), mx = (u0[0] + u1[0]) / 2, my = (u0[1] + u1[1]) / 2;
         tdp = `M${u0[0].toFixed(1)} ${u0[1].toFixed(1)}Q${(2 * far[0] - mx).toFixed(1)} ${(2 * far[1] - my).toFixed(1)} ${u1[0].toFixed(1)} ${u1[1].toFixed(1)}`;
       }
-      el('path', { id: tid, d: tdp, fill: 'none' }, defs);
-      const mask = el('mask', { id: mid, maskUnits: 'userSpaceOnUse' }, defs);
-      const mp = el('path', { d: pd(lp), fill: 'none', stroke: '#fff', 'stroke-width': 90, 'stroke-linecap': 'butt' }, mask);
-      const g = el('g', { mask: `url(#${mid})` }, svgR);
-      let txt = null;
-      const fsMax = nar ? 17 : 26;
-      for (const w of words) {
-        const t = el('text', { 'font-size': fsMax, fill: C.text, 'letter-spacing': '0.04em', dy: -(bw / 2 + 6), 'text-anchor': 'middle', 'paint-order': 'stroke', stroke: C.night, 'stroke-width': 5, 'stroke-linejoin': 'round' }, g);
-        el('textPath', { href: '#' + tid, startOffset: '50%' }, t).textContent = w.toUpperCase();
-        const len = t.getComputedTextLength(), fs = fsMax * Math.min(1, (Li * 0.82) / Math.max(1, len));
-        if (fs >= 11) { t.setAttribute('font-size', fs.toFixed(1)); txt = t; break; }
+      const id = 'krt' + uid++;
+      el('path', { id, d: tdp, fill: 'none' }, defs);
+      const name = i === N - 1 && edit ? l.along : l.along;
+      for (const [w, fs] of [[name, small ? 13 : 16], [abbr(name), small ? 12 : 14]]) {
+        const t = el('text', { 'font-size': fs, fill: C.text, 'letter-spacing': '0.08em', dy: -(bw / 2 + 7), 'text-anchor': 'middle', 'paint-order': 'stroke', stroke: C.night, 'stroke-width': 5, 'stroke-linejoin': 'round', opacity: 0, class: 'stl' }, svgR);
+        el('textPath', { href: '#' + id, startOffset: '50%' }, t).textContent = w.toUpperCase();
+        if (t.getComputedTextLength() <= Li * 0.92) return t;
         t.remove();
       }
-      const setT = (k) => { mp.style.strokeDasharray = `${(Li * clamp(k, 0, 1) + 0.01).toFixed(1)} ${(Li * 2 + 10).toFixed(0)}`; };
-      setT(0);
-      const m = at(lp, Lc, Li / 2);
-      return { setT, txt, from: c[legFrom[i]], len: c[legEnds[i]] - c[legFrom[i]], mid: m };
+      return null;
     });
-    const [sx, sy] = pts[0], [ex, ey] = pts.at(-1);
-    el('circle', { cx: sx, cy: sy, r: nar ? 8 : 11, fill: C.green }, svgR);
-    el('circle', { cx: ex, cy: ey, r: nar ? 8 : 11, fill: C.red }, svgR);
-    const head = el('g', {}, svgR);
+    const endTo = edit ? edit.to : M.legs[N - 1].to;
+    const ahead = (i, d) => pts[clamp(i + d * 6, 0, pts.length - 1)];
+    flag(svgR, pts[0], { word: 'START', corner: `${abbr(M.def.start.street)} at ${abbr(M.def.start.cross)}`, color: C.green, away: away(pts[0], ahead(0, 1)), W, H, small });
+    flag(svgR, pts.at(-1), { word: edit ? 'END (YOUR EDIT)' : 'END', corner: `${abbr(M.legs[N - 1].along)} at ${abbr(endTo)}`, color: C.red, away: away(pts.at(-1), ahead(pts.length - 1, -1)), W, H, small });
+    const throws = el('g', { 'pointer-events': 'none' }, svgR);
+    const head = el('g', { 'pointer-events': 'none' }, svgR);
+    el('circle', { r: bw * 1.9, fill: C.gold, opacity: 0.18 }, head);
     el('circle', { r: bw * 0.95, fill: C.night, stroke: C.gold, 'stroke-width': 4 }, head);
-    el('circle', { r: bw * 0.42, fill: C.gold }, head);
-    // the notes sit in the open ground inside the U on a wide screen
-    let notePos = null;
-    if (!nar) { const u = uSeat(P, bw / 2 + 40, 380); if (u.w >= 300 && !rot) notePos = u; }
-    R = { pts, c, B, laid, boxed, boxLab, places, head, notePos, W, H, rot, f, total: c.at(-1) };
-    phraseEl.textContent = '';
-    shown = -2;
+    el('circle', { r: bw * 0.4, fill: C.gold }, head);
+    R = { pts, c, B, from, to, labels, head, throws, W, H, bw, last: null };
+    paint();
   }
 
-  /** Put the parade's front at length len (px along the drawn line) and light what it has passed. */
-  function front(len) {
-    const { B, laid, boxed, boxLab, places, head, pts, c } = R;
-    B.set(len);
-    const [hx, hy] = at(pts, c, len);
-    head.setAttribute('transform', `translate(${hx.toFixed(1)} ${hy.toFixed(1)})`);
-    laid.forEach((lg) => lg.setT((len - lg.from) / Math.max(1, lg.len)));
-    let lit = null;
-    boxed.forEach((b) => { const on = len >= b.at - 2; b.e.setAttribute('opacity', on ? 0.9 : 0); if (on) lit = b; });
-    boxLab.setAttribute('opacity', lit ? 1 : 0);
-    if (lit) {
-      // beside the street just passed, held inside the stage; pushed under the street when it has to slide back over it
-      const len2 = boxLab.getComputedTextLength(), x = clamp(lit.mid[0] + 14, 10, R.W - len2 - 10);
-      boxLab.setAttribute('x', x.toFixed(1)); boxLab.setAttribute('y', (lit.mid[1] + (x < lit.mid[0] + 14 ? 26 : 5)).toFixed(1));
-    }
-    places.forEach((p) => p.g.setAttribute('opacity', len >= p.at - 2 ? 1 : 0));
-  }
-
-  /** The big sentence over the scene for phase k; at the end its last street is the select. */
-  function setPhrase(k) {
-    if (k === shown) return;
-    shown = k;
-    if (sel.parentElement !== selHome) selHome.appendChild(sel);
-    if (k === N) {
-      const l = M.legs[N - 1];
-      phraseEl.replaceChildren(`Along ${l.along} to `, sel);
-      sizeSelect();
-    } else phraseEl.textContent = PHRASES[k + 1];
-    noteEl.hidden = true; paceEl.textContent = moved ? '' : PACE;
-    if (NOTES[k]) {
-      if (R.notePos) { noteEl.innerHTML = NOTES[k]; noteEl.style.left = R.notePos.left + 'px'; noteEl.style.top = R.notePos.top + 'px'; noteEl.hidden = false; }
-      else paceEl.innerHTML = NOTES[k];
-    }
-  }
-  function sizeSelect() {
-    sel.style.width = '';
-    const probe = document.createElement('span');
-    probe.style.cssText = 'position:absolute;visibility:hidden;white-space:pre;font:inherit;text-transform:uppercase';
-    probe.textContent = sel.options[sel.selectedIndex].text;
-    phraseEl.appendChild(probe);
-    const w = probe.offsetWidth; probe.remove(); // layout width: the sentence may still carry a scale from its flow
-    const fs = parseFloat(getComputedStyle(phraseEl).fontSize), room = phraseEl.clientWidth, need = w + fs * 1.4;
-    // a long street name shrinks to the line rather than clipping
-    sel.style.setProperty('--fs', need > room ? (room / need).toFixed(3) + 'em' : '1em');
-    sel.style.width = Math.min(room, need) + 'px';
-  }
-
-  function render() {
+  /** Put the scene where `pos` says. */
+  function paint() {
     if (!R) return;
-    const p = prog(), { k, t } = phaseAt(p);
-    const l = M.legs[clamp(k, 0, N - 1)];
-    let len = 0, mi = 0;
-    if (k >= 0 && k < N) { const lg = R.laid[k]; len = lg.from + lg.len * t; mi = milesBefore[k] + l.miles * t; }
-    else if (k === N) { len = R.total; mi = edit ? edit.miles : M.lengthMiles; }
-    if (!rerolling) front(len);
-    setPhrase(k);
-    // the sentence flows onto its street: large at first, then it shrinks toward the street's middle and goes
-    let o = 1, tf = '';
-    if (k >= 0 && k < N - 1) {
-      const e = ease(clamp((t - 0.38) / 0.5, 0, 1)), m = R.laid[k].mid;
-      const dx = m[0] - phraseEl.offsetLeft - phraseEl.offsetWidth * 0.2, dy = m[1] - phraseEl.offsetTop - phraseEl.offsetHeight * 0.2;
-      o = 1 - e; tf = `translate(${(dx * e).toFixed(1)}px,${(dy * e).toFixed(1)}px) scale(${(1 - 0.6 * e).toFixed(3)})`;
-    }
-    phraseEl.style.opacity = o.toFixed(3); phraseEl.style.transform = tf;
-    const total = edit ? edit.miles : M.lengthMiles;
-    if (k === N) {
-      const short = !R.notePos;
-      milesEl.textContent = edit ? `Your edit, not a real route: ${edit.miles.toFixed(2)} miles` : short ? `The real route: ${M.lengthMiles.toFixed(2)} miles.` : `The real route: ${M.lengthMiles.toFixed(2)} miles, seven streets, one sentence.`;
-      editEl.hidden = false;
-      const home = R.notePos ? noteEl : stage.querySelector('.readout');
-      if (R.notePos) { noteEl.hidden = false; Object.assign(noteEl.style, { left: R.notePos.left + 'px', top: R.notePos.top + 'px' }); noteEl.replaceChildren(editEl, backBtn); }
-      else if (editEl.parentElement !== home) home.insertBefore(editEl, paceEl), home.insertBefore(backBtn, paceEl);
-      editEl.innerHTML = edit ? (short ? "Unreviewed: it can't know one-way streets or this year's changes." : "It can't know about one-way streets or this year's changes, so a new route stays unreviewed until someone who knows it checks.")
-        : short ? "<b>Change the last street</b> above, and the project's code redraws it." : "<b>Change the last street</b> in the sentence above, and the project's own code draws the route again, here in your browser.";
-      backBtn.hidden = !edit;
-    } else {
-      milesEl.textContent = `${mi.toFixed(2)} of ${total.toFixed(2)} miles`;
-      editEl.hidden = true; backBtn.hidden = true;
-      const ro = stage.querySelector('.readout');
-      if (editEl.parentElement !== ro) { ro.insertBefore(editEl, paceEl); ro.insertBefore(backBtn, paceEl); }
-      if (!noteEl.childNodes.length || !NOTES[k]) noteEl.hidden = true;
-    }
-    svgR.setAttribute('aria-valuenow', mi.toFixed(2));
-    svgR.setAttribute('aria-valuetext', k < 0 ? `At the start, ${M.def.start.street} and ${M.def.start.cross}` : k >= N ? `The end, ${mi.toFixed(2)} miles` : `${mi.toFixed(2)} of ${total.toFixed(2)} miles, along ${l.along}`);
+    const k = Math.min(N - 1, Math.floor(pos)), f = pos >= N ? 1 : pos - k;
+    const len = R.from[k] + (R.to[k] - R.from[k]) * f;
+    R.B.set(pos <= 0 ? 0 : len);
+    const [hx, hy] = at(R.pts, R.c, pos <= 0 ? 0 : len);
+    R.head.setAttribute('transform', `translate(${hx.toFixed(1)} ${hy.toFixed(1)})`);
+    // the float throws: a bead off to either side every few pixels it rolls
+    if (playing || drag !== null) {
+      if (!R.last || Math.hypot(hx - R.last[0], hy - R.last[1]) > 7) {
+        R.last = [hx, hy];
+        if (R.throws.childNodes.length < 40) {
+          const a = Math.random() * Math.PI * 2, v = R.bw * (1.6 + Math.random() * 2.2);
+          const b = el('circle', { cx: hx.toFixed(1), cy: hy.toFixed(1), r: (R.bw * (0.2 + Math.random() * 0.14)).toFixed(1), fill: [C.violet, C.green, C.gold][(Math.random() * 3) | 0], class: 'throw', style: `--dx:${(Math.cos(a) * v).toFixed(1)}px;--dy:${(Math.sin(a) * v).toFixed(1)}px` }, R.throws);
+          setTimeout(() => b.remove(), 1000);
+        }
+      }
+    } else R.last = null;
+    const cur = pos <= 0 ? -1 : k;
+    R.labels.forEach((t, i) => t && t.setAttribute('opacity', i === cur && pos < N ? 1 : 0));
+    const mi = milesAt(pos);
+    miEl.textContent = `${mi.toFixed(2)} mi`;
+    // the bar: the knob sits in the segment of the leg it is on
+    const br = bar.getBoundingClientRect();
+    let x = 0;
+    if (pos > 0 && segs.length) { const s = segs[k].getBoundingClientRect(); x = s.left - br.left + s.width * f; }
+    fillEl.style.width = x.toFixed(1) + 'px'; knob.style.left = x.toFixed(1) + 'px';
+    bar.setAttribute('aria-valuenow', mi.toFixed(2));
+    bar.setAttribute('aria-valuemax', totalMiles().toFixed(2));
+    const l = M.legs[k], endTo = k === N - 1 && edit ? edit.to : l.to;
+    bar.setAttribute('aria-valuetext', cur < 0 ? `At the start, ${M.def.start.street} and ${M.def.start.cross}` : `${mi.toFixed(2)} of ${totalMiles().toFixed(2)} miles, along ${l.along} to ${endTo}`);
+    if (cur < 0) { stepEl.textContent = 'At the start'; nowEl.textContent = `Start at ${M.def.start.street} and ${M.def.start.cross}`; noteEl.textContent = ''; }
+    else if (pos >= N) { stepEl.textContent = edit ? 'Your edit' : 'The end'; nowEl.textContent = edit ? `Your edit: ${totalMiles().toFixed(2)} miles. Not a real route` : `${totalMiles().toFixed(2)} miles, seven streets, one sentence`; noteEl.textContent = edit ? `Ends at ${l.along} and ${edit.to}.` : `Ends at ${l.along} and ${l.to}.`; }
+    else { stepEl.textContent = `Street ${k + 1} of ${N}`; nowEl.textContent = `Along ${l.along} to ${endTo}`; noteEl.textContent = NOTES[k] || ''; }
+    rows.forEach((r) => { const rk = +r.dataset.k; r.classList.toggle('on', rk === cur || (rk === N - 1 && pos >= N)); r.classList.toggle('done', cur >= 0 && (rk < cur || (pos >= N && rk < N - 1)) || (rk === -1 && pos > 0)); });
   }
-  let raf = 0;
-  const queue = () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; render(); }); };
-  addEventListener('scroll', () => { if (!moved && prog() > 0.02 && prog() < 0.99) { moved = true; if (shown >= -1 && !NOTES[shown]) paceEl.textContent = ''; } queue(); }, { passive: true });
-
-  // drag the parade: the front follows the pointer along the line (the page scroll moves with it)
-  let drag = null;
-  const lenToP = (len) => {
-    const { laid } = R;
-    for (let k = 0; k < N; k++) { const lg = laid[k]; if (len <= lg.from + lg.len || k === N - 1) return edges[k + 1] + (edges[k + 2] - edges[k + 1]) * clamp((len - lg.from) / Math.max(1, lg.len), 0, 1); }
-    return edges[1];
-  };
+  function setPlay(state) {
+    playing = state === 'playing';
+    playB.classList.toggle('playing', playing);
+    playB.classList.toggle('done', state === 'done');
+    playB.setAttribute('aria-label', playing ? 'Pause the parade' : state === 'done' ? 'Roll the parade again' : 'Roll the parade');
+  }
+  /** Roll on at a steady pace: about 11 seconds for the route, a beat on each corner. */
+  function play(fromStart = false) {
+    cancelAnimationFrame(raf); cancelAnimationFrame(glideRaf);
+    if (fromStart || pos >= N) pos = 0;
+    setPlay('playing');
+    let last = performance.now(), dwell = last + 500;
+    const MPS = totalMiles() / 9.5;
+    const step = (now) => {
+      const dt = Math.min(64, now - last); last = now;
+      if (now >= dwell) {
+        const k = Math.min(N - 1, Math.floor(pos));
+        const before = Math.floor(pos);
+        pos = Math.min(N, pos + (MPS * dt / 1000) / Math.max(0.05, legMiles(k)));
+        if (Math.floor(pos) !== before && pos < N) dwell = now + 420;
+      }
+      paint();
+      if (pos >= N) { setPlay('done'); return; }
+      raf = requestAnimationFrame(step);
+    };
+    raf = requestAnimationFrame(step);
+  }
+  function pause() { cancelAnimationFrame(raf); setPlay(pos >= N ? 'done' : 'paused'); }
+  function glide(to, ms = 650) {
+    cancelAnimationFrame(raf); cancelAnimationFrame(glideRaf);
+    const a = pos, t0 = performance.now();
+    setPlay(to >= N ? 'done' : 'paused');
+    const step = (now) => { const k = clamp((now - t0) / ms, 0, 1); pos = a + (to - a) * ease(k); paint(); if (k < 1) glideRaf = requestAnimationFrame(step); };
+    glideRaf = requestAnimationFrame(step);
+  }
+  const takeOver = () => { touched = true; cancelAnimationFrame(raf); cancelAnimationFrame(glideRaf); };
+  playB.addEventListener('click', () => { touched = true; if (playing) pause(); else play(pos >= N); });
+  // drag the float: the front follows the pointer along the line
+  const posFromLen = (len) => { for (let k = 0; k < N; k++) if (len <= R.to[k] || k === N - 1) return clamp(k + (len - R.from[k]) / Math.max(1, R.to[k] - R.from[k]), 0, N); return N; };
   svgR.addEventListener('pointerdown', (e) => {
     if (!R) return;
     const s = svgR.getBoundingClientRect(), n = nearest(R.pts, R.c, [e.clientX - s.left, e.clientY - s.top]);
-    if (n.d > 60) return;
-    drag = { id: e.pointerId }; svgR.setPointerCapture(e.pointerId); svgR.classList.add('dragging');
-    scrollTo({ top: scrollFor(lenToP(n.t)), behavior: 'instant' });
+    if (n.d > 44) return;
+    takeOver(); drag = e.pointerId; svgR.setPointerCapture(e.pointerId); svgR.classList.add('dragging');
+    pos = posFromLen(n.t); setPlay(pos >= N ? 'done' : 'paused'); paint();
   });
   svgR.addEventListener('pointermove', (e) => {
-    if (!drag || e.pointerId !== drag.id) return;
+    if (drag !== e.pointerId) return;
     const s = svgR.getBoundingClientRect(), n = nearest(R.pts, R.c, [e.clientX - s.left, e.clientY - s.top]);
-    scrollTo({ top: scrollFor(lenToP(n.t)), behavior: 'instant' });
+    pos = posFromLen(n.t); setPlay(pos >= N ? 'done' : 'paused'); paint();
   });
   const endDrag = () => { drag = null; svgR.classList.remove('dragging'); };
   svgR.addEventListener('pointerup', endDrag); svgR.addEventListener('pointercancel', endDrag);
-  // arrow keys: a street at a time
-  const goPhase = (k, smooth = true) => scrollTo({ top: scrollFor(edges[clamp(k + 1, 0, N + 1)] + 0.004), behavior: smooth ? 'smooth' : 'instant' });
-  svgR.addEventListener('keydown', (e) => {
-    const { k } = phaseAt(prog());
-    const to = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? k + 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? k - 1 : e.key === 'Home' ? -1 : e.key === 'End' ? N : null;
+  // the bar
+  const posFromX = (x) => {
+    for (let k = 0; k < N; k++) { const s = segs[k].getBoundingClientRect(); if (x < s.right + 1.5 || k === N - 1) return clamp(k + (x - s.left) / Math.max(1, s.width), k === 0 ? 0 : k, N); }
+    return N;
+  };
+  let bdrag = null;
+  bar.addEventListener('pointerdown', (e) => { takeOver(); bdrag = e.pointerId; bar.setPointerCapture(e.pointerId); pos = posFromX(e.clientX); setPlay(pos >= N ? 'done' : 'paused'); paint(); });
+  bar.addEventListener('pointermove', (e) => { if (bdrag !== e.pointerId) return; pos = posFromX(e.clientX); setPlay(pos >= N ? 'done' : 'paused'); paint(); });
+  bar.addEventListener('pointerup', () => (bdrag = null)); bar.addEventListener('pointercancel', () => (bdrag = null));
+  bar.addEventListener('keydown', (e) => {
+    const k = e.key;
+    const to = k === 'ArrowRight' || k === 'ArrowUp' || k === 'PageUp' ? Math.min(N, Math.floor(pos + 1e-6) + 1) : k === 'ArrowLeft' || k === 'ArrowDown' || k === 'PageDown' ? Math.max(0, Math.ceil(pos - 1e-6) - 1) : k === 'Home' ? 0 : k === 'End' ? N : null;
     if (to === null) return;
-    e.preventDefault();
-    goPhase(clamp(to, -1, N));
+    e.preventDefault(); takeOver(); glide(to, 380);
   });
+  // a line of the JSON rolls the parade to the end of that street
+  rows.forEach((r) => r.querySelector('button')?.addEventListener('click', () => { takeOver(); const k = +r.dataset.k; glide(k < 0 ? 0 : k + 1, 700); }));
 
   /* ---------- change the last street: the project's tracer, in the browser ---------- */
   const REAL = M.legs.at(-1).to;
   let livePromise = null;
   const loadLive = () => (livePromise ??= Promise.all([import('./data/live.json'), import('./route-line.mjs')]).then(([w, m]) => ({ L: w.default, buildLine: m.buildLine })));
   const project = ([lo, la]) => [(lo - M.proj.w) * M.proj.k, (M.proj.n - la) * M.proj.m];
-  let rerolling = false;
   async function retrace(to) {
-    if (to === REAL) { edit = null; drawRoll(); render(); return; }
+    takeOver();
+    if (to === REAL) {
+      edit = null; drawRoll(); lastLen.textContent = `${M.legs[N - 1].miles.toFixed(2)} mi`;
+      editedEl.hidden = true; tryEl.hidden = false; pos = N - 1; glide(N, 900); return;
+    }
     const { L, buildLine } = await loadLive();
     const def = { ...L.def, legs: [...L.def.legs.slice(0, -1), { along: L.def.legs.at(-1).along, to }] };
-    const r = buildLine(def, L.ways);
+    let r;
+    try { r = buildLine(def, L.ways); } catch (err) { editedEl.hidden = false; editMsg.textContent = `The tracer could not reach ${to}: ${err.message}`; return; }
     if (sel.value !== to) return;
-    edit = { coords: r.coordinates.map(project), miles: r.lengthMiles, to };
-    drawRoll(); render();
-    // the band rolls the new last street, once
-    const lg = R.laid[N - 1], t0 = performance.now();
-    rerolling = true;
-    const step = (now) => {
-      const k = clamp((now - t0) / 900, 0, 1);
-      front(lg.from + lg.len * ease(k));
-      if (k < 1) requestAnimationFrame(step); else { rerolling = false; render(); }
-    };
-    requestAnimationFrame(step);
+    edit = { coords: r.coordinates.map(project), miles: +r.lengthMiles.toFixed(2), legMiles: +r.legs.at(-1).lengthMiles.toFixed(2), to };
+    drawRoll();
+    lastLen.textContent = `${edit.legMiles.toFixed(2)} mi`;
+    tryEl.hidden = true; editedEl.hidden = false;
+    editMsg.innerHTML = '';
+    const b = document.createElement('b'); b.textContent = `Your edit: ${edit.miles.toFixed(2)} miles, ending at ${to}. Not a real route.`;
+    editMsg.append(b, ' The tracer cannot know one-way streets or this year\'s changes, so every line it draws stays unreviewed until someone who knows the route checks it.');
+    pos = N - 1; paint(); glide(N, 1100);
   }
-  sel.addEventListener('change', () => { sizeSelect(); retrace(sel.value); });
-  backBtn.addEventListener('click', () => { sel.value = REAL; sizeSelect(); retrace(REAL); });
-  new IntersectionObserver((es, io) => { if (es.some((e) => e.isIntersecting)) { io.disconnect(); loadLive(); } }, { rootMargin: '600px 0px' }).observe(sec);
+  sel.addEventListener('change', () => retrace(sel.value));
+  backB.addEventListener('click', () => { sel.value = REAL; retrace(REAL); sel.focus(); });
 
-  /* ================= the hero ================= */
-  let heroDrawn = false, heroLen = 0, heroAnim = 0;
-  function hero() {
-    const svg = $('heroMap'), [W, H, sb] = sizeSvg(svg);
-    const cpEl = root.querySelector('.hero .copy');
-    cpEl.style.cssText = '';
-    const h = rectIn(root.querySelector('.h-hero'), svg);
-    const strip = stripH(), nar = innerWidth < 900;
-    let cp = rectIn(cpEl, svg), rect;
-    const gut = parseFloat(getComputedStyle(root.querySelector('.hero .top')).paddingRight) || 40;
-    if (nar) { const t = h.y + h.h + 6; rect = { x: W * 0.03, y: t, w: W * 0.94, h: Math.max(56, cp.y - 6 - t) }; }
-    else {
-      // the route across the width under the headline, the words seated inside its U under Howard Avenue
-      const t = h.y + h.h + 12, Rr = { x: Math.min(gut, W * 0.06), y: t, w: W - Math.min(gut, W * 0.06) * 2, h: H - strip - 24 - t };
-      const u = uSeat(fit(ROUTE_BOX, Rr, 0.04).P, 52, cpEl.offsetWidth);
-      if (u.w >= cpEl.offsetWidth && u.top + cpEl.offsetHeight <= H - strip - 14) {
-        Object.assign(cpEl.style, { left: u.left + 'px', top: u.top + 'px', bottom: 'auto' });
-        cp = rectIn(cpEl, svg); rect = Rr;
-      } else { const x = cp.x + cp.w + 24; rect = { x, y: t, w: W - gut - x, h: H - strip - 24 - t }; }
+  // the first time the map is in view, the parade rolls once on its own; the tracer loads near it
+  new IntersectionObserver((es, io) => { if (es.some((e) => e.isIntersecting)) { io.disconnect(); loadLive(); } }, { rootMargin: '800px 0px' }).observe(stage);
+  new IntersectionObserver((es, io) => {
+    if (!es.some((e) => e.intersectionRatio >= 0.6)) return;
+    io.disconnect();
+    if (!autoplayed && !touched) { autoplayed = true; play(true); }
+  }, { threshold: [0.6] }).observe(stage);
+  $('go').addEventListener('click', (e) => {
+    e.preventDefault();
+    autoplayed = true; touched = true;
+    const g = root.querySelector('.roll-grid'), y = g.getBoundingClientRect().top + scrollY - (narrow() ? 0 : 24);
+    scrollTo({ top: y, behavior: 'smooth' });
+    pos = 0; paint(); setPlay('paused');
+    setTimeout(() => { play(true); playB.focus({ preventScroll: true }); }, 750);
+  });
+
+  /* ================= layers ================= */
+  const svgL = $('layMap'), chips = [...root.querySelectorAll('#kr-chips .chip')], exps = [...root.querySelectorAll('#kr-explain .ex')];
+  const layerOn = Object.fromEntries(chips.map((c) => [c.dataset.layer, false]));
+  let G = {};
+  function drawLayers() {
+    const [W, H] = sizeSvg(svgL);
+    const small = W < 520;
+    const app = svgL.parentElement.querySelector('.inapp');
+    const appW = app && getComputedStyle(app).display !== 'none' ? app.getBoundingClientRect().width + 28 : 0;
+    const box = { x0: ROUTE_BOX.x0 - 260, y0: ROUTE_BOX.y0 - 520, x1: ROUTE_BOX.x1 + 260, y1: ROUTE_BOX.y1 + 520 };
+    const f = fit(box, { x: 0, y: 0, w: W - appW, h: H }, 0.02), P = f.P;
+    const pts = line.map(P);
+    const bw = clamp(f.s * 22, 8, 15);
+    streets(svgL, f, { stroke: C.street, 'stroke-width': 1.2 });
+    const grp = (id) => el('g', { class: 'lyr', 'data-l': id, style: `transition:opacity .45s ease;opacity:${layerOn[id] ? 1 : 0}` }, svgL);
+    G = {};
+    G.wait = grp('wait');
+    for (const [ptsW, col] of [[L.wait.first, '#8fe3b0'], [L.wait.last, '#7fb8ff']]) el('path', { d: pd(ptsW.map(P)), fill: 'none', stroke: col, 'stroke-width': (bw * 2.8).toFixed(1), 'stroke-linecap': 'round', 'stroke-linejoin': 'round', opacity: 0.5 }, G.wait);
+    G.rings = grp('rings');
+    for (const r of L.rings) for (const loop of r.loops) {
+      const lp = loop.map(P);
+      el('path', { d: pd(lp) + 'Z', fill: 'none', stroke: C.blue, 'stroke-width': 1.6, 'stroke-dasharray': '6 5', opacity: 0.85 }, G.rings);
+      const top = lp.reduce((a, q) => (q[1] < a[1] ? q : a));
+      if (top[1] > 16) { const t = el('text', { x: top[0].toFixed(1), y: (top[1] + 16).toFixed(1), 'text-anchor': 'middle', 'font-size': small ? 11.5 : 13, fill: C.blue, 'paint-order': 'stroke', stroke: C.lay, 'stroke-width': 4 }, G.rings); t.textContent = `${r.minutes} min walk`; }
     }
-    void sb;
-    const f = fit(ROUTE_BOX, rect, 0.04), P = f.P, pts = line.map(P), c = cum(pts);
-    streets(svg, f, { stroke: C.street, 'stroke-width': 1.3 });
-    el('path', { d: pd(pts), fill: 'none', stroke: '#6a4a9c', 'stroke-width': 3, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }, svg);
-    const bw = nar ? 12 : clamp(f.s * 26, 14, 22);
-    const B = band(svg, pts, bw);
-    el('circle', { cx: pts[0][0], cy: pts[0][1], r: nar ? 8 : 12, fill: C.green }, svg);
-    el('circle', { cx: pts.at(-1)[0], cy: pts.at(-1)[1], r: nar ? 8 : 12, fill: C.red }, svg);
-    const head = el('g', {}, svg);
-    el('circle', { r: bw * 0.95, fill: C.ground, stroke: C.gold, 'stroke-width': 4 }, head);
-    el('circle', { r: bw * 0.42, fill: C.gold }, head);
-    const put = (len) => { heroLen = len; B.set(len); const [x, y] = at(pts, c, len); head.setAttribute('transform', `translate(${x.toFixed(1)} ${y.toFixed(1)})`); };
-    const glide = (to, ms) => {
-      cancelAnimationFrame(heroAnim);
-      const from = heroLen, t0 = performance.now();
-      const step = (now) => { const k = clamp((now - t0) / ms, 0, 1); put(from + (to - from) * ease(k)); if (k < 1) heroAnim = requestAnimationFrame(step); };
-      heroAnim = requestAnimationFrame(step);
-    };
-    // the streets: each a control that rolls the parade from there; pointing at one moves the band to it
-    const legs = M.legs.map((l, i) => {
-      const lp = pts.slice(l.from, l.until + 1), dd = pd(lp);
-      const g = el('g', { class: 'leg', role: 'button', tabindex: i === 0 ? 0 : -1, 'aria-label': `Roll the parade from ${l.along}, toward ${l.to}` }, svg);
-      el('path', { class: 'halo', d: dd, fill: 'none', stroke: C.text, 'stroke-width': bw + 10, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }, g);
-      el('path', { class: 'hit', d: dd, 'stroke-width': Math.max(44, bw + 20), 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }, g);
-      const go = () => goPhase(i);
-      g.addEventListener('click', go);
-      g.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse' && heroDrawn) glide(c[l.until], 500); });
-      g.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); return; }
-        const to = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? i + 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? i - 1 : null;
-        if (to === null) return;
-        e.preventDefault();
-        const t = legs[(to + N) % N];
-        legs.forEach((x) => x.setAttribute('tabindex', x === t ? '0' : '-1'));
-        t.focus(); glide(c[M.legs[(to + N) % N].until], 400);
-      });
-      return g;
+    G.boxed = grp('boxed');
+    for (const s of M.boxedIn.streets) el('path', { d: pd(s.map(P)), fill: 'none', stroke: C.orange, 'stroke-width': 5, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }, G.boxed);
+    G.closure = grp('closure');
+    for (const ln of L.closure.lines) el('path', { d: pd(ln.map(P)), fill: 'none', stroke: C.red, 'stroke-width': 4.5, 'stroke-dasharray': '8 5' }, G.closure);
+    for (const p of L.closure.points) { const [x, y] = P(p); el('circle', { cx: x, cy: y, r: 6, fill: C.red, stroke: C.lay, 'stroke-width': 2 }, G.closure); }
+    const B = band(svgL, pts, bw); void B;
+    const ahead = (i, d) => pts[clamp(i + d * 6, 0, pts.length - 1)];
+    flag(svgL, pts[0], { word: 'START', corner: '', color: C.green, away: away(pts[0], ahead(0, 1)), W, H, small: true });
+    flag(svgL, pts.at(-1), { word: 'END', corner: '', color: C.red, away: away(pts.at(-1), ahead(pts.length - 1, -1)), W, H, small: true });
+    G.lots = grp('lots');
+    for (const l of L.lots) {
+      const [x, y] = P(l.at), s = small ? 13 : 16;
+      el('rect', { x: x - s / 2, y: y - s / 2, width: s, height: s, rx: 3.5, fill: C.lot, stroke: '#e8f3ff', 'stroke-width': 1.5 }, G.lots);
+      const t = el('text', { x, y: y + s * 0.33, 'text-anchor': 'middle', 'font-size': s * 0.72, fill: '#fff', 'font-weight': 800 }, G.lots); t.textContent = 'P';
+    }
+    G.sit = grp('sit');
+    for (const p of M.sitDown) {
+      const [x, y] = P(p.at), g = el('g', { transform: `translate(${x.toFixed(1)} ${y.toFixed(1)})` }, G.sit);
+      el('rect', { x: -9, y: -9, width: 18, height: 18, rx: 5, fill: '#c9f2d8', stroke: C.lay, 'stroke-width': 2 }, g);
+      el('path', { d: 'M-5 -1h10M-5 2.5h10M-4 2.5v4M4 2.5v4', stroke: '#1a3d29', 'stroke-width': 1.8, 'stroke-linecap': 'round', fill: 'none' }, g);
+    }
+    G.pin = el('g', { 'pointer-events': 'none' }, svgL);
+    LF = f;
+    drawPin();
+    G.sun = grp('sun');
+    const DIR = { north: [0, -1], south: [0, 1], east: [1, 0], west: [-1, 0] };
+    L.sun.legs.forEach((s, i) => {
+      const side = /The (north|south|east|west) side\.$/.exec(s.text);
+      if (!side || M.legs[i].miles < 0.2) return;
+      const lp = pts.slice(M.legs[i].from, M.legs[i].until + 1), m = at(lp, cum(lp), cum(lp).at(-1) / 2), [dx, dy] = DIR[side[1]];
+      const x = m[0] + dx * (bw / 2 + 15), y = m[1] + dy * (bw / 2 + 15);
+      const g = el('g', { transform: `translate(${x.toFixed(1)} ${y.toFixed(1)})` }, G.sun);
+      for (let a = 0; a < 8; a++) { const t = (a * Math.PI) / 4; el('line', { x1: Math.cos(t) * 8.5, y1: Math.sin(t) * 8.5, x2: Math.cos(t) * 12.5, y2: Math.sin(t) * 12.5, stroke: C.gold, 'stroke-width': 2, 'stroke-linecap': 'round' }, g); }
+      el('circle', { r: 6, fill: C.gold, stroke: C.lay, 'stroke-width': 1.5 }, g);
     });
-    // the parade has already rolled part way when the page opens
-    const rest = c[M.legs[legIx('Washington Loop')].until];
-    if (heroDrawn) { put(rest); return; }
-    heroDrawn = true; heroLen = 0; put(0);
-    setTimeout(() => glide(rest, 1800), 300);
   }
+  const L = M.layers;
+  const SUN_AT = (() => { const [h, m] = L.sun.time.split(':').map(Number); return `${((h + 11) % 12) + 1}:${String(m).padStart(2, '0')} ${h < 12 ? 'am' : 'pm'} roll on ${new Date(L.sun.date + 'T12:00:00Z').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' })}`; })();
+  function showEx(id) { exps.forEach((x) => (x.hidden = x.dataset.ex !== id)); chips.forEach((c) => c.classList.toggle('cur', c.dataset.layer === id)); }
+  function setLayer(id, on) { layerOn[id] = on; const c = chips.find((x) => x.dataset.layer === id); c.setAttribute('aria-pressed', String(on)); if (G[id]) G[id].style.opacity = on ? 1 : 0; }
+  let seq = 0;
+  chips.forEach((c) => c.addEventListener('click', () => { clearTimeout(seq); seq = -1; const id = c.dataset.layer; setLayer(id, !layerOn[id]); showEx(id); }));
+  chips.forEach((c) => setLayer(c.dataset.layer, false));
+  showEx(chips[0].dataset.layer);
+  new IntersectionObserver((es, io) => {
+    if (!es.some((e) => e.intersectionRatio >= 0.45)) return;
+    io.disconnect();
+    let i = 0;
+    const next = () => { if (seq === -1 || i >= chips.length) return; const id = chips[i++].dataset.layer; setLayer(id, true); showEx(id); seq = setTimeout(next, 1100); };
+    seq = setTimeout(next, 300);
+  }, { threshold: [0.45] }).observe(svgL);
+
+  /* ---------- drop your spot: the project's own along and boxed-in code, in the browser ---------- */
+  let LF = null, spot = null, spotPromise = null;
+  const spotEl = $('spot'), hint = $('pinhint');
+  const loadSpot = () => (spotPromise ??= Promise.all([import('./data/spot.json'), import('./lib/along.mjs'), import('./lib/boxed-in.mjs')]).then(([d, a, b]) => ({ D: d.default, ...a, ...b })));
+  function drawPin() {
+    if (!G.pin || !spot || !LF) return;
+    G.pin.replaceChildren();
+    const [x, y] = LF.P(spot.m);
+    el('ellipse', { cx: x, cy: y + 1, rx: 7, ry: 3, fill: '#000', opacity: 0.35 }, G.pin);
+    el('path', { d: `M${x} ${y}c-3-6-11-11-11-18a11 11 0 0 1 22 0c0 7-8 12-11 18z`, fill: C.gold, stroke: C.lay, 'stroke-width': 2.5 }, G.pin);
+    el('circle', { cx: x, cy: y - 18, r: 4.5, fill: C.lay }, G.pin);
+    const t = el('text', { x, y: y - 36, 'text-anchor': 'middle', 'font-size': 12.5, 'letter-spacing': '0.12em', fill: C.gold, 'paint-order': 'stroke', stroke: C.lay, 'stroke-width': 4 }, G.pin);
+    t.textContent = 'YOU';
+  }
+  const hav = (a, b) => { const r = Math.PI / 180, dLa = (b[1] - a[1]) * r, dLo = (b[0] - a[0]) * r, h = Math.sin(dLa / 2) ** 2 + Math.cos(a[1] * r) * Math.cos(b[1] * r) * Math.sin(dLo / 2) ** 2; return 2 * 6371000 * Math.asin(Math.sqrt(h)); };
+  svgL.addEventListener('click', async (e) => {
+    if (!LF) return;
+    const r = svgL.getBoundingClientRect(), m = LF.Q([e.clientX - r.left, e.clientY - r.top]);
+    const lon = m[0] / M.proj.k + M.proj.w, lat = M.proj.n - m[1] / M.proj.m;
+    spot = { m, lon, lat }; drawPin(); hint.classList.add('gone');
+    clearTimeout(seq); seq = -1;
+    const { D, alongRoute, alongText, whereNote } = await loadSpot();
+    if (spot.lon !== lon) return;
+    const a = alongRoute(D.coords, D.legs, { lat, lon });
+    const items = [[alongText(a, D.legs, D.directionKnown), ''], [whereNote(D.boxedIn, D.coords, [lon, lat]), '']];
+    if (a.offMetres <= 400) {
+      const s2 = L.sun.legs[a.leg];
+      if (s2) items.push([`With the sun out at the ${SUN_AT}, the side of ${D.legs[a.leg].along} that keeps it behind you: ${s2.text.replace(/^The /, 'the ').replace(/\.$/, '')}.`, 'an estimate']);
+    }
+    const near = D.lots.map((l) => hav([lon, lat], l.at)).sort((x, y) => x - y)[0];
+    if (near !== undefined) items.push([`Nearest parking lot in open map data: about ${near >= 1000 ? (near / 1609.344).toFixed(1) + ' miles' : Math.round(near / 50) * 50 + ' metres'}, about ${Math.max(1, Math.round(near / 80))} minutes on foot in a straight line. Not checked.`, 'an estimate']);
+    spotEl.replaceChildren(...items.map(([t, tag]) => { const li = document.createElement('li'); li.textContent = t + ' '; if (tag) { const em = document.createElement('em'); em.textContent = `(${tag})`; li.append(em); } return li; }));
+    showEx('spot');
+  });
+  new IntersectionObserver((es, io) => { if (es.some((x) => x.isIntersecting)) { io.disconnect(); loadSpot(); } }, { rootMargin: '600px 0px' }).observe(svgL);
 
   /* ================= the signal ================= */
-  const sig = $('signal'), screens = $('screens'), lose = $('lose');
-  let lost = false;
-  function mini() {
-    const svg = $('mini'), [W, H] = sizeSvg(svg);
-    const f = fit(ROUTE_BOX, { x: 0, y: 0, w: W, h: H }, 0.06), pts = line.map(f.P);
-    const g = el('g', { class: 'streets' }, svg);
-    streets(g, f, { stroke: '#6a4a9c', 'stroke-width': 1.3 });
-    const B = band(svg, pts, clamp(f.s * 12, 8, 16)); B.set(B.L + 1);
-    for (const i of [0, legIx('Howard Avenue')]) {
-      const l = M.legs[i], lp = readable(line.slice(l.from, l.until + 1).map(f.P)), id = 'krm' + uid++;
-      el('path', { id, d: pd(lp), fill: 'none' }, svg);
-      const t = el('text', { 'font-size': 15, fill: C.text, dy: -14, 'text-anchor': 'middle', 'letter-spacing': '0.04em', 'paint-order': 'stroke', stroke: '#07030d', 'stroke-width': 4 }, svg);
-      el('textPath', { href: '#' + id, startOffset: '50%' }, t).textContent = l.along.toUpperCase();
-    }
-  }
-  const arrive = () => screens.classList.add('arrived');
-  lose.addEventListener('click', () => {
-    lost = !lost;
-    const bars = [...sig.querySelectorAll('.bars i')].reverse();
-    if (lost) {
-      bars.forEach((b, i) => setTimeout(() => b.classList.add('gone'), i * 220));
-      setTimeout(() => { sig.classList.add('dark'); $('sig').innerHTML = 'No signal. <em>The route and every screen still open.</em>'; }, 900);
-      setTimeout(arrive, 1500);
-      lose.textContent = 'Bring the signal back';
-    } else {
-      bars.forEach((b) => b.classList.remove('gone'));
-      sig.classList.remove('dark'); $('sig').innerHTML = 'Signal on <em>(a demonstration)</em>';
-      lose.textContent = 'Lose the signal';
-    }
+  const sigSec = $('signal'), sw = $('switch'), say = $('sigsay');
+  const tabs = [...root.querySelectorAll('.tabs [data-tab]')], sps = [...root.querySelectorAll('.sp')];
+  sw.addEventListener('click', () => {
+    const off = sw.getAttribute('aria-checked') === 'true';
+    sw.setAttribute('aria-checked', String(!off));
+    sigSec.classList.toggle('dark', off);
+    say.textContent = off ? 'No service. Every screen still opens.' : 'On. Switch it off.';
   });
-  // the screens also arrive if the visitor scrolls on to them without pressing
-  new IntersectionObserver((es, io) => { if (es.some((e) => e.intersectionRatio > 0.4)) { io.disconnect(); setTimeout(arrive, lost ? 0 : 900); } }, { threshold: [0.4] }).observe(screens);
+  tabs.forEach((t) => t.addEventListener('click', () => {
+    tabs.forEach((x) => x.setAttribute('aria-pressed', String(x === t)));
+    sps.forEach((s) => s.classList.toggle('on', s.dataset.sp === t.dataset.tab));
+  }));
 
-  /* ================= the dates: beads on a strand ================= */
-  const strand = $('strand'), cord = $('cord'), hooks = [...strand.querySelectorAll('.hook')], info = $('catch');
-  const allBeads = [...strand.querySelectorAll('button.bead')];
-  const sway = hooks.map(() => ({ a: 0, v: 0 }));
-  let swaying = 0;
-  const cordY = (x) => 34 + 64 * (1 - (2 * x - 1) ** 2);
-  function drawCord() {
-    const W = strand.clientWidth;
-    cord.setAttribute('viewBox', `0 0 ${W} 120`); cord.replaceChildren();
-    const pts = Array.from({ length: 41 }, (_, i) => [(i / 40) * W, cordY(i / 40)]);
-    const dd = pd(pts);
-    [[C.violet, 0], [C.green, 7], [C.gold, 14]].forEach(([stroke, off]) => el('path', { d: dd, fill: 'none', stroke, 'stroke-width': 9, 'stroke-linecap': 'round', 'stroke-dasharray': '0 21', 'stroke-dashoffset': -off }, cord));
-    hooks.forEach((h, k) => h.style.setProperty('--y', (cordY((k + 0.5) / hooks.length) + 2).toFixed(1) + 'px'));
+  /* ================= bingo ================= */
+  const bingo = $('bingo'), bstat = $('bstat'), cells = [...bingo.querySelectorAll('.cell')], tile = bingo.closest('.tile');
+  const LINES = [[0, 1, 2], [3, 4, 5], [6, 7, 8], [0, 3, 6], [1, 4, 7], [2, 5, 8], [0, 4, 8], [2, 4, 6]];
+  let had = 0;
+  function burst() {
+    const b = document.createElement('div'); b.className = 'burst';
+    const r = tile.getBoundingClientRect(), s = bstat.getBoundingClientRect(), ox = s.left - r.left + 80, oy = s.top - r.top;
+    for (let i = 0; i < 26; i++) {
+      const d = document.createElement('i'), a = Math.random() * Math.PI * 2, v = 90 + Math.random() * 190;
+      d.style.cssText = `left:${ox}px;top:${oy}px;background:${[C.violet, C.green, C.gold][i % 3]};--dx:${(Math.cos(a) * v).toFixed(0)}px;--dy:${(Math.sin(a) * v - 60).toFixed(0)}px`;
+      b.appendChild(d);
+    }
+    tile.appendChild(b); setTimeout(() => b.remove(), 1400);
   }
-  function swayStep() {
-    let live = false;
-    sway.forEach((s, k) => { s.v += -0.06 * s.a - 0.09 * s.v; s.a += s.v; if (Math.abs(s.a) > 0.05 || Math.abs(s.v) > 0.05) live = true; else { s.a = 0; s.v = 0; } hooks[k].style.setProperty('--sway', s.a.toFixed(2) + 'deg'); });
-    swaying = live ? requestAnimationFrame(swayStep) : 0;
+  function score() {
+    const card = cells.map((c) => c.querySelector('input').checked);
+    const won = LINES.filter((l) => l.every((i) => card[i]));
+    const got = card.filter(Boolean).length;
+    bstat.textContent = won.length ? `Bingo! ${won.length} ${won.length === 1 ? 'line' : 'lines'}.` : `${got} of ${cells.length} caught.`;
+    bstat.classList.toggle('won', won.length > 0);
+    if (won.length > had) { const ln = won.at(-1); ln.forEach((i) => { cells[i].classList.remove('win'); void cells[i].offsetWidth; cells[i].classList.add('win'); }); burst(); }
+    had = won.length;
   }
-  let lastX = null;
-  strand.addEventListener('pointermove', (e) => {
-    const r = strand.getBoundingClientRect(), x = e.clientX - r.left, vx = lastX === null ? 0 : x - lastX;
-    lastX = x;
-    hooks.forEach((_, k) => { const hx = ((k + 0.5) / hooks.length) * r.width, near = Math.max(0, 1 - Math.abs(hx - x) / 140); sway[k].v += clamp(-vx * 0.05 * near, -2, 2); });
-    if (!swaying) swaying = requestAnimationFrame(swayStep);
-  });
-  strand.addEventListener('pointerleave', () => { lastX = null; });
-  function pick(i, b) {
-    const r = M.season[i];
-    allBeads.forEach((x) => x.classList.toggle('sel', +x.dataset.i === i));
-    const srcs = r.src.map((x) => x.name).join(', ');
-    const when = `${fmtDate(r.date)}${r.time ? ', ' + fmtTime(r.time) + (r.usual ? ' (its usual time)' : '') : ''}`;
-    const how = r.status === 'confirmed' ? `Confirmed on the organiser's or city's own page: ${srcs}.`
-      : r.status === 'reported' ? `Expected: a source gives the date, not yet confirmed (${srcs}).`
-      : 'Expected: worked out from its usual day. Nothing is published for 2027 yet.';
-    info.replaceChildren();
-    const h = document.createElement('h3'); h.textContent = r.name;
-    const p1 = document.createElement('p'); p1.textContent = `${r.city}. ${when}.`;
-    const p2 = document.createElement('p'); p2.textContent = how;
-    info.append(h, p1, p2);
-    if (M.two.some((p) => p.id === r.id)) { const p3 = document.createElement('p'); p3.className = 'route'; p3.textContent = 'It walks the Biloxi route you rolled above.'; info.append(p3); }
-    info.classList.remove('drop'); void info.offsetWidth; info.classList.add('drop');
-    const k = hooks.indexOf(b.closest('.hook'));
-    if (k >= 0) { sway[k].v += 3; if (!swaying) swaying = requestAnimationFrame(swayStep); }
-  }
-  allBeads.forEach((b, k) => {
-    b.addEventListener('click', () => { pick(+b.dataset.i, b); allBeads.forEach((x) => x.setAttribute('tabindex', x === b ? '0' : '-1')); });
-    b.addEventListener('keydown', (e) => {
-      const to = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? k + 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? k - 1 : e.key === 'Home' ? 0 : e.key === 'End' ? allBeads.length - 1 : null;
-      if (to === null) return;
-      e.preventDefault();
-      const t = allBeads[clamp(to, 0, allBeads.length - 1)];
-      allBeads.forEach((x) => x.setAttribute('tabindex', x === t ? '0' : '-1'));
-      t.focus();
-    });
-  });
+  bingo.addEventListener('change', score);
+  $('breset').addEventListener('click', () => { cells.forEach((c) => (c.querySelector('input').checked = false)); had = 0; score(); });
+
+  /* ================= the dates ================= */
+  const days = [...root.querySelectorAll('.dc.has')], cds = [...root.querySelectorAll('#kr-catch .cd')], catchEl = $('catch');
+  days.forEach((b) => b.addEventListener('click', () => {
+    days.forEach((x) => { const on = x === b; x.classList.toggle('sel', on); x.setAttribute('aria-pressed', String(on)); });
+    cds.forEach((x) => (x.hidden = x.dataset.cd !== b.dataset.day));
+    catchEl.classList.remove('drop'); void catchEl.offsetWidth; catchEl.classList.add('drop');
+    if (narrow()) { const r = catchEl.getBoundingClientRect(); if (r.top > innerHeight - 120) scrollBy({ top: r.top - innerHeight * 0.45, behavior: 'smooth' }); }
+  }));
 
   /* ---------- layout, now and on every resize ---------- */
-  function all() {
-    root.style.setProperty('--strip', stripH() + 'px');
-    hero();
-    secTop = sec.getBoundingClientRect().top + scrollY;
-    drawRoll();
-    render();
-    mini();
-    drawCord();
-  }
-  $('go').addEventListener('click', (e) => { e.preventDefault(); goPhase(-1); svgR.focus({ preventScroll: true }); });
-  document.fonts.ready.then(all);
-  let rt;
-  addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(all, 150); });
+  function all() { drawRoll(); drawLayers(); }
+  document.fonts.ready.then(() => { all(); pos = 0; paint(); });
+  let rt, lw = innerWidth;
+  addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => { if (innerWidth === lw && narrow()) { paint(); return; } lw = innerWidth; all(); }, 150); });
 }

@@ -1,0 +1,93 @@
+{
+ "from": "scripts/lab/capture-mambo-shots.mjs",
+ "build": "7af32c50d231",
+ "built": "2026-11-30T19:23:48.110Z",
+ "taken": "2026-12-05",
+ "size": [
+  390,
+  844,
+  2
+ ],
+ "shots": [
+  {
+   "name": "list",
+   "what": "The parade list, opened on the project's build."
+  },
+  {
+   "name": "parade",
+   "what": "The Gulf Coast Carnival Association parade's page: date, Confirmed, its source and the day it was checked."
+  },
+  {
+   "name": "map",
+   "what": "The same parade's map: the route with arrows, boxed-in streets, closures, lots, the shortest-wait bands and walking rings."
+  },
+  {
+   "name": "day",
+   "what": "The day page for Sat, Jan 30, 2027: six parades in six towns on one timeline."
+  },
+  {
+   "name": "pair",
+   "what": "The two-parade check: both roll times, the gap, and an estimated drive between the towns."
+  },
+  {
+   "name": "bingo",
+   "what": "Throw bingo with a line ticked."
+  },
+  {
+   "name": "first-time",
+   "what": "The first-timer card."
+  },
+  {
+   "name": "night",
+   "what": "Night mode on a parade page."
+  },
+  {
+   "name": "map-dark",
+   "what": "The map in dark mode."
+  },
+  {
+   "name": "parked",
+   "what": "Where I parked, after a walk away from the saved spot."
+  },
+  {
+   "name": "sign",
+   "what": "A window sign for a door on the route."
+  },
+  {
+   "name": "live",
+   "what": "Parade day, faked: two other people's sightings of the front, before your own tap. Demo data."
+  },
+  {
+   "name": "live-sent",
+   "what": "Parade day, faked: after your own tap. Demo data."
+  },
+  {
+   "name": "live-map",
+   "what": "Parade day, faked: the sightings and a parking report on the map. Demo data."
+  },
+  {
+   "name": "offline-list",
+   "what": "The parade list, opened with the network off, from what the phone saved."
+  },
+  {
+   "name": "offline-map",
+   "what": "The parade's map, opened with the network off, from what the phone saved."
+  },
+  {
+   "name": "offline-parade",
+   "what": "The parade's page, opened with the network off, from what the phone saved."
+  },
+  {
+   "name": "offline-day",
+   "what": "The day page for Sat, Jan 30, 2027, opened with the network off, from what the phone saved."
+  },
+  {
+   "name": "offline-bingo",
+   "what": "Throw bingo, opened with the network off, from what the phone saved."
+  },
+  {
+   "name": "card-gcca.svg",
+   "what": "The route card the build writes for this parade, copied unchanged."
+  }
+ ]
+}

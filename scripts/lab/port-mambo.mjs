@@ -4,14 +4,15 @@
  *
  * Source: a checkout of github.com/BirchDesignLab/mardiGrasMambo (read only; this never reads its private/
  * folder). It needs the repo's local street extract (.cache/osm/streets-ms-coast.json, made by its own
- * scripts), its local build (dist/, from `npm run build`) and, for the four offline screenshots, the output
- * of its phone check (ci-out/, from `node scripts/ci/phone.mjs`). Outputs:
+ * scripts) and its local build (dist/, from `npm run build`). The app's screens are photographed separately,
+ * by scripts/lab/capture-mambo-shots.mjs. Outputs:
  *   src/experiments/bdl-017/data/mambo.json    route, legs, corners, season, the two parades, the offline facts
  *   src/experiments/bdl-017/data/streets.json  the street map as SVG paths in metres (server side only: the
  *                                              page renders it once into its HTML and every map reuses it)
  *   src/experiments/bdl-017/data/live.json     the street pieces the live tracer needs (loaded on demand)
  *   src/experiments/bdl-017/route-line.mjs     the project's lib/route-line.mjs, unchanged, with a header
- *   src/experiments/bdl-017/shots/*.png        the phone check's own offline screenshots, resized
+ *   src/experiments/bdl-017/lib/*.mjs          its lib/along.mjs and lib/boxed-in.mjs, unchanged, for "drop your spot"
+ *   src/experiments/bdl-017/data/spot.json     the Biloxi line, legs, boxed-in streets and lots those read (on demand)
  *   src/lib/lab-wall/minis/bdl-017-route.ts    the route, projected and small, for the wall miniature
  *
  * What it does, and why:
@@ -24,6 +25,10 @@
  *     reach becomes an option for the last leg's end, with its traced length.
  *   - Measures the offline core the way scripts/ci/budget.mjs does (gzip level 9 of the service worker's
  *     PRECACHE list) and lists the extras with their hashes from dist/sw.js.
+ *   - What the line works out, for the "layers" map: boxed-in streets, places to sit and parking lots from the
+ *     project's own build (dist/data/routes.json), the closure the city posted for the Gulf Coast Carnival
+ *     Association parade (dist/data/closures.json), and, run here through the project's own lib/ code, the
+ *     walking rings, the shortest-wait stretches and which side keeps the sun behind you on that parade's date.
  *   - The street data is OpenStreetMap's (ODbL); the attribution travels in mambo.json and on the page.
  *
  * Re-runnable: run again after the project's data or build changes and review the diff.
@@ -34,7 +39,6 @@ import { readFileSync, writeFileSync, mkdirSync, existsSync, statSync } from 'no
 import { gzipSync } from 'node:zlib';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import sharp from 'sharp';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const SRC = resolve(process.argv[2] || 'C:/git/mardiGras');
@@ -50,7 +54,11 @@ const { routeStreetNames } = await imp('lib/street-data.mjs');
 const { legSpans, spanText } = await imp('lib/along.mjs');
 const { season } = await imp('lib/season.mjs');
 const { currentSeasonYear } = await imp('lib/view-model.mjs');
-const { dayHash } = await imp('lib/links.mjs');
+const { walkRings, RING_MINUTES } = await imp('lib/walk-rings.mjs');
+const { sliceAlong } = await imp('lib/along.mjs');
+const { waitStretches } = await imp('lib/view-model.mjs');
+const { sunInfo } = await imp('lib/sun.mjs');
+const { THROWS } = await imp('lib/tools.mjs');
 
 const def = J('data/route-defs.json').routes['biloxi-main'];
 const committed = J('data/routes/biloxi-main.geojson');
@@ -165,35 +173,27 @@ const offline = {
 };
 console.log('offline core', coreKB, 'KB,', core.length, 'files; built', build.built);
 
-// ---- the screens scripts/ci/phone.mjs opens with the server stopped, and which it photographs ----
-const perDay = Object.groupBy(seasonRows, (r) => r.date);
-const busiestDay = Object.keys(perDay).sort((a, b) => perDay[b].length - perDay[a].length || (a < b ? -1 : 1))[0];
-const ciWalk = [
-  { label: 'The parade list', hash: '#/', shot: 'offline-list' },
-  { label: 'A parade page', hash: '#/p/' + seasonRows[0].id, shot: 'offline-parade' },
-  { label: 'A day page', hash: dayHash(busiestDay), shot: 'offline-day' },
-  { label: 'Throw bingo', hash: '#/bingo', shot: null },
-  { label: 'The first-timer card', hash: '#/first-time', shot: 'offline-first-time' },
-  { label: 'About', hash: '#/about', shot: null },
-];
-// the phone check's own pictures, if it has run: copied smaller, never edited
-mkdirSync(join(OUT, 'shots'), { recursive: true });
 mkdirSync(join(OUT, 'data'), { recursive: true });
-let shotDate = null;
-for (const w of ciWalk.filter((x) => x.shot)) {
-  const from = at(`ci-out/${w.shot}.png`);
-  if (!existsSync(from)) throw new Error(`missing ${from}: run node scripts/ci/phone.mjs in the project first`);
-  shotDate = statSync(from).mtime.toISOString().slice(0, 10);
-  await sharp(from).resize({ width: 600 }).png({ compressionLevel: 9, palette: true, quality: 90 }).toFile(join(OUT, 'shots', `${w.shot}.png`));
-}
-console.log('offline screenshots copied, taken', shotDate);
-// the README's own picture of the Biloxi route in the app (boxed-in streets, walking rings), copied smaller
-await sharp(at('.github/readme/map.png')).resize({ width: 600 }).png({ compressionLevel: 9, palette: true, quality: 90 }).toFile(join(OUT, 'shots', 'readme-map.png'));
 
 // ---- what the line works out, from the project's own build (dist/data/routes.json): boxed-in streets, places to sit ----
 const built = J('dist/data/routes.json')['biloxi-main'].properties;
 const boxedIn = { review: built.boxedIn.review, metres: built.boxedIn.metres, streets: built.boxedIn.streets.map((s) => s.map((c) => px(c).map(r1))) };
 const sitDown = built.sitDown.places.map((p) => ({ name: p.name, kind: p.kind, at: px(p.at).map(r1) }));
+
+// ---- the layers map: everything the parade page's map draws for this route, in metres ----
+const feature = J('dist/data/routes.json')['biloxi-main'];
+const P = (c) => px(c).map(r1);
+const rings = RING_MINUTES.map((minutes) => ({ minutes, loops: walkRings(feature.geometry.coordinates, { minutes }).geometry.coordinates.map((loop) => { const m = loop.map(px), h = Math.floor(m.length / 2); return [...simplify(m.slice(0, h + 1), 2), ...simplify(m.slice(h), 2).slice(1)].map((q) => q.map(r1)); }) })); // a closed loop is simplified in two halves: its ends are the same point
+const lots = (built.lots?.list ?? []).map((l) => ({ at: P(l.at), name: l.name || '', metres: l.metres, boxedIn: !!l.boxedIn }));
+const gccaNotice = parades.notices.find((n) => n.id === 'biloxi-closure-gcca-2026');
+const gccaShape = J('dist/data/closures.json').closures[gccaNotice.id];
+const closure = { text: gccaNotice.text, year: gccaNotice.year, review: gccaShape.review, source: parades.sources[gccaNotice.sources[0]].name, checked: gccaNotice.checked, lines: gccaShape.lines.map((ln) => ln.map(P)), points: gccaShape.points.map(P) };
+const ws = waitStretches(feature);
+const wait = { miles: +ws.miles.toFixed(2), first: sliceAlong(feature.geometry.coordinates, feature.properties.legs, ...ws.first).map(P), last: sliceAlong(feature.geometry.coordinates, feature.properties.legs, ...ws.last).map(P) };
+const gy = parades.parades.find((x) => x.id === 'gcca').years['2027'];
+const sun = sunInfo({ date: gy.date, time: gy.time, timeIsUsual: false }, feature);
+const layers = { rings, lots, closure, wait, sun: { date: gy.date, time: gy.time, lines: sun.lines, note: sun.note, legs: sun.legs }, review: feature.properties.review, year: feature.properties.year };
+console.log('layers:', rings.map((r) => `${r.minutes} min ${r.loops.length} loop(s)`).join(', '), `; ${lots.length} lots; closure ${closure.lines.length} line(s); wait ${wait.miles} mi; sun`, sun.legs.map((l) => l.text).join(' | '));
 
 // ---- the live tracer: the project's lib/route-line.mjs unchanged, and the pieces it needs ----
 writeFileSync(join(OUT, 'route-line.mjs'),
@@ -213,6 +213,16 @@ console.log('last-leg options:', usable.map((o) => `${o.name} ${o.miles}`).join(
 const liveWays = waysFor({ ...def, legs: [...def.legs, ...usable.map((o) => ({ along: lastAlong, to: o.name }))] });
 writeFileSync(join(OUT, 'data/live.json'), JSON.stringify({ def: { start: def.start, legs: def.legs, aliases: def.aliases ?? {}, bbox: def.bbox, bridgeGapsMetres: def.bridgeGapsMetres }, ways: liveWays }));
 
+// ---- "drop your spot": the project's own lib/along.mjs and lib/boxed-in.mjs, unchanged, and the line they read ----
+mkdirSync(join(OUT, 'lib'), { recursive: true });
+for (const f of ['along.mjs', 'boxed-in.mjs']) {
+  const src = readFileSync(at('lib/' + f), 'utf8');
+  if (/^import /m.test(src)) throw new Error(`lib/${f} now imports other files; port those too`);
+  writeFileSync(join(OUT, 'lib', f), `// Copied unchanged from github.com/BirchDesignLab/mardiGrasMambo lib/${f} (MIT) by scripts/lab/port-mambo.mjs.
+` + src);
+}
+writeFileSync(join(OUT, 'data/spot.json'), JSON.stringify({ coords: feature.geometry.coordinates, legs: feature.properties.legs, directionKnown: feature.properties.directionKnown, boxedIn: built.boxedIn.streets, lots: (built.lots?.list ?? []).map((l) => ({ at: l.at, name: l.name || '' })) }));
+
 // ---- mambo.json: everything the page draws and says, but the street map ----
 const out = {
   lifted: 'scripts/lab/port-mambo.mjs from github.com/BirchDesignLab/mardiGrasMambo',
@@ -221,8 +231,8 @@ const out = {
   def: { start: def.start, legs: def.legs, year: def.year, review: def.review, note: def.note },
   line: lineM, lengthMiles: +full.lengthMiles.toFixed(2), legs, spans, corners,
   options: usable, boxedIn, sitDown,
-  offline, ciWalk, shotDate,
-  season: seasonRows.map((r) => ({ id: r.id, name: r.name, city: r.city, date: r.date, time: r.time, usual: r.timeIsUsual, status: r.status, fromSlot: !r.sources.length, note: r.note || '', src: r.sources.map((k) => ({ kind: parades.sources[k]?.kind, name: parades.sources[k]?.name })) })),
+  offline, layers, throws: THROWS,
+  season: seasonRows.map((r) => ({ id: r.id, name: r.name, city: r.city, date: r.date, time: r.time, usual: r.timeIsUsual, status: r.status, fromSlot: !r.sources.length, checked: r.checked || null, note: r.note || '', src: r.sources.map((k) => ({ kind: parades.sources[k]?.kind, name: parades.sources[k]?.name })) })),
   checked: [...new Set(seasonRows.map((r) => r.checked).filter(Boolean))].sort(),
   two,
   site: { name: site.name, origin: site.origin, live: site.live },
@@ -248,4 +258,4 @@ export const LEGS: ReadonlyArray<{ along: string; until: number }> = ${JSON.stri
 export const STREETS: ReadonlyArray<ReadonlyArray<readonly [number, number]>> = ${JSON.stringify(near)};
 `;
 writeFileSync(join(ROOT, 'src/lib/lab-wall/minis/bdl-017-route.ts'), wallTs);
-console.log('wrote', ['data/mambo.json', 'data/streets.json', 'data/live.json', 'route-line.mjs', 'shots/'].map((f) => `${f} ${existsSync(join(OUT, f)) && statSync(join(OUT, f)).isFile() ? (statSync(join(OUT, f)).size / 1024).toFixed(0) + ' KB' : ''}`).join(', '), `; wall ${(wallTs.length / 1024).toFixed(0)} KB`);
+console.log('wrote', ['data/mambo.json', 'data/streets.json', 'data/live.json', 'route-line.mjs'].map((f) => `${f} ${existsSync(join(OUT, f)) && statSync(join(OUT, f)).isFile() ? (statSync(join(OUT, f)).size / 1024).toFixed(0) + ' KB' : ''}`).join(', '), `; wall ${(wallTs.length / 1024).toFixed(0)} KB`);

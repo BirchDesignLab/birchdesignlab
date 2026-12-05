@@ -3,81 +3,127 @@
  * BDL-017, Mardi Gras Mambo. The showcase page for the project: every Mardi Gras parade on the Mississippi
  * Gulf Coast on one phone page that keeps working with no signal.
  *
- * Round 4 (readability and WOW): the page is built round one pinned night scene, "Roll it", where the visitor
- * moves the front of a parade along Biloxi's real route and each street's sentence is laid onto that street as
- * the band rolls over it. Then what the line buys someone on the curb, the signal dying while the page keeps
- * going, the season as thrown beads, and a short close. Every fact comes from the project repo through
- * scripts/lab/port-mambo.mjs (data/, shots/, route-line.mjs): re-run that, not edits here.
+ * Round 6, a rethink. The page walks a visitor through the project the way they would meet it:
+ *   hero     what it is, on three of the app's own screens
+ *   roll     a route written as words becomes a line: the JSON on one side, Biloxi's street map on the other,
+ *            a parade that rolls on its own once and then waits for the visitor; the last street is editable
+ *            from the start and the project's own tracer redraws it in the browser
+ *   layers   what the line works out, switched on one by one on the same map (each labelled as the app does)
+ *   signal   the network switched off: the status bar dies, the screens stay (the project's own offline captures)
+ *   day      the rest of the day: playable throw bingo with the app's own nine throws, and the app's other tools
+ *   dates    the season as a carnival calendar: every date says how sure it is
+ *   built    the engineering, in numbers that come from the repo
+ *   close    run it yourself
  *
- * Server side this renders everything a visitor reads, so the page reads with no script: the route drawn with
- * its band, the seven sentences as a list, the screenshots, the beads and their dates. stage.js draws the maps
- * to fit the screen and answers the controls. The street map is one SVG path, rendered once and reused through
- * <use>. Styles are global and scoped under .kr because stage.js draws where Astro's scoped attributes never reach.
+ * Every fact comes from the project repo through scripts/lab/port-mambo.mjs (data/, route-line.mjs) and every
+ * screen through scripts/lab/capture-mambo-shots.mjs (shots/): re-run those, never edit their output here.
+ * Server side this renders everything a visitor reads, so the page reads with no script. stage.js draws the two
+ * maps to fit the screen and answers the controls. Styles are global and scoped under .kr because stage.js draws
+ * where Astro's scoped attributes never reach.
  */
 import '@fontsource/dela-gothic-one/latin-400.css';
 import '@fontsource-variable/archivo/wdth.css';
 import '@fontsource/ibm-plex-mono/latin-400.css';
-import { Image } from 'astro:assets';
+import Phone from './Phone.astro';
 import M from './data/mambo.json';
 import S from './data/streets.json';
-import shotList from './shots/offline-list.png';
-import shotParade from './shots/offline-parade.png';
-import shotDay from './shots/offline-day.png';
-import shotFirst from './shots/offline-first-time.png';
-import shotMap from './shots/readme-map.png';
+import SH from './shots/app-shots.json';
+import aList from './shots/app-list.png';
+import aMap from './shots/app-map.png';
+import aBingo from './shots/app-bingo.png';
+import aParade from './shots/app-parade.png';
+import aDay from './shots/app-day.png';
+import aPair from './shots/app-pair.png';
+import aNight from './shots/app-night.png';
+import aParked from './shots/app-parked.png';
+import aSign from './shots/app-sign.png';
+import aLive from './shots/app-live-sent.png';
+import oList from './shots/app-offline-list.png';
+import oMap from './shots/app-offline-map.png';
+import oParade from './shots/app-offline-parade.png';
+import oDay from './shots/app-offline-day.png';
+import oBingo from './shots/app-offline-bingo.png';
+import card from './shots/card-gcca.svg?raw';
 
 const GH = 'https://github.com/BirchDesignLab/mardiGrasMambo';
 
 // dates: the repo's ISO days, read as calendar days (never shifted by a time zone)
 const dayOf = (iso: string) => new Date(iso + 'T12:00:00Z');
-const fmtDate = (iso: string, o: Intl.DateTimeFormatOptions = { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' }) => dayOf(iso).toLocaleDateString('en-US', { ...o, timeZone: 'UTC' });
+const fmt = (iso: string, o: Intl.DateTimeFormatOptions = { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' }) => dayOf(iso).toLocaleDateString('en-US', { ...o, timeZone: 'UTC' });
+const fmtTime = (hm: string | null) => { if (!hm) return null; const [h, m] = hm.split(':').map(Number) as [number, number]; return `${((h + 11) % 12) + 1}:${String(m).padStart(2, '0')} ${h < 12 ? 'am' : 'pm'}`; };
 
-// ---- the route, in metres on the map's box ----
+// ---- the route ----
 type Pt = [number, number];
 const line = M.line as Pt[];
 const rb = line.reduce((b, [x, y]) => ({ x0: Math.min(b.x0, x), y0: Math.min(b.y0, y), x1: Math.max(b.x1, x), y1: Math.max(b.y1, y) }), { x0: 1e9, y0: 1e9, x1: -1e9, y1: -1e9 });
 const d = (pts: Pt[]) => pts.map(([x, y], i) => (i ? 'L' : 'M') + x.toFixed(1) + ' ' + y.toFixed(1)).join('');
-const padX = (rb.x1 - rb.x0) * 0.06, padY = (rb.y1 - rb.y0) * 0.22;
+const padX = (rb.x1 - rb.x0) * 0.08, padY = (rb.y1 - rb.y0) * 0.3;
 const staticBox = `${(rb.x0 - padX).toFixed(0)} ${(rb.y0 - padY).toFixed(0)} ${(rb.x1 - rb.x0 + padX * 2).toFixed(0)} ${(rb.y1 - rb.y0 + padY * 2).toFixed(0)}`;
-const phrases = [`Start at ${M.def.start.street} and ${M.def.start.cross}`, ...M.legs.map((l) => `Along ${l.along} to ${l.to}`)];
 const last = M.legs.at(-1)!;
 
-// ---- the season: the parade days, each a hook on the strand with its beads ----
+// ---- the season ----
 type Row = (typeof M.season)[number];
 const onRoute = new Set(M.two.map((p) => p.id));
-const isConf = (r: Row) => r.status === 'confirmed';
-const beadLabel = (r: Row) => `${r.name}, ${r.city}, ${fmtDate(r.date, { weekday: 'short', month: 'short', day: 'numeric' })}: ${isConf(r) ? 'confirmed' : 'expected'}${onRoute.has(r.id) ? ', walks the Biloxi route' : ''}`;
-const byDay = new Map<string, Array<{ r: Row; i: number }>>();
-M.season.forEach((r, i) => { if (!byDay.has(r.date)) byDay.set(r.date, []); byDay.get(r.date)!.push({ r, i }); });
-const hooks = [...byDay.entries()].sort(([a], [b]) => a.localeCompare(b));
-const conf = M.season.filter(isConf).length;
+const conf = M.season.filter((r) => r.status === 'confirmed').length;
+const exp = M.season.length - conf;
 const towns = new Set(M.season.map((r) => r.city)).size;
 const S0 = M.season[0]!.date, S1 = M.season.at(-1)!.date;
-const checked = M.checked.map((c) => fmtDate(c, { month: 'short', day: 'numeric' }));
-const built = fmtDate(M.offline.built.slice(0, 10), { month: 'short', day: 'numeric', year: 'numeric' });
-const shotWhen = fmtDate(M.shotDate!, { month: 'short', day: 'numeric', year: 'numeric' });
+const FAT = '2027-02-09';
+const byDay = new Map<string, Row[]>();
+M.season.forEach((r) => { if (!byDay.has(r.date)) byDay.set(r.date, []); byDay.get(r.date)!.push(r); });
+// the calendar: whole weeks, Sunday first, from the week of the first parade to the week of the last
+const isoAdd = (iso: string, n: number) => { const t = dayOf(iso); t.setUTCDate(t.getUTCDate() + n); return t.toISOString().slice(0, 10); };
+const first = isoAdd(S0, -dayOf(S0).getUTCDay());
+const weeks: string[][] = [];
+for (let w = first; w <= S1; w = isoAdd(w, 7)) weeks.push(Array.from({ length: 7 }, (_, i) => isoAdd(w, i)));
+const dayLabel = (iso: string) => { const rows = byDay.get(iso) ?? []; return `${fmt(iso, { weekday: 'long', month: 'long', day: 'numeric' })}${iso === FAT ? ', Fat Tuesday' : ''}: ${rows.length} parade${rows.length === 1 ? '' : 's'}, ${rows.map((r) => `${r.name} ${r.status === 'confirmed' ? 'confirmed' : 'expected'}`).join('; ')}`; };
+const SEL_DAY = FAT;
+const how = (r: Row) => r.status === 'confirmed' ? `Confirmed: read on ${r.src.map((s) => s.name).join(', ')}.`
+  : r.status === 'reported' ? `Expected: ${r.note.replace(/\.$/, '')} (${r.src.map((s) => s.name).join(', ')}). Not confirmed yet.`
+  : 'Expected: worked out from its usual day. Nothing is published for 2027 yet.';
+const checkedText = (r: Row) => (r.checked ? `Checked ${fmt(r.checked, { month: 'short', day: 'numeric', year: 'numeric' })}.` : 'Last season\'s date and sources are on its page.');
 
-// ---- the offline screens: the project's own test pictures ----
-const SHOTS = [
-  { src: shotList, name: 'The parade list', alt: 'The parade list, opened with no connection: 26 parades in 14 towns, with The King\'s Parade first.' },
-  { src: shotParade, name: 'A parade', alt: 'The King\'s Parade page, opened with no connection: Sat, Jan 2, 2027 at 2:00 pm, labelled Expected.' },
-  { src: shotDay, name: 'A busy day', alt: 'The day page for Sat, Jan 30, 2027, opened with no connection: 6 parades in 6 towns on one timeline.' },
-  { src: shotFirst, name: 'First time at a parade', alt: 'The first-timer card, opened with no connection: what to bring, and the words you will hear.' },
+// ---- the facts ----
+const built = fmt(M.offline.built.slice(0, 10), { month: 'short', day: 'numeric', year: 'numeric' });
+const taken = fmt(SH.taken, { month: 'short', day: 'numeric', year: 'numeric' });
+const corePct = Math.round((M.offline.coreKB / M.offline.budgetKB) * 100);
+const L = M.layers;
+const sunTime = fmtTime(L.sun.time);
+const sunDay = fmt(L.sun.date, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
+
+// ---- the layers, as the app labels them ----
+const LAYERS = [
+  { id: 'boxed', name: 'Boxed-in streets', tag: 'estimate', body: 'Streets the route closes off from the rest of town while it runs. Parked on one, you cannot drive out until the last float has passed and the streets reopen.' },
+  { id: 'rings', name: 'Walking rings', tag: 'estimate', body: 'About 5, 10 and 15 minutes on foot from the route, measured in a straight line. Real streets take longer.' },
+  { id: 'closure', name: 'Street closure', tag: 'from the city', body: `The city's ${L.closure.year} notice for this parade: "${L.closure.text}" Drawn from the city's words on the street map, and not yet checked by someone who knows the area.` },
+  { id: 'lots', name: 'Parking lots', tag: 'open map data', body: `${L.lots.length} lots near the route, from open map data. Not checked: a lot may be private, full, or closed for the parade.` },
+  { id: 'wait', name: 'Shortest wait', tag: 'estimate', body: `Green: the first ${L.wait.miles} miles. The front reaches it first, so it passes soonest and you can leave first. Blue: the last stretch gives a latecomer the most time. An order, never a time: nobody publishes how fast a parade moves.` },
+  { id: 'sun', name: 'Sun at your back', tag: 'estimate', body: `For the ${sunTime} roll on ${sunDay}: the side of each street where the sun is behind you as you face the floats, so it is out of your eyes. Buildings and trees cast their own shade.` },
+  { id: 'sit', name: 'Places to sit', tag: 'open map data', body: `${M.sitDown.map((p) => p.name).join(' and ')}, beside the route. Parks, squares and benches from open map data; nobody checks them by hand.` },
 ];
 
-// ---- the route as the project writes it (the close shows it, small) ----
-const json = [`"start": { "street": "${M.def.start.street}", "cross": "${M.def.start.cross}" },`, '"legs": [', ...M.legs.map((l, i) => `  { "along": "${l.along}", "to": "${l.to}" }${i < M.legs.length - 1 ? ',' : ''}`), ']'].join(String.fromCharCode(10));
+// ---- the screens ----
+const SIG = [
+  { k: 'map', name: 'The map', on: aMap, off: oMap, alt: 'map' },
+  { k: 'parade', name: 'A parade', on: aParade, off: oParade, alt: 'parade page' },
+  { k: 'day', name: 'A busy day', on: aDay, off: oDay, alt: 'day page' },
+  { k: 'list', name: 'The list', on: aList, off: oList, alt: 'parade list' },
+  { k: 'bingo', name: 'Bingo', on: aBingo, off: oBingo, alt: 'bingo card' },
+];
+const sigAlt = (k: string, off: boolean) => `${off ? 'Opened with the network switched off, from what the phone saved: ' : ''}the app's ${SIG.find((s) => s.k === k)!.alt}${k === 'map' ? ' for the Gulf Coast Carnival Association parade, with its route, arrows, boxed-in streets, closures, lots and walking rings' : ''}.`;
+
+// ---- the route as the project writes it ----
+const q = (s: string) => `"${s}"`;
 ---
 {/* The wall label starts folded: on a wide screen it docks inside the specimen plate's strip (see the Lab fit styles),
-    on a phone it sits in flow above the page, and folding it before the next script measures keeps the hero one screen. */}
+    on a phone it sits in flow above the page. */}
 <script is:inline>
   (function () { var l = document.querySelector('details.label'); if (l) l.removeAttribute('open'); })();
 </script>
 
 <div class="kr" id="kr">
-<script is:inline>(function(r){r.classList.add('kr-js');r.style.setProperty('--kr-top',(r.getBoundingClientRect().top+window.scrollY)+'px');})(document.currentScript.parentElement);</script>
+<script is:inline>(function(r){r.classList.add('kr-js');})(document.currentScript.parentElement);</script>
 
-{/* the street map, once: every map on the page draws it through <use> */}
 <svg class="kr-defs" width="0" height="0" aria-hidden="true" focusable="false">
   <defs>
     <path id="kr-streets" d={S.all} fill="none" vector-effect="non-scaling-stroke" stroke-linecap="round" />
@@ -85,129 +131,271 @@ const json = [`"start": { "street": "${M.def.start.street}", "cross": "${M.def.s
 </svg>
 
 <!-- ===================== hero ===================== -->
-<section class="hero" id="kr-hero" aria-labelledby="kr-h-hero">
-  <svg class="map nojs" viewBox={staticBox} preserveAspectRatio="xMidYMid slice" aria-hidden="true">
-    <use href="#kr-streets" stroke="#3a2160" stroke-width="1.3" />
-    <path d={d(line)} fill="none" stroke="#9d6bff" stroke-width="20" vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-linecap="round" />
-    <path d={d(line)} fill="none" stroke="#5ccf8a" stroke-width="12" vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-linecap="round" />
-    <path d={d(line)} fill="none" stroke="#f5c842" stroke-width="5" vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-linecap="round" />
-  </svg>
-  <div class="top"><b class="wm">Mardi Gras <i>Mambo</i></b><a href={GH}>GitHub</a></div>
-  <h2 class="h-hero" id="kr-h-hero">Every Mardi Gras parade, <span>even with no bars.</span></h2>
-  <div class="band" aria-hidden="true"></div>
-  <div class="copy">
-    <p>One phone page for every Mardi Gras parade on the Mississippi Gulf Coast. Open it once at home; on the route it works with no signal, map included.</p>
-    <a class="btn" href="#kr-roll" id="kr-go">Roll the Biloxi parade</a>
-    <p class="hint js-only">Or tap a street on the map.</p>
-    <small>Not live yet: built and tested, aiming for the first parade of 2027, expected Sat, Jan 2.</small>
+<section class="hero" aria-labelledby="kr-h-hero">
+  <div class="hero-in">
+    <div class="hero-copy">
+      <p class="wm"><span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>Mardi Gras Mambo</p>
+      <h2 id="kr-h-hero">Every Mardi Gras parade on the Coast. <span>Still working when the signal dies.</span></h2>
+      <p class="lead">{M.season.length} parades in {towns} towns on the Mississippi Gulf Coast, on one phone page. Open it once at home. On the route, when the crowd swamps the phone network, it keeps going, map and all.</p>
+      <div class="ctas">
+        <a class="btn" href="#kr-roll" id="kr-go"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z" fill="currentColor"/></svg>Roll a parade</a>
+        <a class="btn ghost" href={GH}>The code on GitHub</a>
+      </div>
+      <p class="status"><b>Not live yet.</b> Built and tested, aiming to open before the first parade of 2027.</p>
+    </div>
+    <div class="fan" aria-label="Three of the app's own screens">
+      <Phone class="f1" src={aList} alt={`The app's parade list: ${M.season.length} parades in ${towns} towns, the next one first, each with its town, date, time and a Confirmed or Expected label.`} width={260} eager />
+      <Phone class="f2" src={aMap} alt="The app's map for the Gulf Coast Carnival Association parade in Biloxi: the route with arrows, start and end, boxed-in streets, a closure, parking lots and walking rings, each labelled." width={300} eager />
+      <Phone class="f3" src={aBingo} alt="The app's throw bingo card: Beads, Doubloon, Stuffed toy and Candy ticked, and Bingo! 1 line." width={260} eager />
+    </div>
   </div>
-  {/* after the copy in the source, so Tab reaches GitHub and the button before the seven streets */}
-  <svg class="map" id="kr-heroMap" role="group" aria-label="Biloxi's main parade route on the street map, part rolled. Each street on it starts the parade there."></svg>
+  <div class="beadline" aria-hidden="true"></div>
 </section>
 
-<!-- ===================== the problem ===================== -->
-<section class="problem" id="kr-problem" aria-labelledby="kr-h-problem">
-  <div class="wrap">
-    <h2 id="kr-h-problem">Nobody publishes parade routes as map data.</h2>
-    <p class="say">They publish a picture, or a sentence.</p>
-    <p class="sentence">&ldquo;{phrases[0]}. {phrases[1]}&hellip;&rdquo;</p>
-    <p class="lead">So the project writes each route the way a person reads it, and its code walks those words over an open street map anyone can edit until they become a line. Roll Biloxi's.</p>
-  </div>
-</section>
-
-<!-- ===================== roll it: the signature scene ===================== -->
+<!-- ===================== roll: words become a line ===================== -->
 <section class="roll" id="kr-roll" aria-labelledby="kr-h-roll">
-  <h2 class="vh" id="kr-h-roll">Roll the Biloxi parade along its seven streets</h2>
-  <div class="stage" id="kr-stage">
-    <svg class="map nojs" viewBox={staticBox} preserveAspectRatio="xMidYMid meet" aria-hidden="true">
-      <use href="#kr-streets" stroke="#2b1746" stroke-width="1.2" />
-      <path d={d(line)} fill="none" stroke="#9d6bff" stroke-width="18" vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-linecap="round" />
-      <path d={d(line)} fill="none" stroke="#5ccf8a" stroke-width="11" vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-linecap="round" />
-      <path d={d(line)} fill="none" stroke="#f5c842" stroke-width="4" vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-linecap="round" />
-    </svg>
-    <svg class="map" id="kr-rollMap" role="slider" tabindex="0" aria-label="The parade's front on Biloxi's route. Arrow keys move it a street at a time." aria-valuemin="0" aria-valuemax={M.lengthMiles} aria-valuenow="0"></svg>
-    <p class="phrase" id="kr-phrase" aria-live="polite">{phrases[0]}</p>
-    <div class="note" id="kr-note" hidden></div>
-    <div class="readout">
-      <p class="miles" id="kr-miles">0.00 of {M.lengthMiles.toFixed(2)} miles</p>
-      <p class="edit" id="kr-edit" hidden></p>
-      <button class="btn ghost js-only" id="kr-back" type="button" hidden>Back to the real route</button>
-      <p class="pace js-only" id="kr-pace">Scroll or drag the parade; arrow keys work too. You set the pace: nobody publishes how fast a parade moves.</p>
-    </div>
-    <span class="credit">Streets &copy; OpenStreetMap contributors</span>
-    <span class="tosel" hidden><label for="kr-to" class="vh">The street the last stretch ends at</label><select id="kr-to" aria-label="The street the last stretch ends at">{M.options.map((o) => <option value={o.name} selected={o.name === last.to}>{o.name}</option>)}</select></span>
+  <div class="roll-head wrap">
+    <p class="eye"><b>01</b> The route</p>
+    <h2 id="kr-h-roll">Nobody publishes parade routes as map data.</h2>
+    <p class="lead">They publish a picture, or a sentence. So each route here is written the way a person reads it, and the project's code walks those words over OpenStreetMap until they become a line. This is Biloxi's main route, shared by two parades.</p>
   </div>
-  <ol class="phrases" aria-label="Biloxi's route, as the project writes it">
-    {phrases.map((p, i) => <li>{p}{i ? `, ${M.legs[i - 1]!.miles.toFixed(2)} miles` : ''}.</li>)}
-    <li>The whole route: {M.lengthMiles.toFixed(2)} miles, seven streets, one sentence.</li>
-  </ol>
+  <div class="roll-grid wrap">
+    <div class="stagebox">
+      <div class="stage" id="kr-stage">
+        <svg class="map nojs" viewBox={staticBox} preserveAspectRatio="xMidYMid meet" aria-hidden="true">
+          <use href="#kr-streets" stroke="#2f1a4d" stroke-width="1.2" />
+          <path d={d(line)} fill="none" stroke="#9d6bff" stroke-width="14" vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-linecap="round" />
+          <path d={d(line)} fill="none" stroke="#5ccf8a" stroke-width="8" vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-linecap="round" />
+          <path d={d(line)} fill="none" stroke="#f5c842" stroke-width="3" vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-linecap="round" />
+        </svg>
+        <svg class="map" id="kr-rollMap" aria-hidden="true"></svg>
+        <span class="credit">Streets &copy; OpenStreetMap contributors</span>
+      </div>
+      <div class="deck js-only">
+        <button class="play" id="kr-play" type="button" aria-label="Roll the parade"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="i-play" d="M8 5v14l11-7z"/><path class="i-pause" d="M7 5h4v14H7zM13 5h4v14h-4z"/><path class="i-again" d="M12 5a7 7 0 1 1-6.6 4.7l1.9.6A5 5 0 1 0 12 7v3L7.5 6 12 2z"/></svg></button>
+        <div class="bar" id="kr-bar" role="slider" tabindex="0" aria-label="How far the parade's front has rolled" aria-valuemin="0" aria-valuemax={M.lengthMiles} aria-valuenow="0">
+          <div class="track">{M.legs.map((l) => <i style={`flex:${Math.max(l.miles, 0.06)}`}></i>)}</div>
+          <div class="fill" id="kr-fill"></div>
+          <div class="knob" id="kr-knob"></div>
+        </div>
+        <p class="mi" id="kr-mi" aria-hidden="true">0.00 mi</p>
+      </div>
+      <div class="readout js-only" aria-live="polite">
+        <p class="step" id="kr-step">At the start</p>
+        <p class="now" id="kr-now">Start at {M.def.start.street} and {M.def.start.cross}</p>
+        <p class="note" id="kr-note"></p>
+      </div>
+    </div>
+    <div class="code">
+      <div class="file"><span class="dots" aria-hidden="true"><i></i><i></i><i></i></span><code>data/route-defs.json</code><span class="tag">Biloxi main route</span></div>
+      <ol class="json" id="kr-json" aria-label="Biloxi's route as the project writes it. Each line rolls the parade to that street.">
+        <li data-k="-1"><button type="button" class="ln"><span class="pr"><span class="k">"start"</span>: {'{'}</span> <span class="pr"><span class="k">"street"</span>: <span class="s">{q(M.def.start.street)}</span>,</span> <span class="pr"><span class="k">"cross"</span>: <span class="s">{q(M.def.start.cross)}</span> {'},'}</span></button></li>
+        <li class="plain" aria-hidden="true"><span class="k">"legs"</span>: [</li>
+        {M.legs.slice(0, -1).map((l, i) => (
+          <li data-k={i} class="leg"><button type="button" class="ln"><span class="pr">{'{'} <span class="k">"along"</span>: <span class="s">{q(l.along)}</span>,</span> <span class="pr"><span class="k">"to"</span>: <span class="s">{q(l.to)}</span> {'},'}</span></button><span class="len">{l.miles.toFixed(2)} mi</span></li>
+        ))}
+        <li data-k={M.legs.length - 1} class="leg lastleg"><button type="button" class="ln"><span class="pr">{'{'} <span class="k">"along"</span>: <span class="s">{q(last.along)}</span>,</span> <span class="pr"><span class="k">"to"</span>:</span></button><label class="edit"><span class="vh">The street the route ends at. Change it and the project's code redraws the route.</span><select id="kr-to">{M.options.map((o) => <option value={o.name} selected={o.name === last.to}>{o.name}</option>)}</select></label> {'}'}<span class="len" id="kr-lastlen">{last.miles.toFixed(2)} mi</span></li>
+        <li class="plain" aria-hidden="true">]</li>
+      </ol>
+      <p class="try js-only" id="kr-try"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l4-1 11-11-3-3L5 16zM14 6l3 3" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg><span><b>Try it: change the street the route ends at.</b> The project's own tracer, unchanged, redraws the line here in your browser.</span></p>
+      <div class="edited" id="kr-edited" hidden>
+        <p id="kr-editmsg"></p>
+        <button class="btn small ghost" id="kr-back" type="button">Back to the real route</button>
+      </div>
+      <p class="pace js-only">Drag the gold float along the route, or the bar. You set the pace: nobody publishes how fast a parade moves.</p>
+      <p class="whole">The whole route: {M.lengthMiles.toFixed(2)} miles, seven streets, one sentence. Traced from the {L.year} published map and checked by hand; not yet confirmed for 2027.</p>
+    </div>
+  </div>
 </section>
 
-<!-- ===================== what the line gives you ===================== -->
-<section class="stand" id="kr-stand" aria-labelledby="kr-h-stand">
+<!-- ===================== layers: what the line works out ===================== -->
+<section class="layers" id="kr-layers" aria-labelledby="kr-h-layers">
   <div class="wrap">
-    <div class="txt">
-      <h2 id="kr-h-stand">One line tells you where to stand.</h2>
-      <p class="lead">From that one line, the project works out the rest:</p>
-      <ul class="gifts">
-        <li><b>Boxed-in streets.</b> The ones you can't drive out of while it rolls (an estimate, and it says so).</li>
-        <li><b>Walking rings.</b> About 5, 10 and 15 minutes on foot from the route.</li>
-        <li><b>Sun at your back.</b> Which side of the street keeps it behind you.</li>
-        <li><b>Places to sit.</b> Parks and benches beside the route, like Biloxi Town Green.</li>
-        <li><b>How far along.</b> One tap tells you where on the route you're standing.</li>
-      </ul>
-      <p class="plus">Plus throw bingo for the kids, a night mode, and an arrow back to where you parked.</p>
+    <p class="eye"><b>02</b> Where to stand</p>
+    <h2 id="kr-h-layers">One line tells you where to stand.</h2>
+    <p class="lead">From that line the project works out the rest. Anything it guesses carries the word estimate, here and in the app.</p>
+  </div>
+  <div class="lay-grid wrap">
+    <div class="lay-map">
+      <svg class="map" id="kr-layMap" role="img" aria-label="The Biloxi route with what the line works out drawn around it: boxed-in streets, walking rings, the city's closure, parking lots, the shortest-wait stretches, the sunny side of each street and places to sit."></svg>
+      <svg class="map nojs" viewBox={staticBox} preserveAspectRatio="xMidYMid meet" aria-hidden="true">
+        <use href="#kr-streets" stroke="#3a2160" stroke-width="1.2" />
+        {M.boxedIn.streets.map((s) => <path d={d(s as Pt[])} fill="none" stroke="#f0915a" stroke-width="5" vector-effect="non-scaling-stroke" />)}
+        <path d={d(line)} fill="none" stroke="#f5c842" stroke-width="6" vector-effect="non-scaling-stroke" stroke-linejoin="round" />
+      </svg>
+      <Phone class="inapp" src={aMap} alt="The same layers in the app: the route on its offline map with arrows, boxed-in streets, the closure, lots and walking rings, and a legend under it." width={200} />
+      <span class="inapp-cap" aria-hidden="true">The same layers, in the app</span>
+      <p class="pinhint js-only" id="kr-pinhint" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 22s7-7.2 7-12.5A7 7 0 0 0 5 9.5C5 14.8 12 22 12 22z" fill="currentColor"/><circle cx="12" cy="9.5" r="2.6" fill="#1a0c2b"/></svg>Tap the map to drop your spot</p>
     </div>
-    <figure class="appmap">
-      <Image src={shotMap} alt="The project's own map of this Biloxi route: the purple line with direction arrows, start and end dots, boxed-in streets in orange and dashed walking rings, each labelled an estimate." width={380} densities={[1, 2]} loading="lazy" />
-      <figcaption>The project's own map of this route, from its README.</figcaption>
-    </figure>
+    <div class="lay-side">
+      <ul class="chips" id="kr-chips" aria-label="Layers on the map">
+        {LAYERS.map((l) => <li><button type="button" class={`chip c-${l.id}`} data-layer={l.id} aria-pressed="true"><span class="sw" aria-hidden="true"></span><span class="nm">{l.name}</span><span class="tg">{l.tag}</span></button></li>)}
+      </ul>
+      <div class="explain" id="kr-explain" aria-live="polite">
+        <div class="ex ex-spot" data-ex="spot" hidden><h3>Your spot <span>(worked out in your browser)</span></h3><ul id="kr-spot"></ul><p class="src">By the project's own lib/along.mjs and lib/boxed-in.mjs, unchanged, the code the app runs when you tap "How far along am I?". Distances are straight lines.</p></div>
+        {LAYERS.map((l, i) => <div class="ex" data-ex={l.id} hidden={i > 0 ? true : undefined}><h3>{l.name} <span>({l.tag})</span></h3><p>{l.body}</p>{l.id === 'sun' && <p class="sides">{L.sun.legs.map((s) => `${s.label.replace(/^Along /, '').replace(/ to .*/, '')}: ${s.text.replace(/^The /, '').replace(/\.$/, '')}`).join(' · ')}</p>}</div>)}
+      </div>
+      <p class="also js-only"><b>Try it:</b> tap anywhere on the map to drop your spot. The page answers the way the app does on the curb: how far along you are, whether you are boxed in, which side keeps the sun behind you, and the nearest lot.</p>
+    </div>
   </div>
 </section>
 
 <!-- ===================== the signal dies ===================== -->
 <section class="signal" id="kr-signal" aria-labelledby="kr-h-signal">
-  <div class="wrap">
-    <h2 id="kr-h-signal">Then the signal dies. <span>The page doesn't.</span></h2>
-    <p class="lead">On the route, thousands of phones share a few towers, and the signal sags right when you need it. Open the page once and it saves itself to your phone.</p>
-    <div class="demo js-only" id="kr-demo">
-      <div class="bars" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
-      <p class="sig" id="kr-sig" aria-live="polite">Signal on <em>(a demonstration)</em></p>
-      <button class="btn" id="kr-lose" type="button">Lose the signal</button>
+  <div class="sig-grid wrap">
+    <div class="sig-copy">
+      <p class="eye"><b>03</b> No signal</p>
+      <h2 id="kr-h-signal">Then the signal dies. <span>The page doesn't.</span></h2>
+      <p class="lead">On parade day thousands of phones share a few towers, and the network sags right when you need it. Open the page once and it saves itself to your phone: first the page and every parade, then the map.</p>
+      <div class="switchrow js-only">
+        <button class="switch" id="kr-switch" type="button" role="switch" aria-checked="true" aria-describedby="kr-sigsay"><span class="tr"><span class="th"></span></span><span class="sl">Signal</span></button>
+        <p class="sigsay" id="kr-sigsay">On. Switch it off.</p>
+      </div>
+      <ul class="facts">
+        <li><b>{M.offline.coreKB} KB</b><span>is the core a phone saves to work offline, against a {M.offline.budgetKB} KB budget. A change that breaks it fails CI.</span><i class="meter" style={`--p:${corePct}%`} aria-hidden="true"></i></li>
+        <li><b>About 7 MB</b><span>of offline map comes after, one file at a time, so a weak signal cannot stop the rest from installing.</span></li>
+        <li><b>Never mid-tap</b><span>A new version waits until you tap Reload. The page never changes under your thumb.</span></li>
+      </ul>
     </div>
-    <svg class="mini js-only" id="kr-mini" aria-hidden="true"></svg>
+    <div class="sig-phone">
+      <div class="sig-stack" id="kr-sigstack">
+        {SIG.map((s, i) => (
+          <div class={`sp${i === 0 ? ' on' : ''}`} data-sp={s.k}>
+            <Phone class="p-on" src={s.on} alt={sigAlt(s.k, false)} width={320} />
+            <Phone class="p-off" src={s.off} alt={sigAlt(s.k, true)} width={320} off />
+          </div>
+        ))}
+        <p class="stamp" aria-hidden="true">Opened with the network off</p>
+      </div>
+      <div class="tabs js-only" role="group" aria-label="Which screen">
+        {SIG.map((s, i) => <button type="button" data-tab={s.k} aria-pressed={i === 0 ? 'true' : 'false'}>{s.name}</button>)}
+      </div>
+      <p class="cap">The project's own build in Chrome on {taken}. With the signal off, every screen here was opened with the network switched off, from what the phone had saved. CI switches the server off and walks the page on every change.</p>
+    </div>
   </div>
-  <ol class="screens" id="kr-screens" aria-label="Four screens of the app, opened with no connection">
-    {SHOTS.map((s) => <li><figure><Image src={s.src} alt={s.alt} width={260} densities={[1, 2]} loading="lazy" /><figcaption>{s.name}</figcaption></figure></li>)}
-  </ol>
-  <p class="proof wrap">The project's own test pictures, taken with no connection on {shotWhen}. Throw bingo and About opened too.</p>
 </section>
 
-<!-- ===================== the dates, as thrown beads ===================== -->
+<!-- ===================== the rest of the day ===================== -->
+<section class="day" id="kr-day" aria-labelledby="kr-h-day">
+  <div class="wrap">
+    <p class="eye"><b>04</b> On the route</p>
+    <h2 id="kr-h-day">Plan the day. Play the wait. Find the car.</h2>
+  </div>
+  <div class="bento wrap">
+    <article class="tile t-bingo">
+      <h3>Throw bingo</h3>
+      <p>The app's own card, for the kids on the curb. Tap what you catch: three in a row, down, across or corner to corner, is a bingo.</p>
+      <form class="bingo" id="kr-bingo" aria-label="Throw bingo">
+        {M.throws.map((t, i) => <label class="cell"><input type="checkbox" value={i} /><span>{t}</span></label>)}
+      </form>
+      <p class="bstat" id="kr-bstat" role="status">0 of {M.throws.length} caught.</p>
+      <button class="btn small ghost js-only" id="kr-breset" type="button">New card</button>
+    </article>
+    <article class="tile t-dayv">
+      <div class="tx"><h3>A busy day, on one timeline</h3><p>Sat, Jan 30, 2027: six parades in six towns, in the order they roll.</p></div>
+      <Phone class="peek" src={aDay} alt="The app's day page for Sat, Jan 30, 2027: six parades in six towns on one timeline." width={240} />
+    </article>
+    <article class="tile t-pair">
+      <div class="tx"><h3>Catch two in one day</h3><p>Both roll times, the gap between them, and an estimated drive between the towns, with no traffic.</p></div>
+      <Phone class="peek" src={aPair} alt="The app's two-parade check: two parades on Jan 30, 30 minutes between roll times, and about 22.1 miles, about 30 minutes by car with no traffic, an estimate." width={240} />
+    </article>
+    <article class="tile t-night">
+      <div class="tx"><h3>Night mode</h3><p>A black screen and bigger type, for a night parade.</p></div>
+      <Phone class="peek" src={aNight} alt="The app's parade page in night mode: black screen, bigger type." width={240} />
+    </article>
+    <article class="tile t-park">
+      <div class="tx"><h3>Where I parked</h3><p>Save the spot. Later: a distance, a direction and, with the compass, an arrow back. The position never leaves the phone.</p></div>
+      <Phone class="peek" src={aParked} alt="The app's Where I parked screen: spot saved, about 0.4 miles north-east in a straight line, and a button to point an arrow at it." width={240} />
+    </article>
+    <article class="tile t-live">
+      <div class="tx">
+        <h3>Where is the parade?</h3>
+        <p>Tap "I see the front" and only how far along the route you are is sent, with no name, deleted within a day. Everyone sees readings with their age, never a guessed time. Parking reports fade after 30 minutes.</p>
+        <p class="flag">Built and tested. Switched off until its backend is deployed.</p>
+        <p class="demo">The screen is demo data: a faked parade day in the project's own test, next to its real backend code.</p>
+      </div>
+      <Phone class="peek" src={aLive} alt="Demo data on a faked parade day: Where is the parade? 2 other people saw the front about 0.9 miles along, on Washington Loop, just now. You saw the front about 0.8 miles along, on Lameuse Street." width={240}><span class="badge">Demo data</span></Phone>
+    </article>
+    <article class="tile t-biz">
+      <div class="tx"><h3>For krewes and businesses</h3><p>A printable window sign that says how far along the route the door is, never a guessed time. And a route card to put on your own site, with no date on it to go stale.</p></div>
+      <div class="biz">
+        <Phone class="peek" src={aSign} alt="The app's window sign for a door on the route: the parade, Tue, Feb 9, 2027, 1:00 pm, Confirmed, and this door is about 1.3 miles along the route from the start." width={240} />
+        <figure class="card" aria-label="The route card the build writes for the Gulf Coast Carnival Association parade"><Fragment set:html={card} /></figure>
+      </div>
+    </article>
+  </div>
+  <p class="more wrap">Also: filters for town, day or night, kids, pets, walking, golf carts and jeeps. Street closures, bus changes and tow rules with their sources. Add to calendar. A first-timer card. All of it opens with no signal.</p>
+</section>
+
+<!-- ===================== the dates ===================== -->
 <section class="dates" id="kr-dates" aria-labelledby="kr-h-dates">
   <div class="wrap">
-    <h2 id="kr-h-dates">Every date says where it came from.</h2>
-    <p class="lead">{M.season.length} parades in {towns} towns, {fmtDate(S0, { month: 'short', day: 'numeric' })} to {fmtDate(S1, { month: 'short', day: 'numeric', year: 'numeric' })}. {conf} are confirmed by the organiser or the city. The rest are expected: a news list gave the date, or it is the parade's usual day, like the Saturday before Fat Tuesday. <span class="js-only">Tap a bead to catch it.</span></p>
-    <ul class="key">
-      <li><span class="bead c" aria-hidden="true"></span>Confirmed</li>
-      <li><span class="bead e" aria-hidden="true"></span>Expected</li>
-      <li><span class="bead e route" aria-hidden="true"></span>Walks the Biloxi route</li>
-    </ul>
+    <p class="eye"><b>05</b> The season</p>
+    <h2 id="kr-h-dates">Every date says how sure it is.</h2>
+    <p class="lead">Parade dates on the Coast are scattered across krewe pages, city notices and news lists, and most organisers have not published 2027 yet. So no date pretends. {conf} are <b class="c">Confirmed</b> on the organiser's or city's own page. {exp} say <b class="e">Expected</b>, with where the guess came from.</p>
   </div>
-  <div class="strandbox" id="kr-strandbox">
-    <div class="strand" id="kr-strand" role="group" aria-label={`The ${M.season.length} parades of the season, hung by date. Use the arrow keys to move between them.`} style={`--hooks:${hooks.length}`}>
-      <svg class="cord" id="kr-cord" aria-hidden="true" preserveAspectRatio="none"></svg>
-      {hooks.map(([iso, rows], k) => (
-        <div class="hook" style={`--k:${k}`}>
-          <span class="dn">{fmtDate(iso, { month: 'short', day: 'numeric' })}</span>
-          {rows.map(({ r, i }) => <button type="button" class={`bead ${isConf(r) ? 'c' : 'e'}${onRoute.has(r.id) ? ' route' : ''}`} data-i={i} tabindex={i === hooks[0]![1][0]!.i ? 0 : -1} aria-label={beadLabel(r)}></button>)}
+  <div class="cal-grid wrap">
+    <div class="cal" id="kr-cal">
+      <ul class="key">
+        <li><span class="bead c" aria-hidden="true"></span>Confirmed</li>
+        <li><span class="bead e" aria-hidden="true"></span>Expected</li>
+        <li><span class="bead e rt" aria-hidden="true"></span>Rolls the route above</li>
+      </ul>
+      <div class="dow" aria-hidden="true">{['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((w) => <span>{w}</span>)}</div>
+      <div class="weeks" role="group" aria-label={`The ${M.season.length} parades of the season, ${fmt(S0, { month: 'short', day: 'numeric' })} to ${fmt(S1, { month: 'short', day: 'numeric', year: 'numeric' })}, by day. Pick a day to read its parades.`}>
+        {weeks.flat().map((iso) => {
+          const rows = byDay.get(iso) ?? [];
+          const dn = dayOf(iso).getUTCDate();
+          const mo = dn === 1 || iso === first ? fmt(iso, { month: 'short' }) : '';
+          return rows.length
+            ? <button type="button" class:list={['dc', 'has', { fat: iso === FAT, sel: iso === SEL_DAY }]} data-day={iso} aria-label={dayLabel(iso)} aria-pressed={iso === SEL_DAY ? 'true' : 'false'}><span class="n">{mo && <em>{mo}</em>}{dn}</span>{iso === FAT && <span class="ft">Fat Tue</span>}<span class="bb">{rows.map((r) => <i class:list={['bead', r.status === 'confirmed' ? 'c' : 'e', { rt: onRoute.has(r.id) }]}></i>)}</span></button>
+            : <span class:list={['dc', { out: iso < S0 || iso > S1, fat: iso === FAT }]}><span class="n">{mo && <em>{mo}</em>}{dn}</span></span>;
+        })}
+      </div>
+    </div>
+    <div class="catch" id="kr-catch" aria-live="polite">
+      {[...byDay.entries()].map(([iso, rows]) => (
+        <div class="cd" data-cd={iso} hidden={iso !== SEL_DAY ? true : undefined}>
+          <h3>{fmt(iso, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })}{iso === FAT && <span class="fatb">Fat Tuesday</span>}</h3>
+          <ul>
+            {rows.map((r) => (
+              <li class={r.status === 'confirmed' ? 'c' : 'e'}>
+                <p class="pn"><span class={`lbl ${r.status === 'confirmed' ? 'c' : 'e'}`}>{r.status === 'confirmed' ? 'Confirmed' : 'Expected'}</span>{r.name}</p>
+                <p class="pw">{r.city}{r.time ? `, ${fmtTime(r.time)}${r.usual ? ' (its usual time)' : ''}` : ', time not published'}</p>
+                <p class="ph">{how(r)} {checkedText(r)}</p>
+                {onRoute.has(r.id) && <p class="pr">It rolls the Biloxi route you rolled above.</p>}
+              </li>
+            ))}
+          </ul>
         </div>
       ))}
     </div>
   </div>
+  <p class="check wrap">Parades get moved and rained out, so every parade links its own source: check it on the day. The data checker refuses a Confirmed date without the organiser's, city's or transit authority's own page, and any date with no source or no checked day.</p>
+</section>
+
+<!-- ===================== how it is built ===================== -->
+<section class="built" id="kr-built" aria-labelledby="kr-h-built">
   <div class="wrap">
-    <div class="catch" id="kr-catch" aria-live="polite"><p class="js-only">Tap or press a bead: its parade, its day and where the date came from land here.</p></div>
-    <p class="check">Parades get moved and rained out, so every parade links its own source. Check it on the day.</p>
+    <p class="eye"><b>06</b> How it's built</p>
+    <h2 id="kr-h-built">Built to hold up on the curb.</h2>
+  </div>
+  <ul class="stats wrap">
+    <li><b>0</b><span class="u">dependencies</span><span>Plain HTML, CSS and JavaScript modules. No framework, no bundler. Node's standard library does the rest, down to the map file reader and the QR code encoder.</span></li>
+    <li><b>{corePct}%</b><span class="u">of the offline budget</span><span>{M.offline.coreKB} KB of {M.offline.budgetKB} KB, gzipped, across {M.offline.coreFiles} files. CI fails a change that breaks it.</span></li>
+    <li><b>500+</b><span class="u">tests</span><span>Then headless Chrome loads the built page on throttled 4G, at phone and desktop sizes, switches the server off and walks it again.</span></li>
+    <li><b>6</b><span class="u">checks on every pull request</span><span>Code and data, the season dashboard, the phone budget, a real phone with no signal, the live features on a faked parade day, and the public record.</span></li>
+    <li><b>1</b><span class="u">data file</span><span>Every parade, source and notice lives in one JSON file, and a checker reads all of it on every change.</span></li>
+    <li><b>0</b><span class="u">trackers</span><span>No account, no ads, no analytics code. Your parked spot and your bingo card stay on your phone.</span></li>
+  </ul>
+  <div class="wont wrap">
+    <h3>What it will not do</h3>
+    <ul>
+      <li>Show a parade's position unless a real one is on the screen, with its age.</li>
+      <li>Show an estimate without the word "estimate" beside it.</li>
+      <li>Put a first aid or lost-child station on the map that no official source posted.</li>
+      <li>Claim to be official.</li>
+    </ul>
   </div>
 </section>
 
@@ -215,13 +403,11 @@ const json = [`"start": { "street": "${M.def.start.street}", "cross": "${M.def.s
 <section class="close" aria-labelledby="kr-h-close">
   <div class="wrap">
     <h2 id="kr-h-close">Run it yourself.</h2>
-    <p class="lead">Plain HTML, CSS and JavaScript, with no framework and no dependencies. Node 22 or later.</p>
+    <p class="lead">Node 22 or later, and nothing to install.</p>
     <div class="cmd"><code id="kr-c1">git clone {GH}</code><button type="button" data-copy="kr-c1">Copy</button></div>
-    <p class="then">Then <code>npm test</code>, <code>npm run build</code> and <code>npm run serve</code>, and it opens at localhost:4174.</p>
-    <p class="jcap">This is how the Biloxi route is written in the project:</p>
-    <pre class="json"><code>{json}</code></pre>
-    <div class="row"><a class="btn" href={GH}>View the code on GitHub</a></div>
-    <p class="lic">Code MIT. Street data &copy; OpenStreetMap contributors, Open Database License. Everything here is from the repo as of {built}; dates checked {checked.join(' and ')}, 2026.</p>
+    <p class="then">Then <code>npm test</code>, <code>npm run build</code> and <code>npm run serve</code>, and it opens at localhost:4174. The page code names no place: moving it to another carnival region is mostly new data.</p>
+    <div class="row"><a class="btn" href={GH}>The code on GitHub</a></div>
+    <p class="lic">Code MIT. Street data &copy; OpenStreetMap contributors, Open Database License. Everything on this page is lifted from the repo by a script, from its build of {built}; the screens were taken from that build on {taken}. Dates checked {M.checked.map((c) => fmt(c, { month: 'short', day: 'numeric' })).join(' and ')}, 2026.</p>
   </div>
 </section>
 </div>
@@ -232,16 +418,16 @@ const json = [`"start": { "street": "${M.def.start.street}", "cross": "${M.def.s
 </script>
 
 <style is:global>
-.kr{--ground:#241038;--night:#130a20;--deep:#1a0b2a;--street:#3a2160;--line:#57388a;--text:#f6f0e4;--soft:#dccfee;--dim:#b3a2d0;
-  --gold:#f5c842;--green:#5ccf8a;--violet:#9d6bff;--red:#ff8a94;--ink:#1b1206;
+.kr{--ground:#241038;--night:#140a22;--deep:#1b0c2c;--panel:#2c1546;--street:#3a2160;--line:#4d2f78;--text:#f6f0e4;--soft:#ddd0ef;--dim:#b6a5d3;
+  --gold:#f5c842;--green:#5ccf8a;--violet:#9d6bff;--red:#ff7a85;--ink:#1b1206;--orange:#f0915a;--blue:#6fb6ff;
   --disp:"Dela Gothic One",Impact,"Arial Black",sans-serif;--body:"Archivo Variable",Archivo,"Segoe UI",system-ui,sans-serif;--mono:"IBM Plex Mono",ui-monospace,Consolas,monospace;
-  --gut:clamp(20px,4vw,60px);--strip:3.5rem;
+  --gut:clamp(20px,4vw,64px);--strip:3.5rem;
   position:relative;background:var(--ground);color:var(--text);font:400 18px/1.55 var(--body);overflow-x:clip;-webkit-text-size-adjust:100%}
-/* on a wide screen the reading column keeps clear of the Lab's fixed pill at the top left */
-@media (min-width:1024px){.kr{--gut:max(204px,calc((100vw - 1120px) / 2))}}
+@media (min-width:1024px){.kr{--gut:max(64px,calc((100vw - 1240px) / 2))}}
 .kr *{box-sizing:border-box}
 .kr [hidden]{display:none!important}
 .kr :where(p,ul,ol,li,h2,h3,figure,pre){margin:0}
+.kr :where(ul,ol){padding:0;list-style:none}
 .kr :where(h2,h3){line-height:inherit}
 .kr :where(p,figcaption,li){text-wrap:pretty}
 .kr img,.kr svg{max-width:none}
@@ -252,193 +438,397 @@ const json = [`"start": { "street": "${M.def.start.street}", "cross": "${M.def.s
 .kr .kr-defs{position:absolute;width:0;height:0;overflow:hidden}
 .kr:not(.kr-js) .js-only{display:none!important}
 .kr .wrap{width:100%;max-width:none;margin-inline:0;padding-inline:var(--gut)}
-.kr h2{font-family:var(--disp);font-weight:400;text-transform:uppercase;text-wrap:balance;font-size:clamp(38px,5vw,80px);line-height:.94;max-width:16ch}
+.kr section{position:relative;scroll-margin-top:12px}
+.kr h2{font-family:var(--disp);font-weight:400;text-transform:uppercase;text-wrap:balance;font-size:clamp(34px,4.6vw,72px);line-height:.95;max-width:17ch}
 .kr h2 span{color:var(--gold)}
-.kr .lead{font-size:clamp(18px,1.3vw,20px);color:var(--soft);max-width:38em;margin-top:22px}
-.kr .btn{white-space:nowrap;display:inline-flex;align-items:center;justify-content:center;gap:10px;min-height:52px;padding:0 26px;border-radius:999px;border:0;background:var(--gold);color:var(--ink);font:700 18px var(--body);cursor:pointer;text-decoration:none;transition:background-color .16s ease,transform .16s ease}
+.kr .eye{display:flex;align-items:center;gap:12px;font:700 15px var(--body);letter-spacing:.14em;text-transform:uppercase;color:var(--dim);margin-bottom:18px}
+.kr .eye b{display:inline-grid;place-items:center;min-width:38px;height:26px;padding:0 8px;border-radius:999px;background:var(--gold);color:var(--ink);font-weight:800;letter-spacing:.04em}
+.kr .lead{font-size:clamp(18px,1.35vw,21px);color:var(--soft);max-width:38em;margin-top:22px}
+.kr .btn{white-space:nowrap;display:inline-flex;align-items:center;justify-content:center;gap:10px;min-height:54px;padding:0 26px;border-radius:999px;border:0;background:var(--gold);color:var(--ink);font:750 18px var(--body);cursor:pointer;text-decoration:none;transition:background-color .16s ease,transform .16s ease,box-shadow .16s ease;box-shadow:0 8px 24px -10px rgb(245 200 66/.7)}
+.kr .btn svg{width:20px;height:20px}
 .kr .btn.ghost{background:transparent;color:var(--gold);box-shadow:inset 0 0 0 2px var(--gold)}
+.kr .btn.small{min-height:44px;padding:0 18px;font-size:16px}
 .kr .btn:active{transform:scale(.97)}
-@media (hover:hover) and (pointer:fine){.kr .btn:hover{background:#ffd966}.kr .btn.ghost:hover{background:rgb(245 200 66/.16)}}
+@media (hover:hover) and (pointer:fine){.kr .btn:hover{background:#ffd966}.kr .btn.ghost:hover{background:rgb(245 200 66/.14)}}
+.kr .dots{display:inline-flex;gap:5px;margin-right:10px;vertical-align:middle}
+.kr .dots i{width:11px;height:11px;border-radius:50%;background:var(--violet)}
+.kr .dots i:nth-child(2){background:var(--green)}.kr .dots i:nth-child(3){background:var(--gold)}
 .kr .map{position:absolute;inset:0;width:100%;height:100%;display:block}
 .kr.kr-js .map.nojs{display:none}
-.kr .map text{font-family:var(--disp)}
-.kr .map text.lab{font-family:var(--body);font-weight:700}
-.kr .credit{position:absolute;right:var(--gut);bottom:calc(var(--strip) + 8px);z-index:4;font:400 13px var(--body);color:var(--dim)}
+.kr .map text{font-family:var(--body);font-weight:750}
+.kr .beadline{height:14px;background:radial-gradient(circle at 7px 7px,var(--violet) 5px,transparent 5.5px) 0 0/42px 14px,radial-gradient(circle at 7px 7px,var(--green) 5px,transparent 5.5px) 14px 0/42px 14px,radial-gradient(circle at 7px 7px,var(--gold) 5px,transparent 5.5px) 28px 0/42px 14px;background-repeat:repeat-x}
+
+/* ---- the phone ---- */
+.kr .phone{--w:300px;width:var(--w);flex:none;position:relative}
+.kr .ph-body{position:relative;border-radius:calc(var(--w) * .15);padding:calc(var(--w) * .035);background:linear-gradient(145deg,#3a2a4f,#120a1c 40%,#0b0612);box-shadow:0 0 0 1.5px #5a4672 inset,0 40px 80px -30px rgb(0 0 0/.75),0 18px 36px -18px rgb(0 0 0/.6)}
+.kr .ph-bar{position:relative;display:flex;align-items:center;justify-content:space-between;height:calc(var(--w) * .1);padding:0 calc(var(--w) * .07);background:#0b0612;border-radius:calc(var(--w) * .115) calc(var(--w) * .115) 0 0;color:#fff;font:700 calc(var(--w) * .045) var(--body)}
+.kr .ph-isle{position:absolute;left:50%;top:50%;width:30%;height:52%;border-radius:999px;background:#000;transform:translate(-50%,-50%)}
+.kr .ph-sig{display:inline-flex;align-items:flex-end;gap:2px;height:calc(var(--w) * .04)}
+.kr .ph-sig i{width:calc(var(--w) * .012);background:#fff;border-radius:1px;transition:opacity .3s ease}
+.kr .ph-sig i:nth-child(1){height:30%}.kr .ph-sig i:nth-child(2){height:55%}.kr .ph-sig i:nth-child(3){height:78%}.kr .ph-sig i:nth-child(4){height:100%}
+.kr .ph-sig b{display:none;font-size:calc(var(--w) * .038);font-weight:700;align-self:center}
+.kr .phone.off .ph-sig i{display:none}.kr .phone.off .ph-sig b{display:inline}
+.kr .ph-screen{position:relative;overflow:hidden;border-radius:0 0 calc(var(--w) * .115) calc(var(--w) * .115);background:#f5f2fa;aspect-ratio:390/844}
+.kr .ph-screen img{display:block;width:100%;height:100%;object-fit:cover;object-position:top}
 
 /* ---- hero ---- */
-.kr .hero{position:relative;height:100svh;min-height:640px;overflow:hidden;display:flex;flex-direction:column}
-.kr .hero .top{position:relative;z-index:3;display:flex;justify-content:flex-end;align-items:center;gap:28px;padding:14px var(--gut) 0}
-.kr .hero .wm{font:400 17px var(--disp);text-transform:uppercase;white-space:nowrap}
-.kr .hero .wm i{font-style:normal;color:var(--green)}
-.kr .hero .top a{display:inline-flex;align-items:center;min-height:44px;font-weight:700;text-decoration:none;border-bottom:2px solid var(--line)}
-@media (hover:hover) and (pointer:fine){.kr .hero .top a:hover{border-color:var(--gold)}}
-.kr .h-hero{position:relative;z-index:2;font-size:clamp(40px,4vw,96px);line-height:.92;padding:1vh clamp(20px,4vw,60px) 0 var(--gut);max-width:none;pointer-events:none}
-.kr .h-hero span{color:var(--green)}
-.kr .hero .copy{position:absolute;z-index:3;left:var(--gut);bottom:calc(var(--strip) + 24px);width:min(440px,calc(100% - 2 * var(--gut)))}
-.kr .hero .copy p{font-size:clamp(18px,1.3vw,20px);color:var(--soft)}
-.kr .hero .copy .btn{margin-top:18px}
-.kr .hero .copy .hint{margin-top:12px;font-size:17px;color:var(--gold)}
-.kr .hero .copy small{display:block;margin-top:12px;font-size:16px;line-height:1.45;color:var(--dim)}
-.kr .leg{cursor:pointer;outline:none}
-.kr .leg .halo{opacity:0;transition:opacity .12s}
-.kr .leg:focus-visible .halo{opacity:1}
-.kr .leg .hit{stroke:transparent;fill:none;pointer-events:stroke}
-@media (hover:hover) and (pointer:fine){.kr #kr-heroMap .leg:hover .halo{opacity:.5}}
+.kr .hero{background:radial-gradient(120% 90% at 78% 40%,#4a2280 0%,#2d1350 38%,var(--ground) 72%);overflow:hidden}
+.kr .hero-in{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);gap:clamp(24px,4vw,64px);align-items:center;min-height:calc(100svh - 14px);padding:clamp(80px,11vh,120px) var(--gut) calc(var(--strip) + 36px)}
+.kr .wm{font:400 18px var(--disp);text-transform:uppercase;letter-spacing:.02em;color:var(--text);margin-bottom:26px;display:flex;align-items:center}
+.kr .hero h2{font-size:clamp(40px,4.9vw,84px);max-width:13ch}
+.kr .hero h2 span{display:block;color:var(--green);margin-top:.12em;font-size:.62em;line-height:1;max-width:16ch}
+.kr .hero .lead{max-width:31em}
+.kr .ctas{display:flex;flex-wrap:wrap;gap:14px;margin-top:30px}
+.kr .status{margin-top:22px;font-size:16px;color:var(--dim);max-width:34em}
+.kr .status b{color:var(--gold);font-weight:750}
+.kr .status::before{content:"";display:inline-block;width:9px;height:9px;margin:0 10px 1px 4px;border-radius:50%;background:var(--gold);box-shadow:0 0 0 4px rgb(245 200 66/.2)}
+.kr .fan{position:relative;height:min(74svh,700px);min-height:520px}
+.kr .fan .phone{position:absolute;top:50%;left:50%}
+.kr .fan .f2{--w:clamp(250px,21vw,320px);z-index:3;transform:translate(-50%,-50%)}
+.kr .fan .f1{--w:clamp(210px,17vw,262px);z-index:2;transform:translate(-112%,-46%) rotate(-9deg);opacity:.92}
+.kr .fan .f3{--w:clamp(210px,17vw,262px);z-index:1;transform:translate(12%,-44%) rotate(8deg);opacity:.92}
+.kr.kr-js .fan .phone{animation:kr-rise .9s cubic-bezier(.2,.8,.2,1) both}
+.kr.kr-js .fan .f1{animation-delay:.12s}.kr.kr-js .fan .f3{animation-delay:.22s}
+@keyframes kr-rise{from{opacity:0;translate:0 60px}}
 
-/* ---- the problem ---- */
-.kr .problem{padding:clamp(96px,14vh,160px) 0 clamp(80px,12vh,140px);background:var(--ground)}
-.kr .problem .say{font:700 clamp(24px,2.4vw,36px)/1.2 var(--body);color:var(--green);margin-top:22px}
-.kr .problem .sentence{font:400 clamp(22px,2.3vw,38px)/1.12 var(--disp);text-transform:uppercase;color:var(--gold);margin-top:48px;max-width:24ch}
-
-/* ---- roll it ---- */
-.kr .roll{position:relative;background:var(--night)}
-.kr.kr-js .roll{height:calc(100svh + 640svh)}
-.kr .stage{position:relative;height:100svh;min-height:560px;overflow:hidden;background:var(--night)}
-.kr.kr-js .stage{position:sticky;top:0}
-.kr #kr-rollMap{touch-action:pan-y;cursor:grab;outline:none}
-.kr #kr-rollMap:focus-visible{outline:3px solid var(--gold);outline-offset:-6px}
+/* ---- roll ---- */
+.kr .roll{background:var(--night);padding:clamp(80px,12vh,140px) 0 clamp(72px,10vh,120px)}
+.kr .roll-grid{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(400px,1fr);gap:clamp(24px,3vw,48px);margin-top:44px;align-items:start}
+.kr .stagebox{position:sticky;top:12px;display:flex;flex-direction:column;gap:14px}
+.kr .stage{position:relative;height:clamp(320px,46vh,500px);border-radius:22px;background:radial-gradient(90% 90% at 50% 45%,#1f1033,#120920);border:1.5px solid #2f1b4b;overflow:hidden;touch-action:pan-y}
+.kr #kr-rollMap{cursor:grab}
 .kr #kr-rollMap.dragging{cursor:grabbing}
-.kr .phrase{position:absolute;z-index:3;left:var(--gut);right:var(--gut);top:max(72px,9vh);font:400 clamp(28px,3.4vw,58px)/.98 var(--disp);text-transform:uppercase;color:var(--text);max-width:24ch;text-wrap:balance;pointer-events:none;transform-origin:left top}
-.kr .phrase b{font-weight:400;color:var(--gold)}
-.kr.kr-js .phrase{will-change:transform,opacity}
-.kr .phrase select{pointer-events:auto}
-.kr .note{position:absolute;z-index:3;width:min(380px,calc(100% - 2 * var(--gut)));padding:14px 16px;border-radius:12px;background:rgb(19 10 32/.88);border:1.5px solid var(--green);font-size:17px;color:var(--soft)}
-.kr .note b{color:var(--text)}
-.kr .readout{position:absolute;z-index:3;left:var(--gut);bottom:calc(var(--strip) + 18px);max-width:min(620px,calc(100% - 2 * var(--gut)))}
-.kr .miles{font:700 clamp(22px,1.8vw,28px)/1.2 var(--body);font-variant-numeric:tabular-nums;color:var(--gold)}
-.kr .edit{margin-top:6px;font-size:17px;color:var(--soft)}
-.kr .edit b{color:var(--text)}
-.kr .readout .btn{margin-top:10px}
-.kr .pace{margin-top:6px;font-size:16px;color:var(--dim)}
-.kr .tosel{display:inline}
-.kr select{--fs:1em;display:inline-block;max-width:100%;font:400 var(--fs)/1 var(--disp);text-transform:uppercase;color:var(--gold);background-color:transparent;border:0;border-bottom:5px solid var(--gold);border-radius:0;padding:0 1.05em 2px 0;min-height:48px;cursor:pointer;appearance:none;-webkit-appearance:none;vertical-align:baseline;
-  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='26' height='26' viewBox='0 0 24 24' fill='none' stroke='%23f5c842' stroke-width='3' stroke-linecap='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right .1em center;background-size:.75em;transition:background-color .15s}
-@media (hover:hover) and (pointer:fine){.kr select:hover{background-color:rgb(245 200 66/.12)}}
-.kr select option{font:17px var(--body);text-transform:none;color:#1b1206;background:#fff8e6}
-.kr .phrases{list-style:none;padding:24px var(--gut) 72px;display:grid;gap:10px;font:400 clamp(20px,2vw,30px)/1.15 var(--disp);text-transform:uppercase;color:var(--text)}
-.kr.kr-js .phrases{position:absolute!important;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;padding:0}
-.kr:not(.kr-js) .stage{height:70svh;min-height:420px}
-.kr:not(.kr-js) .stage .phrase,.kr:not(.kr-js) .stage .readout{display:none}
+.kr .throw{animation:kr-throw .95s cubic-bezier(.2,.7,.3,1) forwards}
+@keyframes kr-throw{to{transform:translate(var(--dx),var(--dy));opacity:0}}
+.kr .credit{position:absolute;right:14px;bottom:10px;font:400 12.5px var(--body);color:var(--dim)}
+.kr .deck{display:flex;align-items:center;gap:16px}
+.kr .play{flex:none;width:58px;height:58px;border-radius:50%;border:0;background:var(--gold);color:var(--ink);display:grid;place-items:center;cursor:pointer;box-shadow:0 8px 24px -10px rgb(245 200 66/.8);transition:transform .15s ease}
+.kr .play:active{transform:scale(.94)}
+.kr .play svg{width:26px;height:26px;fill:currentColor}
+.kr .play .i-pause,.kr .play .i-again{display:none}
+.kr .play.playing .i-play{display:none}.kr .play.playing .i-pause{display:block}
+.kr .play.done .i-play{display:none}.kr .play.done .i-again{display:block}
+.kr .bar{position:relative;flex:1;height:44px;cursor:pointer;touch-action:none;outline:none}
+.kr .bar:focus-visible{outline:3px solid var(--gold);outline-offset:4px;border-radius:8px}
+.kr .bar .track{position:absolute;left:0;right:0;top:50%;height:10px;transform:translateY(-50%);display:flex;gap:3px}
+.kr .bar .track i{height:100%;background:#3a2560;border-radius:3px;min-width:6px}
+.kr .bar .fill{position:absolute;left:0;top:50%;height:10px;transform:translateY(-50%);width:0;border-radius:3px;background:linear-gradient(90deg,var(--violet),var(--green) 50%,var(--gold));pointer-events:none}
+.kr .bar .knob{position:absolute;top:50%;left:0;width:26px;height:26px;border-radius:50%;background:var(--night);border:4px solid var(--gold);transform:translate(-50%,-50%);pointer-events:none;box-shadow:0 0 0 6px rgb(245 200 66/.18)}
+.kr .deck .mi{flex:none;min-width:5.5ch;text-align:right;font:750 18px var(--body);font-variant-numeric:tabular-nums;color:var(--gold)}
+.kr .readout{min-height:96px}
+.kr .readout .step{font:700 14px var(--body);letter-spacing:.12em;text-transform:uppercase;color:var(--dim)}
+.kr .readout .now{font:400 clamp(22px,2vw,32px)/1.05 var(--disp);text-transform:uppercase;margin-top:6px;text-wrap:balance}
+.kr .readout .note{font-size:16px;color:var(--soft);margin-top:8px;max-width:40em}
+.kr .readout .note:empty{display:none}
+.kr .code{background:#0f0719;border:1.5px solid #2f1b4b;border-radius:18px;overflow:hidden}
+.kr .file{display:flex;align-items:center;gap:6px;padding:12px 16px;border-bottom:1px solid #2f1b4b;background:#170b26;font-size:14px;color:var(--dim)}
+.kr .file code{color:var(--soft);font-size:13.5px}
+.kr .file .tag{margin-left:auto;font:700 12px var(--body);letter-spacing:.08em;text-transform:uppercase;color:var(--gold)}
+.kr .json{padding:12px 8px 14px;font:400 14px/1.45 var(--mono);color:var(--soft);counter-reset:ln}
+.kr .json li{position:relative;display:flex;flex-wrap:wrap;align-items:center;padding-left:34px;padding-right:62px;border-radius:8px}
+.kr .json li::before{counter-increment:ln;content:counter(ln);position:absolute;left:4px;top:9px;width:20px;text-align:right;font-size:12px;color:#5d4a7a}
+.kr .json li.plain{padding-top:3px;padding-bottom:3px}
+.kr .json li.plain::before{top:3px}
+.kr .json .leg{margin-left:16px}
+.kr .json .ln{display:block;flex:0 1 auto;text-align:left;font:inherit;color:inherit;background:none;border:0;padding:8px 6px;margin:0;border-radius:8px;cursor:pointer;min-height:40px}
+.kr .json .pr{white-space:nowrap}
+.kr .json .k{color:#b9a6dc}.kr .json .s{color:#f2e7c9}
+.kr .json .len{position:absolute;right:8px;top:11px;font-size:12.5px;color:#7d6a9c;white-space:nowrap}
+.kr .json li.on{background:rgb(245 200 66/.1);box-shadow:inset 3px 0 0 var(--gold)}
+.kr .json li.on .s{color:var(--gold)}
+.kr .json li.done .s{color:#bfe9cf}
+.kr .json li.done::before{color:var(--green)}
+.kr .json li.on::before{color:var(--gold)}
+@media (hover:hover) and (pointer:fine){.kr .json .ln:hover{background:rgb(157 107 255/.14)}}
+.kr .edit{display:inline-flex;position:relative}
+.kr .edit select{appearance:none;-webkit-appearance:none;font:700 14px var(--mono);color:var(--ink);background:var(--gold) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%231b1206' stroke-width='3' stroke-linecap='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E") no-repeat right 8px center/14px;border:0;border-radius:8px;padding:0 30px 0 10px;min-height:40px;cursor:pointer;margin:0 6px;box-shadow:0 0 0 4px rgb(245 200 66/.22)}
+.kr .edit select option{font:15px var(--body);color:var(--ink);background:#fff8e6}
+.kr.kr-js .edit select{animation:kr-nudge 2.4s ease-in-out 3}
+@keyframes kr-nudge{0%,100%{box-shadow:0 0 0 4px rgb(245 200 66/.22)}50%{box-shadow:0 0 0 9px rgb(245 200 66/.12)}}
+.kr .try{display:flex;gap:12px;align-items:flex-start;margin:4px 16px 0;padding:12px 14px;border-radius:12px;background:rgb(245 200 66/.1);border:1.5px dashed rgb(245 200 66/.55);font-size:16px;color:var(--soft)}
+.kr .try svg{flex:none;width:22px;height:22px;color:var(--gold);margin-top:2px}
+.kr .try b{color:var(--text)}
+.kr .edited{margin:12px 16px 0;padding:14px;border-radius:12px;background:rgb(255 122 133/.1);border:1.5px solid rgb(255 122 133/.5);font-size:16px;color:var(--soft)}
+.kr .edited b{color:var(--text)}
+.kr .edited .btn{margin-top:10px}
+.kr .pace{margin:14px 16px 0;font-size:15.5px;color:var(--dim)}
+.kr .whole{margin:10px 16px 16px;font-size:15.5px;color:var(--dim)}
 
-/* ---- where to stand ---- */
-.kr .stand{padding:clamp(96px,14vh,150px) 0;background:var(--ground)}
-.kr .stand h2{font-size:clamp(36px,3.8vw,64px)}
-.kr .stand .wrap{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,380px);gap:clamp(40px,5vw,80px);align-items:center}
-.kr .gifts{list-style:none;padding:0;margin-top:22px;display:grid;gap:14px;max-width:34em}
-.kr .gifts li{font-size:18px;color:var(--soft);padding-left:26px;position:relative}
-.kr .gifts li::before{content:"";position:absolute;left:0;top:.45em;width:12px;height:12px;border-radius:50%;background:var(--green)}
-.kr .gifts li:nth-child(3n+2)::before{background:var(--gold)}
-.kr .gifts li:nth-child(3n)::before{background:var(--violet)}
-.kr .gifts b{color:var(--text);font-weight:700}
-.kr .plus{margin-top:22px;font-size:18px;color:var(--gold);font-weight:700;max-width:34em}
-.kr .appmap img{display:block;width:100%;height:auto;aspect-ratio:780/1000;object-fit:cover;object-position:50% 11.5%;border-radius:18px;border:2px solid var(--line)}
-.kr .appmap figcaption{margin-top:10px;font-size:16px;color:var(--dim)}
+/* ---- layers ---- */
+.kr .layers{background:var(--ground);padding:clamp(88px,13vh,150px) 0 clamp(72px,10vh,120px)}
+.kr .lay-grid{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:clamp(24px,3vw,48px);margin-top:44px;align-items:start}
+.kr .lay-map{position:relative;height:clamp(420px,66vh,640px);border-radius:22px;background:#1a0c2b;border:1.5px solid var(--line);overflow:hidden}
+.kr .lay-map .inapp{--w:clamp(120px,11vw,160px);position:absolute;right:22px;bottom:-70px;z-index:2;transform:rotate(4deg)}
+.kr .inapp-cap{position:absolute;right:calc(22px + clamp(120px,11vw,160px) + 14px);bottom:22px;z-index:2;font:700 13px var(--body);color:var(--soft);background:rgb(26 12 43/.85);padding:4px 10px;border-radius:999px}
+.kr .chips{display:grid;gap:8px}
+.kr .chip{width:100%;display:flex;align-items:center;gap:12px;min-height:50px;padding:8px 14px;border-radius:14px;border:1.5px solid var(--line);background:#2b1545;color:var(--text);font:700 17px var(--body);cursor:pointer;text-align:left;transition:background-color .2s ease,border-color .2s ease,opacity .2s ease}
+.kr .chip .sw{flex:none;width:28px;height:14px;border-radius:4px}
+.kr .chip .tg{margin-left:auto;font:600 12.5px var(--body);color:var(--dim);letter-spacing:.04em;white-space:nowrap}
+.kr .chip[aria-pressed="false"]{background:transparent;opacity:.62}
+.kr .chip[aria-pressed="false"] .sw{filter:grayscale(1) brightness(.6)}
+.kr .chip.cur{border-color:var(--gold)}
+@media (hover:hover) and (pointer:fine){.kr .chip:hover{border-color:var(--gold)}}
+.kr .c-boxed .sw{background:var(--orange)}
+.kr .c-rings .sw{background:repeating-linear-gradient(90deg,var(--blue) 0 6px,transparent 6px 10px);height:4px}
+.kr .c-closure .sw{background:repeating-linear-gradient(90deg,var(--red) 0 8px,transparent 8px 12px);height:5px}
+.kr .c-lots .sw{width:18px;height:18px;border-radius:4px;background:#2f86c4;position:relative}
+.kr .c-lots .sw::after{content:"P";position:absolute;inset:0;display:grid;place-items:center;font:800 12px var(--body);color:#fff}
+.kr .c-wait .sw{background:linear-gradient(90deg,#8fe3b0 50%,#7fb8ff 50%)}
+.kr .c-sun .sw{width:18px;height:18px;border-radius:50%;background:var(--gold);box-shadow:0 0 0 3px rgb(245 200 66/.3)}
+.kr .c-sit .sw{width:16px;height:16px;border-radius:50%;background:var(--green);box-shadow:0 0 0 3px #1a0c2b,0 0 0 4.5px var(--green)}
+.kr .explain{margin-top:18px;min-height:150px;padding:18px 20px;border-radius:16px;background:var(--panel);border:1.5px solid var(--line)}
+.kr .explain h3{font:750 20px/1.2 var(--body)}
+.kr .explain h3 span{font-weight:500;color:var(--gold);font-size:16px}
+.kr .explain p{margin-top:8px;font-size:16.5px;color:var(--soft)}
+.kr .explain .sides{font-size:15px;color:var(--dim)}
+.kr .also{margin-top:16px;font-size:16px;color:var(--dim)}
+.kr .also b{color:var(--gold)}
+.kr .pinhint{position:absolute;left:14px;top:14px;z-index:2;display:inline-flex;align-items:center;gap:8px;padding:7px 14px 7px 10px;border-radius:999px;background:rgb(26 12 43/.9);border:1.5px solid var(--gold);color:var(--text);font:700 14.5px var(--body);pointer-events:none;transition:opacity .3s ease}
+.kr .pinhint svg{width:20px;height:20px;color:var(--gold)}
+.kr .pinhint.gone{opacity:0}
+.kr #kr-layMap{cursor:crosshair}
+.kr .ex-spot ul{display:grid;gap:8px;margin-top:10px}
+.kr .ex-spot li{position:relative;padding-left:22px;font-size:16.5px;color:var(--text)}
+.kr .ex-spot li::before{content:"";position:absolute;left:2px;top:.5em;width:10px;height:10px;border-radius:50%;background:var(--gold)}
+.kr .ex-spot li em{font-style:normal;color:var(--gold);font-size:14.5px}
+.kr .ex-spot .src{font-size:14px;color:var(--dim)}
 
 /* ---- the signal ---- */
-.kr .signal{position:relative;padding:clamp(96px,14vh,150px) 0 clamp(80px,12vh,130px);background:var(--deep);transition:background-color .8s ease}
-.kr .signal.dark{background:#07030d}
+.kr .signal{background:var(--deep);padding:clamp(88px,13vh,150px) 0 clamp(72px,10vh,120px);transition:background-color .8s ease}
+.kr .signal.dark{background:#08040e}
+.kr .sig-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,.85fr);gap:clamp(32px,5vw,80px);align-items:center}
 .kr .signal h2 span{display:block;color:var(--green)}
-.kr .signal .wrap{position:relative}
-.kr .demo{display:flex;align-items:center;flex-wrap:wrap;gap:14px 22px;margin-top:34px}
-.kr .bars{display:flex;align-items:flex-end;gap:4px;height:28px}
-.kr .bars i{width:8px;border-radius:2px;background:var(--green);transition:background-color .3s ease,opacity .3s ease}
-.kr .bars i:nth-child(1){height:25%}.kr .bars i:nth-child(2){height:50%}.kr .bars i:nth-child(3){height:75%}.kr .bars i:nth-child(4){height:100%}
-.kr .bars i.gone{background:var(--line);opacity:.5}
-.kr .sig{font:700 19px var(--body);min-width:12ch}
-.kr .sig em{font-style:normal;font-weight:400;color:var(--dim)}
-.kr .mini{display:block;width:100%;height:clamp(180px,26vh,260px);margin-top:28px}
-.kr .mini .streets{transition:transform 1.1s cubic-bezier(.5,0,.75,0),opacity 1.1s ease,filter .5s ease}
-.kr .signal.dark .mini .streets{transform:translateY(60px);opacity:0;filter:grayscale(1)}
-.kr .screens{list-style:none;padding:36px var(--gut) 0;display:grid;grid-template-columns:repeat(4,minmax(0,260px));gap:18px;justify-content:start}
-.kr .screens img{display:block;width:100%;height:auto;border-radius:14px}
-.kr .screens figcaption{margin-top:10px;font:700 17px var(--body)}
-.kr.kr-js .screens li{opacity:0;transform:translateY(46px);transition:opacity .6s ease,transform .7s cubic-bezier(.2,.8,.2,1)}
-.kr.kr-js .screens.arrived li{opacity:1;transform:none}
-.kr.kr-js .screens.arrived li:nth-child(2){transition-delay:.12s}.kr.kr-js .screens.arrived li:nth-child(3){transition-delay:.24s}.kr.kr-js .screens.arrived li:nth-child(4){transition-delay:.36s}
-.kr .proof{margin-top:22px;font-size:17px;color:var(--dim)}
+.kr .switchrow{display:flex;align-items:center;flex-wrap:wrap;gap:12px 20px;margin-top:34px}
+.kr .switch{display:inline-flex;align-items:center;gap:14px;min-height:60px;padding:8px 22px 8px 10px;border-radius:999px;border:2px solid var(--green);background:rgb(92 207 138/.12);color:var(--text);font:750 19px var(--body);cursor:pointer;transition:border-color .3s ease,background-color .3s ease}
+.kr .switch .tr{position:relative;width:62px;height:36px;border-radius:999px;background:var(--green);transition:background-color .3s ease}
+.kr .switch .th{position:absolute;top:4px;left:30px;width:28px;height:28px;border-radius:50%;background:#fff;box-shadow:0 2px 6px rgb(0 0 0/.35);transition:left .3s cubic-bezier(.3,1.4,.5,1)}
+.kr .switch[aria-checked="false"]{border-color:var(--red);background:rgb(255 122 133/.1)}
+.kr .switch[aria-checked="false"] .tr{background:#4a3a5e}
+.kr .switch[aria-checked="false"] .th{left:4px}
+.kr .sigsay{font:700 18px var(--body);color:var(--soft)}
+.kr .signal.dark .sigsay{color:var(--text)}
+.kr .facts{display:grid;gap:18px;margin-top:40px;max-width:36em}
+.kr .facts li{display:grid;grid-template-columns:auto 1fr;column-gap:16px;align-items:baseline}
+.kr .facts b{font:400 clamp(20px,1.8vw,26px) var(--disp);color:var(--gold);white-space:nowrap}
+.kr .facts span{font-size:16.5px;color:var(--soft)}
+.kr .meter{grid-column:2;display:block;height:8px;margin-top:8px;border-radius:4px;background:linear-gradient(90deg,var(--green) var(--p),#3a2560 var(--p))}
+.kr .sig-phone{display:flex;flex-direction:column;align-items:center}
+.kr .sig-stack{position:relative;--w:clamp(260px,22vw,330px);width:var(--w)}
+.kr .sp{display:none}.kr .sp.on{display:block}
+.kr .sp .phone{--w:inherit}
+.kr .sp .p-off{display:none}
+.kr .signal.dark .sp .p-on{display:none}.kr .signal.dark .sp .p-off{display:block}
+.kr .stamp{position:absolute;left:50%;bottom:-20px;z-index:3;transform:translateX(-50%) rotate(-6deg) scale(.6);opacity:0;padding:8px 16px;border:3px solid var(--red);border-radius:10px;background:rgb(20 6 14/.9);color:var(--red);font:400 15px var(--disp);text-transform:uppercase;white-space:nowrap;transition:opacity .25s ease,transform .35s cubic-bezier(.3,1.6,.5,1);pointer-events:none}
+.kr .signal.dark .stamp{opacity:1;transform:translateX(-50%) rotate(-6deg) scale(1)}
+.kr .tabs{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin-top:40px}
+.kr .tabs button{min-height:44px;padding:0 16px;border-radius:999px;border:1.5px solid var(--line);background:transparent;color:var(--soft);font:700 15.5px var(--body);cursor:pointer}
+.kr .tabs button[aria-pressed="true"]{background:var(--gold);border-color:var(--gold);color:var(--ink)}
+@media (hover:hover) and (pointer:fine){.kr .tabs button:hover{border-color:var(--gold)}}
+.kr .sig-phone .cap{margin-top:16px;font-size:15px;color:var(--dim);max-width:30em;text-align:center}
 
-/* ---- the dates: a strand thrown across the screen ---- */
-.kr .dates{padding:clamp(96px,14vh,150px) 0 clamp(80px,12vh,130px);background:var(--ground)}
-.kr .key{list-style:none;padding:0;display:flex;flex-wrap:wrap;gap:12px 30px;margin-top:26px;font:700 17px var(--body)}
-.kr .key li{display:inline-flex;align-items:center;gap:10px}
-.kr .strandbox{margin-top:30px;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:thin}
-.kr .strand{position:relative;margin-inline:var(--gut);min-width:calc(var(--hooks) * 52px);height:430px;touch-action:pan-x pan-y}
-.kr .cord{position:absolute;left:0;top:0;width:100%;height:120px;overflow:visible}
-.kr .hook{position:absolute;top:var(--y,40px);left:calc((var(--k) + .5) / var(--hooks) * 100%);display:flex;flex-direction:column;align-items:center;gap:8px;transform:translateX(-50%) rotate(var(--sway,0deg));transform-origin:50% 0}
-.kr .hook::before{content:"";position:absolute;left:50%;top:0;height:calc(100% - 20px);border-left:1.5px solid rgb(220 207 238/.4);z-index:-1}
-.kr .hook .dn{font:700 15px var(--body);color:var(--soft);white-space:nowrap;margin:-30px 0 6px;background:var(--ground);padding:0 3px}
-.kr .bead{position:relative;display:block;width:34px;height:34px;padding:0;border-radius:50%;border:0;background:transparent;cursor:pointer;flex:none;touch-action:manipulation;transition:transform .25s cubic-bezier(.3,1.6,.5,1)}
-.kr .bead::before{content:"";position:absolute;inset:0;border-radius:50%}
-.kr .bead::after{content:"";position:absolute}
-.kr .bead.c::before{background:var(--green);box-shadow:inset -4px -5px 0 rgb(0 0 0/.18)}
-.kr .bead.c::after{left:27%;top:28%;width:44%;height:24%;border-left:3px solid var(--deep);border-bottom:3px solid var(--deep);transform:rotate(-45deg)}
-.kr .bead.e::before{border:4px solid var(--gold);background:rgb(245 200 66/.12)}
-.kr .bead.route::before{border-radius:6px;transform:rotate(45deg) scale(.86)}
-.kr .bead.e.route::before{background:rgb(157 107 255/.45)}
-.kr button.bead.sel{transform:scale(1.25)}
-.kr button.bead.sel::before{outline:3px solid var(--text);outline-offset:3px}
-@media (hover:hover) and (pointer:fine){.kr button.bead:hover{transform:scale(1.15)}}
-.kr .key .bead{width:26px;height:26px;cursor:default}
-.kr .catch{margin-top:10px;min-height:150px;max-width:44em;font-size:18px;color:var(--soft)}
-.kr .catch h3{font:700 clamp(22px,1.8vw,28px)/1.2 var(--body);color:var(--text)}
-.kr .catch p + p{margin-top:4px}
-.kr .catch .route{color:var(--gold);font-weight:700}
-.kr .catch.drop{animation:kr-drop .45s cubic-bezier(.2,.9,.3,1.3)}
-@keyframes kr-drop{from{transform:translateY(-26px);opacity:0}to{transform:none;opacity:1}}
-.kr .check{margin-top:18px;font-size:17px;color:var(--dim)}
+/* ---- the day ---- */
+.kr .day{background:var(--ground);padding:clamp(88px,13vh,150px) 0 clamp(72px,10vh,120px)}
+.kr .bento{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:18px;margin-top:44px;grid-auto-flow:dense}
+.kr .tile{position:relative;overflow:hidden;border-radius:22px;background:var(--panel);border:1.5px solid var(--line);padding:24px 24px 0;display:flex;flex-direction:column;min-height:400px}
+.kr .tile h3{font:400 clamp(20px,1.6vw,25px)/1.1 var(--disp);text-transform:uppercase}
+.kr .tile p{font-size:16px;color:var(--soft);margin-top:10px}
+.kr .tile .phone.peek{--w:min(230px,78%);margin:22px auto -40%;transform:rotate(-3deg);transform-origin:50% 0}
+.kr .tile:nth-child(odd) .phone.peek{transform:rotate(3deg)}
+.kr .t-bingo{grid-column:span 2;grid-row:span 2;background:linear-gradient(180deg,#3b1d63,#2a1347);padding-bottom:24px}
+.kr .bingo{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:24px;max-width:540px}
+.kr .bingo .cell{position:relative;aspect-ratio:1;display:grid;place-items:center;text-align:center;padding:8px;border-radius:14px;background:#fffdf6;color:#1b1206;font:750 clamp(13px,1.5vw,21px)/1.15 var(--body);hyphens:auto;cursor:pointer;transition:background-color .15s ease,transform .2s cubic-bezier(.3,1.6,.5,1);box-shadow:0 3px 0 #c9b98a}
+.kr .bingo .cell input{position:absolute;opacity:0;inset:0;margin:0;cursor:pointer}
+.kr .bingo .cell:has(input:checked){background:var(--gold);transform:scale(.96)}
+.kr .bingo .cell:has(input:checked)::after{content:"";position:absolute;right:10px;top:9px;width:14px;height:8px;border-left:3px solid #1b1206;border-bottom:3px solid #1b1206;transform:rotate(-45deg)}
+.kr .bingo .cell:has(input:focus-visible){outline:3px solid var(--text);outline-offset:3px}
+.kr .bingo .cell.win{animation:kr-win .6s cubic-bezier(.3,1.6,.5,1)}
+@keyframes kr-win{40%{transform:scale(1.08) rotate(-3deg)}}
+.kr .bstat{margin-top:18px;font:750 20px var(--body);color:var(--text)}
+.kr .bstat.won{color:var(--gold);font-family:var(--disp);font-weight:400;text-transform:uppercase;font-size:28px}
+.kr .t-bingo .btn{margin-top:14px;align-self:flex-start}
+.kr .burst{position:absolute;inset:0;pointer-events:none;overflow:hidden}
+.kr .burst i{position:absolute;width:14px;height:14px;border-radius:50%;animation:kr-fly 1.3s cubic-bezier(.2,.7,.4,1) forwards}
+@keyframes kr-fly{to{transform:translate(var(--dx),var(--dy));opacity:0}}
+.kr .t-live{grid-column:span 2;display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);column-gap:20px;padding-bottom:0}
+.kr .t-live .tx{padding-bottom:22px}
+.kr .t-live .phone.peek{margin:0 auto -30%;align-self:end}
+.kr .t-live .flag{display:inline-block;margin-top:14px;padding:6px 12px;border-radius:999px;background:rgb(245 200 66/.14);color:var(--gold);font-weight:700;font-size:15px}
+.kr .t-live .demo{font-size:14.5px;color:var(--dim)}
+.kr .badge{position:absolute;left:50%;top:-12px;z-index:2;transform:translateX(-50%);padding:3px 10px;border-radius:999px;background:#1b1206;color:var(--gold);font:800 12px var(--body);letter-spacing:.08em;text-transform:uppercase;white-space:nowrap;box-shadow:0 0 0 2px var(--gold)}
+.kr .t-biz{grid-column:span 2}
+.kr .biz{display:flex;align-items:flex-start;gap:18px;margin-top:20px}
+.kr .biz .phone.peek{--w:200px;margin:0 0 -50px;transform:rotate(-3deg)}
+.kr .biz .card{flex:1;min-width:0;margin-top:22px;transform:rotate(2deg);filter:drop-shadow(0 18px 30px rgb(0 0 0/.45))}
+.kr .biz .card svg{display:block;width:100%;height:auto}
+.kr .more{margin-top:28px;font-size:16.5px;color:var(--dim);max-width:60em}
+
+/* ---- the dates ---- */
+.kr .dates{background:var(--night);padding:clamp(88px,13vh,150px) 0 clamp(72px,10vh,120px)}
+.kr .dates .lead b{font-weight:750}.kr .dates .lead b.c{color:var(--green)}.kr .dates .lead b.e{color:var(--gold)}
+.kr .cal-grid{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:clamp(24px,3vw,48px);margin-top:40px;align-items:start}
+.kr .key{display:flex;flex-wrap:wrap;gap:10px 26px;font:700 15.5px var(--body);color:var(--soft);margin-bottom:18px}
+.kr .key li{display:inline-flex;align-items:center;gap:9px}
+.kr .bead{display:inline-block;width:16px;height:16px;border-radius:50%;position:relative;flex:none}
+.kr .bead.c{background:var(--green);box-shadow:inset -2px -3px 0 rgb(0 0 0/.18)}
+.kr .bead.c::after{content:"";position:absolute;left:26%;top:27%;width:44%;height:24%;border-left:2px solid #12301f;border-bottom:2px solid #12301f;transform:rotate(-45deg)}
+.kr .bead.e{border:3px solid var(--gold);background:rgb(245 200 66/.1)}
+.kr .bead.rt{border-radius:4px;transform:rotate(45deg) scale(.88)}
+.kr .bead.e.rt{background:rgb(157 107 255/.55)}
+.kr .bead.c.rt::after{transform:rotate(-90deg)}
+.kr .key .bead{width:20px;height:20px}
+.kr .dow{display:grid;grid-template-columns:repeat(7,1fr);gap:6px;font:700 13px var(--body);letter-spacing:.08em;text-transform:uppercase;color:var(--dim);text-align:center;margin-bottom:6px}
+.kr .weeks{display:grid;grid-template-columns:repeat(7,1fr);gap:6px}
+.kr .dc{position:relative;min-height:74px;border-radius:10px;padding:6px 7px;display:flex;flex-direction:column;align-items:flex-start;gap:4px;background:#1d0f30;border:1.5px solid transparent;color:var(--dim);font:inherit;text-align:left}
+.kr .dc.out{background:transparent;opacity:.4}
+.kr .dc .n{font:700 14px var(--body);color:var(--dim)}
+.kr .dc .n em{font-style:normal;color:var(--gold);margin-right:4px;text-transform:uppercase;font-size:12px;letter-spacing:.06em}
+.kr .dc.has{background:#2c1748;cursor:pointer;color:var(--text)}
+.kr .dc.has .n{color:var(--text)}
+.kr .dc .bb{display:flex;flex-wrap:wrap;gap:4px}
+.kr .dc .ft{position:absolute;right:6px;top:6px;font:800 10.5px var(--body);letter-spacing:.05em;text-transform:uppercase;color:var(--ink);background:var(--gold);padding:1px 5px;border-radius:4px}
+.kr .dc.fat{border-color:rgb(245 200 66/.6)}
+.kr .dc.sel{border-color:var(--text);background:#3d2163;box-shadow:0 0 0 3px rgb(246 240 228/.15)}
+@media (hover:hover) and (pointer:fine){.kr .dc.has:hover{border-color:var(--gold)}}
+.kr .catch{min-height:260px;padding:22px;border-radius:18px;background:var(--panel);border:1.5px solid var(--line)}
+.kr .catch h3{font:750 21px/1.25 var(--body);display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+.kr .fatb{font:800 12px var(--body);letter-spacing:.06em;text-transform:uppercase;background:var(--gold);color:var(--ink);padding:3px 8px;border-radius:6px}
+.kr .catch ul{display:grid;gap:16px;margin-top:16px}
+.kr .catch li{padding-top:14px;border-top:1px solid var(--line)}
+.kr .catch .pn{font:750 18px/1.3 var(--body);color:var(--text)}
+.kr .lbl{display:inline-block;margin-right:10px;padding:1px 9px;border-radius:999px;font:750 13px/1.6 var(--body);vertical-align:2px}
+.kr .lbl.c{background:var(--green);color:#0f2a1a}
+.kr .lbl.e{border:2px dashed var(--gold);color:var(--gold);line-height:1.4}
+.kr .catch .pw{margin-top:4px;font-size:16px;color:var(--soft)}
+.kr .catch .ph{margin-top:4px;font-size:15.5px;color:var(--dim)}
+.kr .catch .pr{margin-top:6px;font-size:15.5px;font-weight:700;color:var(--gold)}
+.kr .catch.drop .cd:not([hidden]){animation:kr-drop .4s cubic-bezier(.2,.9,.3,1.3)}
+@keyframes kr-drop{from{transform:translateY(-14px);opacity:0}}
+.kr .check{margin-top:28px;font-size:16px;color:var(--dim);max-width:60em}
+
+/* ---- built ---- */
+.kr .built{background:var(--ground);padding:clamp(88px,13vh,150px) 0 clamp(64px,9vh,110px)}
+.kr .stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px;margin-top:44px}
+.kr .stats li{padding:24px;border-radius:18px;background:var(--panel);border:1.5px solid var(--line);display:flex;flex-direction:column}
+.kr .stats b{font:400 clamp(44px,4.4vw,72px)/1 var(--disp);color:var(--gold)}
+.kr .stats li:nth-child(3n+2) b{color:var(--green)}
+.kr .stats li:nth-child(3n) b{color:#c4a6ff}
+.kr .stats .u{font:750 15px var(--body);letter-spacing:.1em;text-transform:uppercase;color:var(--text);margin-top:8px}
+.kr .stats span:not(.u){font-size:16px;color:var(--soft);margin-top:10px}
+.kr .wont{margin-top:44px}
+.kr .wont h3{font:400 clamp(22px,2vw,30px) var(--disp);text-transform:uppercase}
+.kr .wont ul{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 28px;margin-top:16px;max-width:64em}
+.kr .wont li{position:relative;padding-left:34px;font-size:17px;color:var(--soft)}
+.kr .wont li::before{content:"";position:absolute;left:0;top:.2em;width:22px;height:22px;border-radius:50%;border:2.5px solid var(--red)}
+.kr .wont li::after{content:"";position:absolute;left:4px;top:calc(.2em + 9.5px);width:14px;height:2.5px;background:var(--red);transform:rotate(-45deg)}
 
 /* ---- close ---- */
-.kr .close{padding:clamp(90px,12vh,130px) 0 calc(var(--strip) + 64px);background:var(--night)}
+.kr .close{padding:clamp(80px,12vh,130px) 0 calc(var(--strip) + 64px);background:var(--night)}
 .kr .cmd{display:flex;align-items:center;justify-content:space-between;gap:12px;max-width:700px;margin-top:30px;padding:6px 8px 6px 18px;background:var(--deep);border:1px solid var(--line);border-radius:12px}
 .kr .cmd code{font-size:15.5px;color:var(--text);overflow-wrap:anywhere}
 .kr .cmd code::before{content:"> ";color:var(--dim)}
 .kr .cmd button{flex:none;min-height:44px;min-width:66px;padding:0 14px;border-radius:999px;border:1.5px solid var(--dim);background:transparent;color:var(--soft);font:700 15px var(--body);cursor:pointer}
-.kr .cmd button:active{transform:scale(.95);border-color:var(--gold);color:var(--gold)}
 @media (hover:hover) and (pointer:fine){.kr .cmd button:hover{border-color:var(--gold);color:var(--gold)}}
-.kr .then{margin-top:12px;font-size:18px;color:var(--soft)}
+.kr .then{margin-top:14px;font-size:17.5px;color:var(--soft);max-width:44em}
 .kr .then code{font-size:15.5px;color:var(--text)}
-.kr .jcap{margin-top:34px;font-size:17px;color:var(--dim)}
-.kr .json{margin-top:8px;max-width:700px;padding:12px 16px;background:var(--deep);border:1px solid var(--line);border-radius:12px;font:400 13.5px/1.55 var(--mono);color:var(--soft);white-space:pre-wrap;overflow-wrap:anywhere}
 .kr .close .row{margin-top:30px}
-.kr .lic{margin-top:30px;font-size:16px;color:var(--dim);max-width:44em}
+.kr .lic{margin-top:30px;font-size:15.5px;color:var(--dim);max-width:48em}
 
 /* ---- narrower screens ---- */
+@media (max-width:1100px){
+.kr .bento{grid-template-columns:repeat(2,minmax(0,1fr))}
+.kr .t-bingo{grid-row:auto}
+.kr .bingo{margin-inline:auto;width:100%}
+.kr .t-live,.kr .t-biz{grid-column:span 2}
+}
 @media (max-width:900px){
-.kr .stand .wrap{grid-template-columns:minmax(0,1fr)}
-.kr .appmap{max-width:380px}
-.kr .screens{grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:min(280px,76vw);overflow-x:auto;scroll-snap-type:x mandatory;padding-bottom:10px;overscroll-behavior-x:contain}
-.kr .screens li{scroll-snap-align:start}
+.kr .hero-in{grid-template-columns:minmax(0,1fr);min-height:0;padding-top:28px;padding-bottom:0;gap:8px}
+.kr .fan{height:clamp(330px,52vh,460px);min-height:0;margin-top:8px}
+.kr .fan .f2{--w:clamp(190px,46vw,250px);transform:translate(-50%,-44%)}
+.kr .fan .f1{--w:clamp(160px,38vw,210px);transform:translate(-108%,-40%) rotate(-9deg)}
+.kr .fan .f3{--w:clamp(160px,38vw,210px);transform:translate(8%,-38%) rotate(8deg)}
+.kr .roll-grid,.kr .lay-grid,.kr .sig-grid,.kr .cal-grid{grid-template-columns:minmax(0,1fr)}
+.kr .stagebox{top:0;z-index:5;background:var(--night);padding-top:8px;margin-inline:calc(var(--gut) * -1);padding-inline:var(--gut);padding-bottom:10px;box-shadow:0 14px 18px -12px rgb(0 0 0/.6)}
+.kr .stage{height:clamp(200px,31svh,340px)}
+.kr .readout{min-height:0}
+.kr .readout .step{display:none}
+.kr .readout .now{font-size:clamp(18px,4.8vw,24px);margin-top:0}
+.kr .readout .note{font-size:15px;margin-top:4px}
+.kr .lay-map{height:clamp(340px,60svh,520px)}
+.kr .sig-phone{margin-top:16px}
+.kr .stats{grid-template-columns:repeat(2,minmax(0,1fr))}
+.kr .wont ul{grid-template-columns:minmax(0,1fr)}
 }
-@media (max-width:720px){
-.kr .phrase{top:64px!important}
-.kr .hero{height:calc(100svh - var(--kr-top,0px));min-height:0}
-.kr .hero .band{flex:1 1 0;min-height:72px}
-.kr .hero .copy{position:relative;left:auto;bottom:auto;width:auto;margin:0 var(--gut) calc(var(--strip) + 18px);padding-top:6px}
-.kr .hero .top{justify-content:space-between;padding-top:10px}
-.kr .stage{height:calc(100svh - 0px)}
-.kr .phrase{font-size:clamp(24px,7.4vw,34px)}
-.kr .readout{bottom:calc(var(--strip) + 12px)}
-.kr .credit{display:none}
-.kr .pace{font-size:15px}
-.kr .strand{height:400px}
-}
-@media (max-width:520px){
+@media (max-width:620px){
 .kr{font-size:17px}
-.kr .h-hero{font-size:clamp(32px,10vw,46px)}
-.kr .hero .copy p{font-size:17px;line-height:1.5}
-.kr .hero .copy .btn{margin-top:12px}
-.kr .hero .copy .hint{font-size:16px;margin-top:8px}
-.kr .lead{font-size:17px}
-.kr .btn{padding:0 20px;font-size:17px}
-.kr .miles{font-size:19px}
-.kr .note{font-size:16px;padding:10px 12px}
+.kr .hero-in{display:flex;flex-direction:column;align-items:stretch;padding-top:20px;padding-bottom:28px}
+.kr .hero-copy{display:contents}
+.kr .wm{order:1}.kr .hero h2{order:2}.kr .hero .lead{order:3}.kr .ctas{order:4}.kr .status{order:5}.kr .fan{order:6}
+.kr .fan{height:clamp(220px,34svh,300px);margin:18px calc(var(--gut) * -1) 0;overflow:hidden;-webkit-mask-image:linear-gradient(#000 70%,transparent);mask-image:linear-gradient(#000 70%,transparent)}
+.kr .fan .phone{top:16px}
+.kr .fan .f2{--w:min(46vw,200px);transform:translate(-50%,0)}
+.kr .fan .f1{--w:min(38vw,165px);transform:translate(-112%,22px) rotate(-8deg)}
+.kr .fan .f3{--w:min(38vw,165px);transform:translate(12%,26px) rotate(8deg)}
+.kr .hero h2{font-size:clamp(34px,10.4vw,46px)}
+.kr .wm{margin-bottom:16px;font-size:16px}
+.kr .lead{font-size:17px;margin-top:16px}
+.kr .ctas{margin-top:20px;gap:10px;flex-wrap:nowrap}
+.kr .ctas .btn{padding:0 16px;font-size:16px;min-height:50px}
+.kr .ctas .btn svg{width:16px;height:16px}
+.kr .btn{padding:0 20px;font-size:17px;min-height:50px}
+.kr .status{font-size:15px;margin-top:14px}
+.kr .roll,.kr .layers,.kr .signal,.kr .day,.kr .dates,.kr .built{padding-top:72px;padding-bottom:64px}
+.kr .roll-grid,.kr .lay-grid,.kr .bento,.kr .cal-grid{margin-top:28px}
+.kr .json{font-size:12.5px;padding:8px 4px 10px}
+.kr .json li{padding-left:26px}
+.kr .json li::before{width:16px;font-size:11px;left:2px}
+.kr .json .leg{margin-left:6px}
+.kr .json .ln{padding:7px 4px;min-height:38px}
+.kr .json .len{display:none}
+.kr .edit select{font-size:12.5px;margin:2px 4px}
+.kr .file .tag{display:none}
+.kr .try,.kr .edited,.kr .pace,.kr .whole{margin-inline:12px;font-size:15px}
+.kr .deck{gap:10px}
+.kr .play{width:50px;height:50px}
+.kr .deck .mi{font-size:16px}
+.kr .lay-map .inapp{display:none}
+.kr .lay-map{height:clamp(270px,46svh,380px)}
+.kr .inapp-cap{display:none}
+.kr .chips{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.kr .chip{min-height:48px;padding:6px 10px;font-size:14.5px;gap:8px;line-height:1.2}
+.kr .chip .sw{width:16px}
+.kr .chip .tg{display:none}
+.kr .explain{padding:16px;min-height:0}
+.kr .explain h3{font-size:18px}
+.kr .explain p{font-size:15.5px}
+.kr .facts li{grid-template-columns:minmax(0,1fr)}
+.kr .meter{grid-column:1}
+.kr .bento{grid-template-columns:minmax(0,1fr);gap:14px}
+.kr .t-live,.kr .t-biz{grid-column:auto}
+.kr .t-live{display:flex}
+.kr .t-live .demo{margin:10px 0 0}
+.kr .t-live .phone.peek{order:3;margin:6px auto -40%}
+.kr .tile{min-height:0;padding:20px 20px 0}
+.kr .tile .phone.peek{--w:min(220px,70%)}
+.kr .t-bingo{padding-bottom:20px;grid-column:auto}
+.kr .biz{flex-direction:column;align-items:stretch}
+.kr .biz .card{order:-1;margin-top:0;transform:none}
+.kr .biz .phone.peek{--w:min(210px,66%);margin:6px auto -40%}
+.kr .weeks,.kr .dow{gap:3px}
+.kr .dc{min-height:60px;padding:4px;border-radius:7px}
+.kr .dc .n{font-size:12.5px}
+.kr .dc .n em{display:block;font-size:10px;margin:0}
+.kr .dc .bb{gap:2px}
+.kr .dc .bead{width:12px;height:12px}
+.kr .dc .bead.e{border-width:2px}
+.kr .dc .bead.c::after{display:none}
+.kr .dc .ft{position:static;font-size:8.5px;padding:0 3px}
+.kr .dow{font-size:10.5px;letter-spacing:.02em}
+.kr .catch{padding:18px}
+.kr .stats{grid-template-columns:minmax(0,1fr);gap:12px}
+.kr .stats li{padding:18px}
+.kr .stats b{font-size:44px}
 }
-@media (max-width:720px) and (max-height:740px){
-.kr .h-hero{font-size:clamp(30px,9vw,38px)}
-.kr .hero .copy small{display:none}
-.kr .hero .top{padding-top:4px}
-}
-@media (max-width:360px){.kr{--gut:16px}.kr .hero .wm{font-size:14px}.kr .hero .top{gap:16px}.kr .btn{padding:0 14px;font-size:16px}}
+@media (max-width:360px){.kr .ctas{flex-wrap:wrap}.kr{--gut:16px}.kr .btn{padding:0 14px;font-size:16px}.kr .chips{grid-template-columns:minmax(0,1fr)}}
 
 /* ---- Lab fit: the page's colours on the Lab chrome; the folded wall label docks in the plate's strip ---- */
 html:has(#kr) body{background:#241038}
@@ -447,6 +837,9 @@ html:has(#kr) .hatch,html:has(#kr) details.label,html:has(#kr) details.plate{
   --line:color-mix(in srgb,#f6f0e4 22%,transparent);
   --line-accent:color-mix(in srgb,#f5c842 45%,transparent);
 }
+/* the back pill steps out of the way while the visitor reads down the page, and comes back on the way up */
+html:has(#kr) .hatch{transition:transform .3s ease,opacity .3s ease}
+html.kr-down .hatch:not(:focus-visible){transform:translateY(-160%);opacity:0}
 @media (min-width:721px){
   html:has(#kr) details.label{left:auto;right:var(--space-4);z-index:21}
   html:has(#kr) details.label:not([open]){bottom:.4rem;right:3.75rem}
