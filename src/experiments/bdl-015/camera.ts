@@ -27,6 +27,10 @@ export interface Body {
   tag?: string; name?: string; sub?: string;
   /** see-through (a body leaving or arriving) */
   alpha?: number;
+  /** where each message ends, in tokens: a thin seam across the column per message, so it reads as a stack of them */
+  cuts?: number[];
+  /** no rising haze over the crown: the hero keeps still, so its column reads as a measure, not a lamp */
+  calm?: boolean;
 }
 export interface Geometry { top: number; base: number }
 export interface Extra { x: number; y: number; r: number; color: string; alpha: number }
@@ -161,10 +165,15 @@ export function makeCamera(canvas: HTMLCanvasElement, opts: { phone?: () => bool
       c.fillStyle = trail; c.fillRect(x - w / 2, sy, w, Math.min(140, base - sy));
       c.fillStyle = 'rgba(255,252,240,0.95)'; c.fillRect(x - w / 2, sy - 1.5, w, 3);
     }
+    // one seam per message: the column is the messages, stacked
+    if (b.cuts?.length) {
+      c.fillStyle = 'rgba(11,9,18,0.62)';
+      for (const k of b.cuts) { if (k >= b.ctx - 1500) continue; c.fillRect(x - w / 2, Math.round(yOf(k)) - 1, w, 2); }
+    }
     if (b.flash) { c.fillStyle = `rgba(255,250,236,${b.flash})`; c.fillRect(x - w / 2, level, w, base - level); }
     c.restore();
     // haze over a body past the line: thermals rising off its crown
-    if (b.ctx > LINE && front < 1) {
+    if (b.ctx > LINE && front < 1 && !b.calm) {
       c.save();
       c.globalAlpha = alpha * (1 - front);
       for (let i = 0; i < 4; i++) {
@@ -247,7 +256,7 @@ export function makeCamera(canvas: HTMLCanvasElement, opts: { phone?: () => bool
         const bx = W - 30;
         for (let k = 0; k < 8; k++) { c.fillStyle = WARM[k]!; c.fillRect(bx, yOf((k + 1) * BAND), 9, yOf(k * BAND) - yOf((k + 1) * BAND)); }
         c.font = `${Math.round(fs * 0.78)}px ${PX}`; c.textAlign = 'right'; c.textBaseline = 'middle'; c.fillStyle = '#c6bdd4';
-        c.fillText('400k tokens', bx - 8, yOf(SCALE)); c.fillText('0', bx - 8, base);
+        c.fillText('400k tokens', bx - 8, yOf(SCALE)); c.fillText('200k', bx - 8, yOf(200_000)); c.fillText('100k', bx - 8, yOf(100_000)); c.fillText('0', bx - 8, base);
         c.fillStyle = NIGHT_SCENE.line; c.fillText(o.lineLabel ?? '300k line', bx - 8, lineY - 14);
       }
       // the sensor's grain: a slow loop over three tiles

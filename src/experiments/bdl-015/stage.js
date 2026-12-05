@@ -8,11 +8,11 @@
  *   cold   the same session left idle: the cold front climbs, the band's cooling row offers Keep warm, Hand off and
  *          Let it cool, and a message sent cold re-ignites the column
  *   fleet  the hot session pulled apart into a manager and three workers, then their demo afternoon on one camera
- * Plus the feature printer, the copy buttons, the optional sound, and the back pill stepping aside on the way down.
+ * Plus the feature printer, the copy buttons and the optional sound.
  */
 import { makeCamera } from './camera';
 import { makeSound } from './sound';
-import { SESSION, LAST, NEXT, OPUS, SESSIONS, END, CHOICE_AT, AFTER, KEEP_WARM, frameAt, idleAt, eventsOf, pathNext, ctxAt, who, tok, usd, atCall, spendCurve, restText } from './model';
+import { SESSION, LAST, NEXT, OPUS, SESSIONS, END, CHOICE_AT, AFTER, KEEP_WARM, frameAt, eventsOf, pathNext, ctxAt, who, tok, usd, atCall, spendCurve, restText } from './model';
 import { nextCallCost, handoffCost } from './tare/format.js';
 import { LIST_PRICES } from './tare/prices.js';
 import { LINE, MINUTE, warmthOf } from './tare/scale.js';
@@ -22,8 +22,8 @@ const ease = (x) => 1 - (1 - Math.min(1, Math.max(0, x))) ** 3;
 const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
 const lerp = (a, b, e) => a + (b - a) * e;
 const reread = (ctx) => nextCallCost(LIST_PRICES, OPUS, ctx, '1h').warm;
-const usd3 = (n) => `$${n.toFixed(3)}`;
 const N = SESSION.length;
+const CUTS = SESSION.map((c) => c.ctx);
 const esc = (s) => s.replace(/[&<>]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[ch]);
 
 export function mount() {
@@ -93,13 +93,17 @@ export function mount() {
       const H = heroEl.clientHeight, hr = heroEl.getBoundingClientRect();
       const read = heroEl.querySelector('.hread').getBoundingClientRect(), ctl = heroEl.querySelector('.hctl').getBoundingClientRect();
       cam.setGeometry({ top: (read.bottom - hr.top + 56) / H, base: (ctl.top - hr.top - 34) / H });
-    } else cam.setGeometry({ top: 0.12, base: 0.7 });
+    } else {
+      // the column's name sits under its floor: keep both clear of the control row on a short screen
+      const H = heroEl.clientHeight, ctl = heroEl.querySelector('.hctl').getBoundingClientRect().top - heroEl.getBoundingClientRect().top;
+      cam.setGeometry({ top: 0.12, base: Math.min(0.7, (ctl - 44) / H) });
+    }
   };
   const heroText = () => {
     const a = atCall(n);
-    setText($('tr-price'), usd3(a.next.warm));
+    setText($('tr-price'), usd(a.next.warm));
     setText($('tr-detail'), n === 0 ? 'nothing to re-read yet: send the first message'
-      : a.over ? `re-reads all ${tok(a.ctx)} tokens, past Tare's 300k line` : `re-reads all ${tok(a.ctx)} tokens; ${tok(LINE - a.ctx)} to Tare's 300k line`);
+      : a.over ? `just to re-read all ${tok(a.ctx)} tokens, before any new text. Past Tare's 300k line.` : `just to re-read all ${tok(a.ctx)} tokens, before any new text. ${tok(LINE - a.ctx)} to Tare's 300k line.`);
     pourIn.setAttribute('aria-valuetext', `${n} message${n === 1 ? '' : 's'}, ${tok(a.ctx)} tokens`);
     $('tr-scene').setAttribute('aria-label', `A thermal camera: one demo conversation at ${tok(a.ctx)} tokens${a.over ? ', glowing white past Tare\'s 300k line' : ''}.`);
     meterSync();
@@ -152,8 +156,8 @@ export function mount() {
     if (Math.abs(target - shown) < 300) shown = target;
     const o = col();
     const land = landT > 0 && t - landT < 0.6 ? 1 - (t - landT) / 0.6 : 0;
-    const body = { x: o.x, w: o.w, ctx: shown, tag: shown > 500 ? `${tok(shown)} tokens` : '', name: n ? 'one conversation' : '',
-      scan: replaying ? -1 : scanOf(shown, t, 0), flare: Math.max(land, replaying ? 0 : bloom(shown, t, 0)) };
+    const body = { x: o.x, w: o.w, ctx: shown, tag: shown > 500 ? `${tok(shown)} tokens` : '', name: n ? `one conversation, ${n} message${n === 1 ? '' : 's'}` : '',
+      scan: replaying ? -1 : scanOf(shown, t, 0), flare: Math.max(land, replaying ? 0 : bloom(shown, t, 0)) * 0.6, cuts: CUTS, calm: true };
     cam.draw([body], t, { spot, scaleBar: true, fs: phone.matches ? 19 : 23, lineLabel: phone.matches ? '300k line' : '300k: Tare\'s line' });
     const beat = Math.floor(t / PERIOD);
     if (!replaying && beat !== heroScene.beat) { heroScene.beat = beat; if (loudest() === heroScene && n) sound.tick(); }
@@ -163,12 +167,18 @@ export function mount() {
   new ResizeObserver(() => { cam.size(); layout(); placeHint(); heroScene.draw(); }).observe(heroEl);
 
   /* ======================= 2. what Tare draws in Claude Code ======================= */
-  const band = $('tr-band'), bacts = $('tr-bacts'), gauge = $('tr-gauge'), bres = $('tr-bres');
+  const band = $('tr-band'), bacts = $('tr-bacts'), gauge = $('tr-gauge'), bres = $('tr-bres'), back = $('tr-b-back');
   let after = null; // null, 'handoff', 'compact', 'hide'
-  const statusSegs = [...root.querySelectorAll('#tr-status .seg')];
+  // the status line, each segment numbered by what it is (as the callouts are), so one that is missing takes its number along
+  const SEG_N = { ctx: 3, call: 4, session: 5, cache: 6 };
+  const segKind = (p) => (p.includes(' ctx') ? 'ctx' : p.endsWith('/call') ? 'call' : p.startsWith('session') ? 'session' : 'cache');
+  const status = $('tr-status'), callouts = [...root.querySelectorAll('.calls .call[data-k]')];
   const setStatus = (text) => {
-    const parts = text ? text.split(' · ') : ['no calls yet'];
-    statusSegs.forEach((el, i) => { setText(el, parts[i] ?? ''); el.hidden = !parts[i]; el.nextElementSibling && (el.nextElementSibling.hidden = !parts[i + 1]); });
+    const parts = text ? text.split(' · ') : [];
+    const html = parts.map((p) => `<span class="seg" data-n="${SEG_N[segKind(p)]}">${esc(p)}</span>`).join('<span class="dot"> · </span>') || 'no calls yet';
+    if (status.dataset.text !== text) { status.innerHTML = html; status.dataset.text = text; }
+    const kinds = new Set(parts.map(segKind));
+    callouts.forEach((el) => el.classList.toggle('off', parts.length > 0 && !kinds.has(el.dataset.k)));
   };
   const fresh = (ctx, extraCost) => {
     // a session after the button: its status in Tare's format, the handoff or compaction priced into the session
@@ -182,31 +192,32 @@ export function mount() {
     band.classList.toggle('rest', !alarm);
     bacts.hidden = !alarm;
     gauge.hidden = alarm;
+    back.hidden = !after;
+    setText(back, `Undo: back to ${tok(a.ctx)}`);
     $('tr-gfill').style.width = `${Math.min(100, (ctx / 400e3) * 100)}%`;
     setText($('tr-btxt'), alarm ? `${tok(ctx)} · ${tok(ctx - LINE)} past the line` : n === 0 ? `0 of ${tok(LINE)}` : restText(ctx, undefined));
     if (alarm) setText($('tr-b-ho'), `Hand off · ${usd(a.handoff)}`);
     setText($('tr-beside'), n === 0 ? 'next $0.00' : `cache 1h · next ${usd(reread(ctx))}`);
     if (after === 'handoff') setStatus(fresh(ctx, a.handoff));
-    else if (after === 'compact') setStatus(fresh(ctx, 0));
+    else if (after === 'compact') setStatus(`${tok(ctx)} ctx · ${a.status.split(' · ')[1]} · session ${usd(a.call?.session ?? 0)} · cache 1h`);
     else setStatus(a.status);
     // the ledger: the last calls up to this one
     const rows = $('tr-rows');
     const calls = SESSION.slice(Math.max(0, n - 7), n).reverse();
     const html = calls.map((c, i) => `<li${i === 0 && n === a.n && landT > 0 ? ' class="new"' : ''}><b>#${c.n}</b> read ${tok(c.read)} · wrote ${tok(c.wrote)}<span>${usd(c.cost)}</span></li>`).join('') || '<li>No calls yet.</li>';
     if (rows.dataset.n !== String(n)) { rows.innerHTML = html; rows.dataset.n = String(n); }
-    if (!after) bres.innerHTML = a.over ? 'Past the line Tare swaps its gauge for one alarm row. Press <b>Hand off</b>, <b>Compact</b> or <b>Hide</b>.' : n === 0 ? '' : `Under the line the band is a gauge: ${tok(LINE - a.ctx)} to go.`;
+    if (!after) bres.innerHTML = a.over ? 'Past the line, Tare swaps its gauge for this row of buttons. Press <b>Hand off</b>, <b>Compact</b> or <b>Hide</b>.' : n === 0 ? '' : `Under the line the band is a gauge: ${tok(LINE - a.ctx)} to go.`;
   }
-  const undo = '<button type="button" id="tr-bundo">Put it back</button>';
   const doBand = (what) => {
     const a = atCall(n);
     after = what;
-    if (what === 'handoff') bres.innerHTML = `<b>Handed off.</b> Tare writes the handoff from the cache, about <span class="num">${usd(a.handoff)}</span> (one call re-reading ${tok(a.ctx)}, writing about 3k), and a fresh session starts from it at <span class="num">${tok(AFTER.handoff)}</span>. Its next message: <span class="num">${usd(reread(AFTER.handoff))}</span>, not ${usd(a.next.warm)}. Demo sizes. ${undo}`;
-    if (what === 'compact') bres.innerHTML = `<b>Compacted.</b> Compact runs Claude Code's own compaction, here down to a demo <span class="num">${tok(AFTER.compact)}</span>. With Tare's handoff on, the rulings you recorded with <code>/rule</code> are restated word for word after it. ${undo}`;
-    if (what === 'hide') bres.innerHTML = `<b>Hidden.</b> The gauge comes back, and the row stays away until the conversation crosses the line again. ${undo}`;
+    if (what === 'handoff') bres.innerHTML = `<b>Handed off.</b> Tare writes the handoff from the cache, about <span class="num">${usd(a.handoff)}</span> (one call re-reading ${tok(a.ctx)}, writing about 3k), and a fresh session starts from it at <span class="num">${tok(AFTER.handoff)}</span>. Its next message: <span class="num">${usd(reread(AFTER.handoff))}</span> to re-read, not ${usd(a.next.warm)}. Demo sizes.`;
+    if (what === 'compact') bres.innerHTML = `<b>Compacted.</b> Compact runs Claude Code's own compaction, here down to a demo <span class="num">${tok(AFTER.compact)}</span>. With Tare's handoff on, the rulings you recorded with <code>/rule</code> are restated word for word after it.`;
+    if (what === 'hide') bres.innerHTML = `<b>Hidden.</b> The gauge comes back, and the row stays away until the conversation crosses the line again.`;
     meterSync();
-    $('tr-bundo').addEventListener('click', () => { after = null; meterSync(); $('tr-b-ho').focus({ preventScroll: true }); });
-    $('tr-bundo').focus({ preventScroll: true });
+    back.focus({ preventScroll: true });
   };
+  back.addEventListener('click', () => { after = null; meterSync(); $('tr-b-ho').focus({ preventScroll: true }); });
   $('tr-b-ho').addEventListener('click', () => { sound.bell(); doBand('handoff'); });
   $('tr-b-co').addEventListener('click', () => doBand('compact'));
   $('tr-b-hi').addEventListener('click', () => doBand('hide'));
@@ -251,7 +262,7 @@ export function mount() {
   const glideTo = (m, then) => { glide = { from: Number(idle.value), to: posOf(m), t0: performance.now() / 1000, then }; coldScene.kick(); };
   $('tr-keep').addEventListener('click', () => {
     sound.send();
-    setText(cres, `Kept warm: one cheap read of the cache, ${usd(KEEP_WARM)}, and the hour starts again. The next message stays at ${usd(NEXT.warm)}. Tare can do this for you while you are away (the keeper).`);
+    setText(cres, `Kept warm: one cheap read of the cache, ${usd(KEEP_WARM)}, and the hour starts again. The next message stays at ${usd(NEXT.warm)}. Set Tare's keeper to auto and it does this for you while you are away.`);
     glideTo(0, () => idle.focus({ preventScroll: true }));
   });
   $('tr-cho').addEventListener('click', () => {
@@ -285,7 +296,7 @@ export function mount() {
       if (k < 1.1) { flash = k < 0.12 ? k / 0.12 : Math.max(0, 1 - (k - 0.12) / 0.9); front = Math.max(0, 1 - k / 0.5); }
       else flashT = -1;
     }
-    cam2.draw([{ x: o.x, w: o.w, ctx: LAST.ctx, front, dull: s.warmth === 'cooling', flash, tag: `${tok(LAST.ctx)} tokens`, name: s.warmth === 'cold' && flashT < 0 ? 'cold' : s.warmth === 'cooling' ? 'cooling' : 'warm',
+    cam2.draw([{ x: o.x, w: o.w, ctx: LAST.ctx, cuts: CUTS, front, dull: s.warmth === 'cooling', flash, tag: `${tok(LAST.ctx)} tokens`, name: s.warmth === 'cold' && flashT < 0 ? 'cold' : s.warmth === 'cooling' ? 'cooling' : 'warm',
       scan: flashT > 0 ? clamp((t - flashT) / 0.6) : -1, flare: flash }], t, { scaleBar: true, fs: phone.matches ? 19 : 23 });
     if (loudest() === coldScene) sound.hum(s.warmth === 'warm' ? 1 : s.warmth === 'cooling' ? 0.45 : 0, LAST.ctx / 400e3);
   });
@@ -295,13 +306,13 @@ export function mount() {
 
   /* ======================= 4. everything Tare ships ======================= */
   const FEATS = JSON.parse($('tr-features').textContent);
-  const ORDER = { core: 0, flow: 1, fleet: 2, every: -1 };
+  const ORDER = { core: 0, flow: 1, fleet: 2 };
   const slip = $('tr-slip');
   const print = (id, quiet) => {
     const i = FEATS.findIndex((f) => f.id === id), f = FEATS[i];
     root.querySelectorAll('.feat').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.id === id)));
-    setText($('tr-sl-lvl'), f.level === 'every' ? 'every level' : f.level);
-    setText($('tr-sl-no'), `No. ${String(f.level === 'every' ? 0 : i + 1).padStart(2, '0')}`);
+    setText($('tr-sl-lvl'), f.level);
+    setText($('tr-sl-no'), `No. ${String(i + 1).padStart(2, '0')}`);
     setText($('tr-sl-id'), f.id);
     setText($('tr-sl-line'), f.line);
     setText($('tr-sl-what'), f.what);
@@ -343,17 +354,18 @@ export function mount() {
   let split = 0, splitAnim = null;
   let T = 0, path = 'handover', chosen = false, playing = false, lastT = 0, lastCap = '';
   const PLAY_S = 20;
-  const xs = () => (phone.matches ? [0.14, 0.38, 0.62, 0.86] : [0.2, 0.4, 0.6, 0.8]);
+  const wide = matchMedia('(min-width: 1001px)');
+  const xs = () => (phone.matches ? [0.14, 0.38, 0.62, 0.86] : wide.matches ? [0.13, 0.31, 0.49, 0.67] : [0.2, 0.4, 0.6, 0.8]);
   const fw = () => (phone.matches ? 0.15 : 0.085);
   const FOUR = SESSIONS.map((s) => s.keys[0][1]);
   const bump = (d, rise, fall) => (d < 0 ? 0 : d < rise ? d / rise : Math.max(0, 1 - (d - rise) / fall));
-  const ready = () => split >= 0.999;
+  const ready = () => split >= 0.995;
   const splitBodies = (t) => {
-    const e = ease(split), x = xs();
-    if (split < 0.002) return [{ x: 0.5, w: phone.matches ? 0.3 : 0.13, ctx: LAST.ctx, tag: `${tok(LAST.ctx)} tokens`, name: 'one conversation', scan: scanOf(LAST.ctx, t, 0), flare: bloom(LAST.ctx, t, 0) }];
+    const e = ease(split), x = xs(), x0 = wide.matches ? 0.4 : 0.5;
+    if (split < 0.002) return [{ x: x0, w: phone.matches ? 0.3 : 0.13, ctx: LAST.ctx, tag: `${tok(LAST.ctx)} tokens`, name: 'one conversation', scan: scanOf(LAST.ctx, t, 0), flare: bloom(LAST.ctx, t, 0) }];
     return FOUR.map((f, i) => {
       const c = lerp(LAST.ctx, f, e);
-      return { x: lerp(0.5, x[i], e), w: lerp(phone.matches ? 0.3 : 0.13, fw(), e), ctx: c, tag: split > 0.5 ? tok(c) : '', name: split > 0.6 ? (i === 0 ? 'manager' : who(SESSIONS[i].id)) : '',
+      return { x: lerp(x0, x[i], e), w: lerp(phone.matches ? 0.3 : 0.13, fw(), e), ctx: c, tag: split > 0.5 ? tok(c) : '', name: split > 0.6 ? (i === 0 ? 'manager' : who(SESSIONS[i].id)) : '',
         alpha: i === 0 ? 1 : clamp(split * 6), scan: scanOf(c, t, i * 0.27), flare: bloom(c, t, i * 0.27) };
     });
   };
@@ -389,10 +401,6 @@ export function mount() {
           const i = laneIdx(key);
           ex.push({ x: lerp(x[0] * W, x[i] * W, k), y: lerp(mgrTop, cam3.yOf(F.feeds[i].ctx) - 10, k) - Math.sin(k * Math.PI) * 50, r: 5, color: '#a8cbe0', alpha: 1 });
         }
-      }
-      if (e.kind === 'merge' && T >= e.t && T < e.t + 2.2) {
-        const i = ({ 'lane-a': 1, 'lane-b': 2, 'lane-c': 3 })[e.lane], k = (T - e.t) / 2.2;
-        ex.push({ x: x[i] * W, y: cam3.yOf(F.feeds[i].ctx) - 30 - k * 40, r: 9 + k * 8, color: '#9dffcf', alpha: 1 - k });
       }
       if (e.kind === 'handoff' && T >= e.t && T < e.t + 1.5) {
         const k = (T - e.t) / 1.5;
@@ -451,12 +459,20 @@ export function mount() {
     if (!atEnd) endEl.hidden = true;
     playBtn.textContent = playing ? 'Pause' : T > 0 && !atEnd ? 'Play on' : 'Play';
     playBtn.hidden = atChoice || atEnd;
-    // the manager's own status segment (inbox-batcher), and the latest worker message on a printed slip
-    $('tr-mstat').innerHTML = `manager: <b>${esc(F.inbox)}</b>${F.board.length ? ` · board: ${esc(F.board[F.board.length - 1])}` : ''}`;
+    // the manager in plain words (Tare's inbox holds the workers' messages while it sleeps), and the latest message on a slip
+    const nh = F.held.length, mins = F.wakeIn === null ? 0 : Math.max(1, Math.ceil(F.wakeIn));
+    const mgr = F.awake ? '<b>The manager is awake</b>, answering.'
+      : nh ? `<b>The manager is asleep.</b> ${nh === 1 ? 'One message waits' : `${nh} messages wait`} for one wake, in ${mins} minute${mins === 1 ? '' : 's'}.`
+      : '<b>The manager is asleep.</b> Nothing waiting.';
+    if ($('tr-mstat').dataset.v !== mgr) { $('tr-mstat').innerHTML = mgr; $('tr-mstat').dataset.v = mgr; }
     slipEl.hidden = !ready() || !F.slip || T === 0;
     if (F.slip && !slipEl.hidden) {
       setText($('tr-lh'), F.slip.head);
-      setText($('tr-lt'), F.slip.text);
+      setText($('tr-lsaid'), F.slip.said);
+      setText($('tr-lasks'), F.slip.asks);
+      const picks = $('tr-lpicks');
+      picks.hidden = !F.slip.picks[0];
+      setText(picks.children[0], F.slip.picks[0]); setText(picks.children[1], F.slip.picks[1]);
       const st = $('tr-stamp');
       setText(st.firstChild, F.slip.stamp[0]); setText(st.lastChild, F.slip.stamp[1]);
     }
@@ -468,6 +484,12 @@ export function mount() {
       if (e.kind === 'wake') sound.tick();
       if (e.kind === 'handoff') sound.bell();
     }
+  };
+  const fit = () => {
+    const narr = $('tr-narr'), top = narr.getBoundingClientRect().top, bottom = Math.max(stage3.getBoundingClientRect().bottom, $('tr-fctl').getBoundingClientRect().bottom);
+    const room = innerHeight - (parseFloat(getComputedStyle(root).getPropertyValue('--strip')) || 56) - 12;
+    const want = bottom - top <= room ? top - (room - (bottom - top)) / 2 : top - 8;
+    if (Math.abs(want) > 24) scrollBy({ top: want, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
   };
   const stop = () => { playing = false; paint(); };
   const play = () => {
@@ -496,15 +518,19 @@ export function mount() {
     if (!ready()) { T = 0; chosen = false; playing = false; path = 'handover'; }
     paint(); fleetScene.kick();
   };
-  splitIn.addEventListener('input', () => { splitAnim = null; setSplit((Number(splitIn.value) - 1) / 3, 'input'); });
-  splitIn.addEventListener('change', () => { if (ready()) { say('Split into a manager and three workers. Play the afternoon.'); } });
+  splitIn.addEventListener('input', () => { splitAnim = null; const v = (Number(splitIn.value) - 1) / 3; setSplit(v > 0.97 ? 1 : v, v > 0.97 ? undefined : 'input'); });
+  // let go near four and it finishes the split, so a thumb that stops short of the end still gets the fleet
+  splitIn.addEventListener('change', () => {
+    if (ready()) say('Split into a manager and three workers. Play the afternoon.');
+    else if (split > 0.8) { splitAnim = { from: split, t0: performance.now() / 1000 }; fleetScene.kick(); }
+  });
   splitGo.addEventListener('click', () => { splitAnim = { from: split, t0: performance.now() / 1000 }; fleetScene.kick(); });
   playBtn.addEventListener('click', play);
-  goBtn.addEventListener('click', () => { play(); playBtn.focus({ preventScroll: true }); });
+  goBtn.addEventListener('click', () => { fit(); play(); playBtn.focus({ preventScroll: true }); });
   $('tr-ho').addEventListener('click', () => choose('handover'));
   $('tr-keepon').addEventListener('click', () => choose('keep'));
   // replaying from the payoff: bring the camera back on screen first, since it only plays while it is seen
-  const watch = () => { const r = stage3.getBoundingClientRect(); if (r.top < 0 || r.bottom > innerHeight) stage3.scrollIntoView({ block: phone.matches ? 'start' : 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); };
+  const watch = fit;
   $('tr-again').addEventListener('click', () => { watch(); T = 0; chosen = false; path = 'handover'; play(); playBtn.focus({ preventScroll: true }); });
   $('tr-other').addEventListener('click', () => { watch(); const o = path === 'keep' ? 'handover' : 'keep'; T = CHOICE_AT; chosen = false; choose(o); });
   timeIn.addEventListener('input', () => seek(Number(timeIn.value)));
@@ -529,7 +555,11 @@ export function mount() {
     if (drag.splitting) { splitAnim = null; setSplit(drag.s + Math.abs(dx) / (c3.clientWidth * (phone.matches ? 0.5 : 0.3))); }
     else seek(drag.T + (dx / c3.clientWidth) * END * 1.2);
   });
-  const end3 = () => { if (drag?.splitting && ready()) say('Split into a manager and three workers. Play the afternoon.'); drag = null; };
+  const end3 = () => {
+    if (drag?.splitting && ready()) say('Split into a manager and three workers. Play the afternoon.');
+    else if (drag?.splitting && split > 0.8) { splitAnim = { from: split, t0: performance.now() / 1000 }; fleetScene.kick(); }
+    drag = null;
+  };
   c3.addEventListener('pointerup', end3);
   c3.addEventListener('pointercancel', end3);
   const fleetScene = scene(stage3, (t) => {
@@ -542,7 +572,7 @@ export function mount() {
       const was = T;
       T = Math.min(END, T + Math.min(0.1, t - lastT) * (END / PLAY_S));
       if (!chosen && was < CHOICE_AT && T >= CHOICE_AT) {
-        T = CHOICE_AT; playing = false;
+        T = CHOICE_AT; playing = false; paint();
         say('14:40. Worker B finished a task at 285k tokens. Hand it off, or keep going?');
         requestAnimationFrame(() => $('tr-ho').focus({ preventScroll: true }));
       }
@@ -561,7 +591,9 @@ export function mount() {
     if (loudest() === fleetScene) sound.hum(0.6, Math.max(...F.feeds.map((f) => f.ctx)) / 400e3);
   });
   io.observe(stage3);
-  new ResizeObserver(() => { cam3.size(); cam3.setGeometry(phone.matches ? { top: 0.12, base: 0.8 } : { top: 0.1, base: 0.82 }); paint(); fleetScene.draw(); }).observe(stage3);
+  // on a wide screen the controls sit inside the camera's box: the floor stops 150px above its foot to leave them room
+  const geo3 = () => cam3.setGeometry(phone.matches ? { top: 0.12, base: 0.8 } : wide.matches ? { top: 0.1, base: Math.max(0.6, (cam3.H - 150) / cam3.H) } : { top: 0.1, base: 0.82 });
+  new ResizeObserver(() => { cam3.size(); geo3(); paint(); fleetScene.draw(); }).observe(stage3);
   document.addEventListener('visibilitychange', () => { if (document.hidden && playing) stop(); });
   paint();
 
@@ -584,13 +616,6 @@ export function mount() {
     setTimeout(() => { b.textContent = 'Copy'; }, ok ? 1400 : 2600);
   }));
 
-  /* ======================= the back pill steps aside on the way down ======================= */
-  let lastY = scrollY;
-  addEventListener('scroll', () => {
-    const y = scrollY;
-    if (Math.abs(y - lastY) < 6) return;
-    root.classList.toggle('tare-down', y > lastY && y > 120);
-    lastY = y;
-  }, { passive: true });
   phone.addEventListener('change', () => { layout(); heroText(); });
+  wide.addEventListener('change', () => { cam3.size(); geo3(); paint(); fleetScene.draw(); });
 }

@@ -15,18 +15,25 @@ import '@fontsource/dela-gothic-one/400.css';
 import '@fontsource/vt323/400.css';
 import '@fontsource-variable/public-sans';
 import './tare/thermal.css';
-import { LAST, NEXT, HANDOFF, PROBE, OPUS, END, CHOICE_AT, SESSION, SEATS, MEASURED, FEATURES, LEVEL_WORDS, KEEP_WARM, LAST_TURN, SOURCE, modelName, tok, usd, frameAt, atCall } from './model';
+import { LAST, NEXT, HANDOFF, PROBE, OPUS, END, CHOICE_AT, SESSION, SEATS, MEASURED, FEATURES, LEVEL_WORDS, KEEP_WARM, LAST_TURN, modelName, tok, usd, frameAt, atCall } from './model';
 import { WARM } from './tare/scene.js';
 
 const N = SESSION.length;
 const a0 = atCall(N);
 const f0 = frameAt(0, 'handover');
 const ratio = Math.round(NEXT.cold / NEXT.warm);
-const usd3 = (n: number) => `$${n.toFixed(3)}`;
+// the status line's segments, each numbered by what it is, so a segment that goes away takes its number with it
+const SEG_N = { ctx: 3, call: 4, session: 5, cache: 6 } as const;
+const segKind = (p: string) => (p.includes(' ctx') ? 'ctx' : p.endsWith('/call') ? 'call' : p.startsWith('session') ? 'session' : 'cache');
 const statusParts = LAST.status.split(' · ');
 const chip = (n: number) => `${(n / 1000).toFixed(1)}k`;
 const levels = ['core', 'flow', 'fleet'] as const;
 const counts = { core: 5, flow: 13, fleet: 17 };
+// the seats in the order a task meets them, each in plain words
+const SEAT_WORDS: Record<string, string> = { implementer: 'writes the code', verifyHead: 'checks the commit is there', reviewer: 'reviews it', ruler: 'rules on the review', gate: 'runs the tests' };
+const seatOrder = ['implementer', 'verifyHead', 'reviewer', 'ruler', 'gate'];
+const seats = [...SEATS].sort((a, b) => seatOrder.indexOf(a.role) - seatOrder.indexOf(b.role));
+const gateLabel = ['Everything you installed', 'Unused add-ons held back', 'And one long tool held back'];
 const gateMax = MEASURED.gate[0]![1];
 const seatName = (m: string) => modelName(m as typeof OPUS).split(' ')[0];
 // the JS-off picture: the hot column as plain bands, the scene's colours bottom to top
@@ -61,9 +68,9 @@ const bands = `linear-gradient(0deg, ${WARM.map((c, i) => `${c} ${(i * 100) / 6.
     <div class="hcta"><a class="btn" href="#tr-install">Install in two lines</a><a class="btn line" href="https://github.com/BirchDesignLab/tare">Source on GitHub</a></div>
   </div>
   <div class="hread" aria-live="polite">
-    <span class="lbl">Next message</span>
-    <span class="price" id="tr-price">{usd3(a0.next.warm)}</span>
-    <span class="detail" id="tr-detail">re-reads all {tok(a0.ctx)} tokens, past Tare's 300k line</span>
+    <span class="lbl">Your next message</span>
+    <span class="price" id="tr-price">{usd(a0.next.warm)}</span>
+    <span class="detail" id="tr-detail">just to re-read all {tok(a0.ctx)} tokens, before any new text. Past Tare's 300k line.</span>
   </div>
   <div class="hctl js-only">
     <label for="tr-pour">Messages sent</label>
@@ -72,8 +79,8 @@ const bands = `linear-gradient(0deg, ${WARM.map((c, i) => `${c} ${(i * 100) / 6.
     <span class="end" aria-hidden="true">{N}</span>
     <button type="button" class="btn line sm" id="tr-replay">Replay all {N}</button>
   </div>
-  <p class="hint js-only" id="tr-hint" aria-hidden="true">grab the column</p>
-  <p class="legend"><span class="key"><i class="sw col"></i>column: the conversation, in tokens</span><span class="key"><i class="sw sweep"></i>bright sweep: a message re-reading it</span><span class="key"><i class="sw ln"></i>300k: where Tare offers a fresh start</span><span class="demo">Demo session on {modelName(OPUS)}, priced by Tare's own formula.</span><button type="button" class="snd js-only" id="tr-snd" aria-pressed="false">Sound: off</button></p>
+  <p class="hint js-only" id="tr-hint" aria-hidden="true">drag the column<span class="long"> · one slice per message</span></p>
+  <p class="legend"><span class="key"><i class="sw col"></i>column: the conversation, one slice per message</span><span class="key"><i class="sw sweep"></i>bright sweep: a message re-reading it</span><span class="key"><i class="sw ln"></i>300k: where Tare offers a fresh start</span><span class="demo">Demo session on {modelName(OPUS)}, priced by Tare's own formula.</span><button type="button" class="snd js-only" id="tr-snd" aria-pressed="false">Sound: off</button></p>
 </section>
 
 <!-- ===================== 2. what Tare draws in Claude Code ===================== -->
@@ -89,23 +96,26 @@ const bands = `linear-gradient(0deg, ${WARM.map((c, i) => `${c} ${(i * 100) / 6.
           <div class="reply" id="tr-reply">
             <p>Done: the cache is keyed by repo and branch now, and the session-reuse test passes.</p>
             <button type="button" class="ask js-only" id="tr-cost" aria-expanded="false">What did this cost?</button>
-            <p class="costnote mono" id="tr-costnote" hidden>Last turn: {LAST_TURN.text}</p>
+            <div class="costnote" id="tr-costnote" hidden><p class="mono">Last turn: {LAST_TURN.text}</p><p>This turn was {LAST_TURN.calls} calls: #{LAST_TURN.first} on the ledger (the Read) and #{LAST_TURN.last} (this reply).</p></div>
           </div>
         </div>
         <div class="band" id="tr-band" aria-live="polite">
-          <span class="mono btxt" id="tr-btxt">{tok(a0.ctx)} · {tok(a0.ctx - 300e3)} past the line</span>
+          <span class="mono btxt pin" id="tr-btxt" data-n="1">{tok(a0.ctx)} · {tok(a0.ctx - 300e3)} past the line</span>
           <span class="bacts js-only" id="tr-bacts"><button type="button" class="ubtn hot" id="tr-b-ho">Hand off · {usd(HANDOFF)}</button><button type="button" class="ubtn" id="tr-b-co">Compact</button><button type="button" class="ubtn" id="tr-b-hi">Hide</button></span>
-          <span class="gauge" id="tr-gauge" hidden aria-hidden="true"><i id="tr-gfill"></i><b></b></span>
+          <span class="gauge" id="tr-gauge" hidden aria-hidden="true"><i id="tr-gfill"></i><b></b><em>300k line</em></span>
+          <button type="button" class="ubtn back js-only" id="tr-b-back" hidden>Undo: back to {tok(a0.ctx)}</button>
         </div>
-        <div class="prompt"><span class="caret">&gt;</span><span class="cur" aria-hidden="true"></span><span class="beside mono" id="tr-beside">cache 1h · next {usd(NEXT.warm)}</span></div>
+        <div class="prompt"><span class="caret">&gt;</span><span class="cur" aria-hidden="true"></span><span class="beside mono pin" id="tr-beside" data-n="2">cache 1h · next {usd(NEXT.warm)}</span></div>
         <div class="status mono" id="tr-status">
-          <span class="seg" data-n="1">{statusParts[0]}</span><span class="dot"> · </span><span class="seg" data-n="2">{statusParts[1]}</span><span class="dot"> · </span><span class="seg" data-n="3">{statusParts[2]}</span><span class="dot"> · </span><span class="seg" data-n="4">{statusParts[3]}</span>
+          {statusParts.map((p, i) => <>{i > 0 && <span class="dot"> · </span>}<span class="seg" data-n={SEG_N[segKind(p)]}>{p}</span></>)}
         </div>
         <figcaption class="calls">
-          <span class="call"><b>1</b><span>The conversation, in tokens. <code>▲ line</code>: past Tare's 300k line.</span></span>
-          <span class="call"><b>2</b><span>What the last five messages cost on average, new text included. <code>next</code> above is re-reading alone.</span></span>
-          <span class="call"><b>3</b><span>This session so far, at list price.</span></span>
-          <span class="call"><b>4</b><span>How long Claude keeps it cached, cheap to re-read.</span></span>
+          <span class="call"><b>1</b><span>The conversation against <em>the line</em>: Tare's 300k mark, where it offers a fresh start. Under it this is a gauge, its cream tick at 300k; past it, a row of buttons.</span></span>
+          <span class="call"><b>2</b><span>The next message's price just to re-read the conversation; at {tok(LAST.ctx)}, the same {usd(NEXT.warm)} as the reading at the top of the page. New text costs on top.</span></span>
+          <span class="call" data-k="ctx"><b>3</b><span>The conversation, in tokens. <code>▲ line</code>: past the 300k line.</span></span>
+          <span class="call" data-k="call"><b>4</b><span>The last five messages, on average: the re-read plus the new text each one wrote. That is why it is more than {usd(NEXT.warm)}.<i class="nyet"> Not shown until the fresh session sends a message.</i></span></span>
+          <span class="call" data-k="session"><b>5</b><span>This session so far, at list price.</span></span>
+          <span class="call" data-k="cache"><b>6</b><span>How long Claude keeps it cached, cheap to re-read.</span></span>
         </figcaption>
         <p class="bres" id="tr-bres" aria-live="polite"></p>
       </figure>
@@ -114,7 +124,7 @@ const bands = `linear-gradient(0deg, ${WARM.map((c, i) => `${c} ${(i * 100) / 6.
         <ol class="rows mono" id="tr-rows">
           {SESSION.slice(-7).reverse().map((c) => <li><b>#{c.n}</b> read {tok(c.read)} · wrote {tok(c.wrote)}<span>{usd(c.cost)}</span></li>)}
         </ol>
-        <p class="tape-f">Each call: what it re-read from the cache, what it wrote, its price. Demo calls.</p>
+        <p class="tape-f">Each call pays to re-read the cache (about {usd(NEXT.warm)} by now) and more to write what is new. Demo calls.</p>
       </aside>
     </div>
   </div>
@@ -153,29 +163,29 @@ const bands = `linear-gradient(0deg, ${WARM.map((c, i) => `${c} ${(i * 100) / 6.
     <h3 id="tr-meas-h">Three numbers from real runs, in the repository.</h3>
     <div class="mcards">
       <div class="mcard">
-        <p class="mh">A handoff at 300k, from the cache</p>
+        <p class="mh">A real handoff at 300k</p>
         <div class="bars"><div class="bar"><i style={`width:${(PROBE.fork.cost / PROBE.cold.cost) * 100}%`} class="hot"></i><span>Handoff <b>{usd(PROBE.fork.cost)}</b></span></div><div class="bar"><i style="width:100%" class="ice"></i><span>Resuming it cold <b>{usd(PROBE.cold.cost)}</b></span></div></div>
-        <p>The handoff read 289k tokens from the cache and wrote 13k. Resuming the same session cold wrote 246k again. Measured once; prices are our arithmetic at {modelName(OPUS)} list price. A real session kept its first 56k cached, so its cold figure sits under the demo's {usd(NEXT.cold)}. <a href="https://github.com/BirchDesignLab/tare/blob/master/scripts/probes/handoff-fork/RESULTS.md">The run</a></p>
+        <p>The Hand off button above estimates {usd(HANDOFF)}: one read of the cache and a short handoff. This real one wrote a longer handoff, {tok(PROBE.fork.wrote)} tokens, so it cost {usd(PROBE.fork.cost)}. Resuming the same session cold wrote {tok(PROBE.cold.wrote)} again. Measured once; prices are our arithmetic at {modelName(OPUS)} list price. <a href="https://github.com/BirchDesignLab/tare/blob/master/scripts/probes/handoff-fork/RESULTS.md">The run</a></p>
       </div>
       <div class="mcard">
         <p class="mh">A smaller first message</p>
-        <div class="bars">{MEASURED.gate.map(([k, v], i) => <div class="bar"><i style={`width:${(v / gateMax) * 100}%`} class={i === 0 ? 'ice' : 'hot'}></i><span>{k} <b>{(v / 1000).toFixed(1)}k</b></span></div>)}</div>
-        <p>Input tokens on a headless session's first request, with lean-gate keeping unused extensions out of the prompt (Haiku 5.5, on one setup). <a href="https://github.com/BirchDesignLab/tare/blob/master/docs/features/lean-gate.md">How</a></p>
+        <div class="bars">{MEASURED.gate.map(([, v], i) => <div class="bar"><i style={`width:${(v / gateMax) * 100}%`} class={i === 0 ? 'ice' : 'hot'}></i><span>{gateLabel[i]} <b>{(v / 1000).toFixed(1)}k</b></span></div>)}</div>
+        <p>Tokens in the first request of a fresh session. Tare keeps the add-ons you installed but are not using (MCP servers, skills, plugins) out of the prompt until you turn them on. The last bar also holds back the description of one long built-in tool, Artifact, until it is needed. Haiku 5.5, one setup. <a href="https://github.com/BirchDesignLab/tare/blob/master/docs/features/lean-gate.md">How</a></p>
       </div>
       <div class="mcard">
-        <p class="mh">Shell slips stopped before they ran</p>
+        <p class="mh">Broken shell commands, stopped before they ran</p>
         <p class="big"><b>{MEASURED.papercut.caught}</b> of {MEASURED.papercut.of}</p>
-        <p>"Unexpected EOF" failures papercut's rules would have refused, swept over {MEASURED.papercut.transcripts.toLocaleString('en-US')} past transcripts and {MEASURED.papercut.commands.toLocaleString('en-US')} shell commands on Windows. Each was a failed call, plus the call that reacted to it. <a href="https://github.com/BirchDesignLab/tare/blob/master/docs/features/papercut.md">The sweep</a></p>
+        <p>Shell commands that failed because a quote was never closed or a long command was cut short. Tare would have refused {MEASURED.papercut.caught} of the {MEASURED.papercut.of} it found in {MEASURED.papercut.transcripts.toLocaleString('en-US')} past transcripts ({MEASURED.papercut.commands.toLocaleString('en-US')} commands, on Windows). Each one cost a failed call, plus the call that reacted to it. <a href="https://github.com/BirchDesignLab/tare/blob/master/docs/features/papercut.md">The sweep</a></p>
       </div>
     </div>
-    <p class="honest">Tare does not claim an overall saving yet: a before-and-after count of real sessions has not shown a clear win. It gives you the meter to measure your own, and <code>/meter backfill</code> prices the sessions you have already run.</p>
+    <p class="honest">Tare does not claim an overall saving yet: a before-and-after count of real sessions has not shown a clear win. It gives you the meter to measure your own, and one command, <code>/meter backfill</code>, prices the sessions already on your machine.</p>
   </div>
 </section>
 
 <!-- ===================== 4. everything Tare ships ===================== -->
 <section class="sec all" id="tr-all" aria-labelledby="tr-all-h">
   <div class="wrap">
-    <h2 id="tr-all-h">Seventeen features, three levels, one plugin.</h2>
+    <h2 id="tr-all-h">Seventeen features in three levels.</h2>
     <p class="lead">Each level holds the one before it. Core is on from the first session; one command raises it. Pick a feature to print what it shows you.</p>
     <div class="lvls js-only" role="radiogroup" aria-label="Tare level">
       {levels.map((l) => <button type="button" role="radio" class="lvl" data-level={l} aria-checked={l === 'fleet' ? 'true' : 'false'}><b>{l}</b><span>{counts[l]} features</span></button>)}
@@ -186,13 +196,10 @@ const bands = `linear-gradient(0deg, ${WARM.map((c, i) => `${c} ${(i * 100) / 6.
         {levels.map((l) => (
           <div class="grp" data-level={l}>
             <p class="gh"><b>{l}</b> {LEVEL_WORDS[l]}</p>
-            <ul>{FEATURES.filter((f) => f.level === l).map((f) => <li><button type="button" class="feat" data-id={f.id} aria-pressed={f.id === 'usage-meter' ? 'true' : 'false'}>{f.id}</button></li>)}</ul>
+            <ul>{FEATURES.filter((f) => f.level === l).map((f) => <li><button type="button" class="feat" data-id={f.id} aria-pressed={f.id === 'usage-meter' ? 'true' : 'false'}><b>{f.id}</b><span>{f.gist}</span></button></li>)}</ul>
           </div>
         ))}
-        <div class="grp every" data-level="every">
-          <p class="gh"><b>every level</b></p>
-          <ul>{FEATURES.filter((f) => f.level === 'every').map((f) => <li><button type="button" class="feat" data-id={f.id} aria-pressed="false">{f.id}</button></li>)}</ul>
-        </div>
+        <p class="every">And at every level, two commands to check it all: <code>/tare check</code> brings up each thing Tare draws so you can see it working, and <code>/tare doctor</code> checks the setup. <a href="https://github.com/BirchDesignLab/tare/blob/master/docs/features/check-and-doctor.md">Docs</a></p>
       </div>
       <div class="printer" aria-live="polite">
         <div class="slot" aria-hidden="true"></div>
@@ -217,7 +224,7 @@ const bands = `linear-gradient(0deg, ${WARM.map((c, i) => `${c} ${(i * 100) / 6.
 <section class="sec fleet" id="tr-fleet" aria-labelledby="tr-fleet-h">
   <div class="wrap">
     <h2 id="tr-fleet-h">Pull the hot session apart. Run a cool fleet.</h2>
-    <p class="lead">At the fleet level, one manager session runs a few workers. Each worker is its own Claude Code conversation with one task, so none of them has to run hot. Drag the session apart.</p>
+    <p class="lead">At the fleet level, one manager session runs a few workers. Each worker is its own Claude Code conversation with one task, so none of them has to run hot. Split the session, play the afternoon, and make the one call it leaves you.</p>
     <p class="narr" id="tr-narr" aria-live="polite">One conversation doing everything, at {tok(LAST.ctx)} tokens.</p>
   </div>
   <div class="stage3" id="tr-stage3">
@@ -229,26 +236,28 @@ const bands = `linear-gradient(0deg, ${WARM.map((c, i) => `${c} ${(i * 100) / 6.
       <p>Worker B: 285k tokens, a task just finished</p>
       <div><button type="button" class="btn" id="tr-ho">Hand it off</button><button type="button" class="btn line" id="tr-keepon">Keep going</button></div>
     </div>
+    <div class="wrap fsplit js-only" id="tr-fsplit">
+      <label for="tr-split">Sessions</label>
+      <span class="end" aria-hidden="true">1</span>
+      <input class="range" type="range" id="tr-split" min="1" max="4" step="0.01" value="1" aria-valuetext="1 session at 309k tokens">
+      <span class="end" aria-hidden="true">4</span>
+      <button type="button" class="btn line sm" id="tr-splitgo">Split it</button>
+    </div>
+    <div class="wrap fctl js-only" id="tr-fctl" hidden>
+      <button type="button" class="btn" id="tr-play">Play</button>
+      <div class="time">
+        <input class="range" type="range" id="tr-time" min="0" max={END} step="0.1" value="0" aria-label="Time in the demo afternoon" aria-valuetext="14:00">
+        <span class="mark" style={`left:${(CHOICE_AT / END) * 100}%`} aria-hidden="true">14:40</span>
+      </div>
+      <p class="mstat" id="tr-mstat" aria-live="off"></p>
+    </div>
     <aside class="lslip js-only" id="tr-lslip" hidden aria-label="The latest worker message">
       <p class="lh mono" id="tr-lh"></p>
-      <pre class="lt mono" id="tr-lt"></pre>
+      <p class="lsaid" id="tr-lsaid"></p>
+      <p class="lasks" id="tr-lasks"></p>
+      <ol class="lpicks" id="tr-lpicks"><li></li><li></li></ol>
       <p class="stamp" id="tr-stamp"><b></b><span></span></p>
     </aside>
-  </div>
-  <div class="wrap fsplit js-only" id="tr-fsplit">
-    <label for="tr-split">Sessions</label>
-    <span class="end" aria-hidden="true">1</span>
-    <input class="range" type="range" id="tr-split" min="1" max="4" step="0.01" value="1" aria-valuetext="1 session at 309k tokens">
-    <span class="end" aria-hidden="true">4</span>
-    <button type="button" class="btn line sm" id="tr-splitgo">Split it</button>
-  </div>
-  <div class="wrap fctl js-only" id="tr-fctl" hidden>
-    <button type="button" class="btn" id="tr-play">Play</button>
-    <div class="time">
-      <input class="range" type="range" id="tr-time" min="0" max={END} step="0.1" value="0" aria-label="Time in the demo afternoon" aria-valuetext="14:00">
-      <span class="mark" style={`left:${(CHOICE_AT / END) * 100}%`} aria-hidden="true">14:40</span>
-    </div>
-    <p class="mstat mono" id="tr-mstat">{f0.inbox}</p>
   </div>
   <div class="wrap fend" id="tr-end" hidden>
     <div class="payoff">
@@ -260,9 +269,9 @@ const bands = `linear-gradient(0deg, ${WARM.map((c, i) => `${c} ${(i * 100) / 6.
     </div>
   </div>
   <div class="wrap seats">
-    <p class="sh2">Each worker runs its tasks through <b>sdd</b>, one seat per step, each on its own model:</p>
-    <ol class="seatrow">{SEATS.map((s) => <li><b>{s.role === 'verifyHead' ? 'verify head' : s.role}</b><span>{seatName(s.model)}{s.effort ? ` · ${s.effort}` : ''}</span></li>)}</ol>
-    <p class="foot-note">The manager's thresholds, the message format and the digest rule are Tare's (lean-manager, lean-lane-message, inbox-batcher). The afternoon is demo data; its prices are Tare's formula at list price.</p>
+    <p class="sh2">Inside each worker, every task goes through the same five steps, each on the model it needs:</p>
+    <ol class="seatrow">{seats.map((s) => <li><b>{SEAT_WORDS[s.role]}</b><span>{seatName(s.model)}</span></li>)}</ol>
+    <p class="foot-note">When the manager hands off, how a worker reports, and the wait-then-wake inbox are all Tare's own rules. The afternoon is demo data; its prices are Tare's formula at list price.</p>
   </div>
 </section>
 
@@ -285,7 +294,7 @@ const bands = `linear-gradient(0deg, ${WARM.map((c, i) => `${c} ${(i * 100) / 6.
         <li><b>3</b><span>Claude Code versions in CI: pinned, latest and the oldest it supports</span></li>
         <li><b>0</b><span>servers, and no telemetry</span></li>
       </ul>
-      <p>Every price on this page comes from Tare's own code: its price table, its formulas and its Thermal look, copied from the repository at {SOURCE.sha.slice(0, 7)} by a script rather than by hand.</p>
+      <p>Every price on this page comes from Tare's own code, its price table and its formulas, and the page is drawn in Thermal, one of Tare's looks for the Claude apps. A script copies them over from Tare's repository, so nothing is retyped by hand.</p>
       <div class="cta"><a class="btn" href="https://github.com/BirchDesignLab/tare">Get Tare on GitHub</a><a class="btn line" href="https://github.com/BirchDesignLab/tare/blob/master/docs/README.md">Read the docs</a><a class="btn line" href="/contact/">Work with us</a></div>
     </div>
   </div>
@@ -350,7 +359,7 @@ const bands = `linear-gradient(0deg, ${WARM.map((c, i) => `${c} ${(i * 100) / 6.
 
 /* ---------- 1. hero ---------- */
 .tare .hero{position:relative;height:100svh;min-height:640px;overflow:hidden;background:var(--g);display:grid;grid-template-columns:minmax(0,47%) 1fr;grid-template-rows:1fr auto auto;
-  grid-template-areas:"copy read" "copy ctl" "leg leg";padding:70px max(28px,calc((100% - 1360px)/2)) calc(var(--strip) + 14px);column-gap:40px}
+  grid-template-areas:"copy read" "copy ctl" "leg leg";padding:92px max(28px,calc((100% - 1360px)/2)) calc(var(--strip) + 14px);column-gap:40px}
 .tare .hero .cam{touch-action:pan-y;cursor:ns-resize}
 .tare .fall{position:absolute;left:72.5%;width:13%;bottom:30%;height:44%;border-radius:40px 40px 0 0;opacity:.95;box-shadow:0 0 60px rgba(255,241,194,.45)}
 .tare.tare-js .fall{display:none}
@@ -382,7 +391,7 @@ const bands = `linear-gradient(0deg, ${WARM.map((c, i) => `${c} ${(i * 100) / 6.
 .tare .snd[aria-pressed="true"]{border-color:var(--amb);color:#ffd59a}
 
 /* ---------- sections ---------- */
-.tare .sec{padding:120px 0 100px;position:relative}
+.tare .sec{padding:72px 0 44px;position:relative}
 
 /* 2. the meter, drawn as the thing a user sees */
 .tare .mgrid{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:36px;margin-top:36px;align-items:start}
@@ -395,7 +404,9 @@ const bands = `linear-gradient(0deg, ${WARM.map((c, i) => `${c} ${(i * 100) / 6.
 .tare .reply{display:grid;gap:8px;justify-items:start}
 .tare .ask{min-height:40px;padding:0 12px;font-size:14px;border-radius:6px;border:1px dashed #7a6d9c;background:transparent;cursor:pointer;color:var(--soft)}
 .tare .ask[aria-expanded="true"]{border-style:solid;color:#ffd59a;border-color:var(--amb)}
-.tare .costnote{color:#ffd59a;background:#1d1631;padding:6px 10px;border-radius:6px;border:1px solid #4a3f6a}
+.tare .costnote{background:#1d1631;padding:8px 12px;border-radius:6px;border:1px solid #4a3f6a;max-width:60ch}
+.tare .costnote .mono{color:#ffd59a}
+.tare .costnote p + p{margin-top:4px;font-size:14px;line-height:1.4;color:var(--soft)}
 .tare .band{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;padding:10px 14px;min-height:58px;background:#1a1530;border:1px solid var(--hair);border-bottom:0}
 .tare .band .btxt{color:#ffd0d8;margin-right:6px}
 .tare .band.rest .btxt{color:var(--soft)}
@@ -406,19 +417,27 @@ const bands = `linear-gradient(0deg, ${WARM.map((c, i) => `${c} ${(i * 100) / 6.
 .tare .gauge{position:relative;flex:1 1 200px;height:10px;border-radius:5px;background:#2a2340;overflow:visible}
 .tare .gauge i{position:absolute;left:0;top:0;bottom:0;border-radius:5px;background:linear-gradient(90deg,#5a1b8e,#e8484a,#ffb02e);transition:width .5s ease-out}
 .tare .gauge b{position:absolute;left:75%;top:-5px;bottom:-5px;width:2px;background:var(--line)}
+.tare .gauge em{position:absolute;left:75%;top:13px;transform:translateX(-50%);font-style:normal;font-family:var(--px);font-size:17px;line-height:1;color:var(--line);white-space:nowrap}
+.tare .band:has(.gauge:not([hidden])){padding-bottom:26px}
+.tare .ubtn.back{border-color:var(--ice);color:#cfe6f5}
 .tare .ui .prompt{display:flex;align-items:center;gap:10px;min-height:62px;padding:0 18px;border:1px solid #6b5f8a;background:#120e20}
 .tare .ui .caret{font-family:var(--px);font-size:28px;color:var(--soft)}
 .tare .ui .cur{width:10px;height:24px;background:#fff8e8;animation:tr-blink 1.1s steps(2) infinite}
 @keyframes tr-blink{50%{opacity:0}}
 .tare .ui .beside{margin-left:auto;color:#ffd59a}
 .tare .ui .status{padding:12px 4px 0;color:var(--soft);font-size:26px;min-height:2.2em}
-.tare .ui .seg{position:relative;color:#fff8e8;border-bottom:2px solid var(--amb);padding-bottom:2px}
-.tare .ui .seg::before{content:attr(data-n);position:absolute;top:-12px;left:-4px;font-family:var(--body);font-size:11px;font-weight:700;width:16px;height:16px;border-radius:50%;background:var(--amb);color:#1d0f2e;display:flex;align-items:center;justify-content:center}
+.tare .ui .seg{position:relative;color:#fff8e8;border-bottom:2px solid var(--amb);padding-bottom:2px;white-space:nowrap}
+.tare .ui .pin{position:relative}
+.tare .ui .seg::before,.tare .ui .pin::before{content:attr(data-n);position:absolute;top:-12px;left:-4px;font-family:var(--body);font-size:11px;font-weight:700;width:16px;height:16px;border-radius:50%;background:var(--amb);color:#1d0f2e;display:flex;align-items:center;justify-content:center}
 .tare .ui .dot{color:var(--mut)}
 .tare .ui .calls{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 24px;margin-top:22px}
 .tare .ui .call{display:flex;gap:10px;align-items:flex-start;font-size:16px;line-height:1.4;color:var(--ink)}
 .tare .ui .call b{flex:none;display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:50%;background:var(--amb);color:#1d0f2e;font-size:13px}
 .tare .ui .call code{font-size:1.15em}
+.tare .ui .call em{font-style:normal;color:var(--line)}
+.tare .ui .call .nyet{display:none;font-style:normal;color:var(--mut)}
+.tare .ui .call.off{opacity:.55}
+.tare .ui .call.off .nyet{display:inline}
 .tare .bres{margin-top:20px;font-size:17px;line-height:1.5;max-width:64ch;min-height:1.5em}
 .tare .bres .num{color:#fff8e8}
 .tare .bres button{margin-left:6px;background:none;border:0;color:var(--ice);text-decoration:underline;cursor:pointer;padding:0;font-size:inherit}
@@ -453,7 +472,7 @@ const bands = `linear-gradient(0deg, ${WARM.map((c, i) => `${c} ${(i * 100) / 6.
 .tare .ticks span:last-child{transform:translateX(-100%)}
 .tare .window{position:relative;height:30px;margin-top:2px}
 .tare .window span{position:absolute;left:40%;width:45%;border-top:2px solid #c0707c;padding-top:4px;font-size:14px;color:#ffc2cb;text-align:center}
-.tare .measured{margin-top:90px}
+.tare .measured{margin-top:60px}
 .tare .kicker{font-family:var(--px);font-size:22px;color:#9dffcf;letter-spacing:.04em;margin-bottom:6px}
 .tare .mcards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:22px}
 .tare .mcard{background:var(--g2);border:1px solid var(--hair);border-radius:8px;padding:20px 20px 22px;display:grid;gap:14px;align-content:start}
@@ -470,6 +489,7 @@ const bands = `linear-gradient(0deg, ${WARM.map((c, i) => `${c} ${(i * 100) / 6.
 .tare .mcard .big{font-family:var(--px);font-size:30px;line-height:1;color:var(--soft)}
 .tare .mcard .big b{font-weight:400;font-size:92px;color:#fff8e8}
 .tare .honest{margin-top:26px;font-size:17px;max-width:70ch;color:var(--soft)}
+.tare .honest code{white-space:nowrap}
 
 /* 4. everything Tare ships */
 .tare .lvls{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-top:28px}
@@ -483,16 +503,16 @@ const bands = `linear-gradient(0deg, ${WARM.map((c, i) => `${c} ${(i * 100) / 6.
 .tare .groups{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px 22px}
 .tare .grp{transition:opacity .3s ease-out}
 .tare .grp.off{opacity:.32}
-.tare .grp.every{grid-column:1/-1}
 .tare .grp .gh{font-size:14px;color:var(--soft);border-bottom:1px solid var(--hair);padding-bottom:6px;margin-bottom:8px}
 .tare .grp .gh b{font-family:var(--disp);font-weight:400;font-size:20px;color:var(--ink);margin-right:6px}
 .tare .grp ul{display:grid;gap:6px}
-.tare .grp.every ul{display:flex;flex-wrap:wrap}
-.tare .feat{width:100%;min-height:44px;text-align:left;padding:0 12px;border-radius:5px;border:1px solid #3a3152;background:#120e20;font-family:var(--px);font-size:22px;cursor:pointer;display:flex;align-items:center;gap:8px}
-.tare .feat::before{content:"";width:8px;height:8px;border-radius:50%;background:#5a1b8e;flex:none}
+.tare .feat{width:100%;min-height:54px;text-align:left;padding:6px 12px;border-radius:5px;border:1px solid #3a3152;background:#120e20;cursor:pointer;display:grid;grid-template-columns:8px minmax(0,1fr);column-gap:10px;align-items:center}
+.tare .feat::before{content:"";width:8px;height:8px;border-radius:50%;background:#5a1b8e;grid-row:1/3}
+.tare .feat b{font-family:var(--px);font-weight:400;font-size:22px;line-height:1}
+.tare .feat span{font-size:13px;line-height:1.3;color:var(--soft)}
+.tare .feat[aria-pressed="true"] span{color:#e9d6b8}
 .tare .grp[data-level="flow"] .feat::before{background:#e8484a}
 .tare .grp[data-level="fleet"] .feat::before{background:#ffb02e}
-.tare .grp.every .feat::before{background:var(--line)}
 .tare .feat[aria-pressed="true"]{border-color:var(--amb);background:#2a1d33;color:#ffd59a}
 @media (hover:hover) and (pointer:fine){.tare .feat:hover{border-color:#7a6d9c}}
 .tare .printer{position:relative;padding-top:14px}
@@ -510,10 +530,12 @@ const bands = `linear-gradient(0deg, ${WARM.map((c, i) => `${c} ${(i * 100) / 6.
 .tare .slip .sfoot{display:flex;justify-content:space-between;align-items:center;margin-top:16px;font-size:20px;border-top:2px dashed #b9ad97;padding-top:8px}
 .tare .slip .sfoot a{color:#c4321c;min-height:44px;display:inline-flex;align-items:center}
 .tare .pnote{margin-top:12px;font-size:14px;color:var(--soft)}
+.tare .every{grid-column:1/-1;font-size:16px;line-height:1.5;color:var(--soft);border-top:1px solid var(--hair);padding-top:12px;max-width:72ch}
+.tare .every a{color:var(--ice)}
 
 /* 5. the fleet */
 .tare .narr{font-family:var(--disp);font-weight:400;font-size:clamp(22px,2.1vw,32px);line-height:1.2;max-width:38ch;min-height:2.4em;margin-top:22px;color:#fff8e8;text-wrap:balance}
-.tare .stage3{position:relative;height:clamp(480px,66svh,700px);margin-top:10px}
+.tare .stage3{position:relative;height:clamp(470px,calc(100svh - var(--strip) - 150px),680px);margin-top:10px}
 .tare .stage3 .cam{touch-action:pan-y;cursor:ew-resize}
 .tare .dchip{position:absolute;z-index:2;top:12px;left:max(24px,calc((100% - 1360px)/2));font-family:var(--px);font-size:19px;line-height:1;padding:4px 8px 3px;border:1px solid var(--soft);color:var(--soft)}
 .tare .fclock{position:absolute;z-index:2;top:6px;right:max(24px,calc((100% - 1360px)/2));font-family:var(--px);font-size:44px;line-height:1;color:#fff8e8}
@@ -521,26 +543,29 @@ const bands = `linear-gradient(0deg, ${WARM.map((c, i) => `${c} ${(i * 100) / 6.
 .tare .go small{font-weight:500;font-size:14px;opacity:.8}
 .tare .go::before{content:"";width:0;height:0;border-left:16px solid #1d0f2e;border-top:10px solid transparent;border-bottom:10px solid transparent;margin-bottom:4px}
 @media (hover:hover) and (pointer:fine){.tare .go:hover{background:#ffc35a}}
-.tare .choice{position:absolute;z-index:3;left:50%;top:14px;transform:translateX(-50%);display:grid;justify-items:center;gap:10px;padding:14px 18px;background:rgba(11,9,18,.88);border:1px solid var(--amb);border-radius:8px;animation:tr-fade .3s ease-out both;box-shadow:0 14px 30px rgba(0,0,0,.5)}
+.tare .choice{position:absolute;z-index:3;left:50%;top:14px;transform:translateX(-50%);display:grid;justify-items:center;gap:10px;padding:14px 18px;background:rgba(11,9,18,.97);border:1px solid var(--amb);border-radius:8px;animation:tr-fade .3s ease-out both;box-shadow:0 14px 30px rgba(0,0,0,.5)}
 .tare .choice p{font-family:var(--px);font-size:22px;color:#ffd59a}
 .tare .choice div{display:flex;gap:10px}
 @keyframes tr-fade{from{opacity:0}to{opacity:1}}
-.tare .lslip{position:absolute;z-index:2;right:max(24px,calc((100% - 1360px)/2));top:64px;width:300px;background:var(--paper);color:var(--pink);padding:12px 14px 20px;box-shadow:0 14px 30px rgba(0,0,0,.5);transform:rotate(-.8deg);
+.tare .lslip{position:absolute;z-index:2;right:max(24px,calc((100% - 1360px)/2));top:64px;width:290px;background:var(--paper);color:var(--pink);padding:12px 14px 20px;box-shadow:0 14px 30px rgba(0,0,0,.5);transform:rotate(-.8deg);
   -webkit-mask:linear-gradient(#000 0 0) top/100% calc(100% - 8px) no-repeat,radial-gradient(circle at 6px 8px,transparent 5px,#000 5.5px) bottom/12px 8px repeat-x;
   mask:linear-gradient(#000 0 0) top/100% calc(100% - 8px) no-repeat,radial-gradient(circle at 6px 8px,transparent 5px,#000 5.5px) bottom/12px 8px repeat-x}
-.tare .lslip .lh{font-size:18px;color:#625b50;border-bottom:2px dashed #b9ad97;padding-bottom:4px;margin-bottom:6px}
-.tare .lslip .lt{font-family:var(--px);font-size:16px;line-height:1.15;white-space:pre-wrap;overflow-wrap:anywhere;max-height:11.5em;overflow:hidden}
-.tare .lslip .stamp{position:absolute;right:10px;bottom:16px;transform:rotate(-8deg);border:3px solid #c4321c;color:#c4321c;padding:2px 8px;font-family:var(--disp);font-size:16px;line-height:1.1;text-align:center;background:rgba(246,242,234,.85)}
+.tare .lslip .lh{font-size:19px;color:#625b50;border-bottom:2px dashed #b9ad97;padding-bottom:4px;margin-bottom:8px}
+.tare .lslip .lsaid{font-size:15px;line-height:1.4}
+.tare .lslip .lasks{margin-top:6px;font-size:15px;line-height:1.4;font-weight:700}
+.tare .lslip .lpicks{margin-top:4px;padding-left:1.4em;list-style:decimal;font-size:15px;line-height:1.4}
+.tare .lslip .lpicks li:first-child::after{content:" (recommended)";color:#625b50;font-size:13px}
+.tare .lslip .stamp{display:inline-block;margin-top:10px;transform:rotate(-4deg);border:3px solid #c4321c;color:#c4321c;padding:2px 8px;font-family:var(--disp);font-size:16px;line-height:1.1;text-align:center}
 .tare .lslip .stamp span{display:block;font-family:var(--body);font-size:11px;font-weight:700}
-.tare .fsplit{display:grid;grid-template-columns:auto auto minmax(160px,360px) auto auto;align-items:center;gap:10px 12px;justify-content:center;margin-top:12px}
+.tare .fsplit{position:absolute;z-index:2;left:0;right:0;bottom:14px;display:grid;grid-template-columns:auto auto minmax(160px,360px) auto auto;align-items:center;gap:10px 12px;justify-content:center}
 .tare .fsplit label{font-weight:700;font-size:16px}
-.tare .fctl{display:flex;align-items:center;gap:18px;margin-top:14px;flex-wrap:wrap}
+.tare .fctl{position:absolute;z-index:2;left:0;right:0;bottom:10px;display:flex;align-items:center;gap:8px 18px;flex-wrap:wrap}
 .tare .fctl .btn{min-width:112px}
 .tare .time{position:relative;flex:1;min-width:200px}
 .tare .time .mark{position:absolute;top:-16px;transform:translateX(-50%);font-family:var(--px);font-size:18px;color:var(--amb);pointer-events:none}
 .tare .time .mark::after{content:"";position:absolute;left:50%;top:18px;width:2px;height:20px;background:var(--amb);opacity:.7}
-.tare .mstat{flex-basis:100%;color:var(--soft);font-size:21px}
-.tare .mstat b{font-weight:400;color:#ffd59a}
+.tare .mstat{flex-basis:100%;color:var(--soft);font-size:16px;min-height:1.5em}
+.tare .mstat b{font-weight:700;color:#ffd59a}
 .tare .fend{margin-top:26px}
 .tare .payoff{display:grid;grid-template-columns:minmax(0,560px) minmax(0,1fr);gap:36px;align-items:center;background:var(--g2);border:1px solid var(--hair);border-radius:8px;padding:22px}
 .tare .chart{width:100%;height:auto;display:block}
@@ -549,7 +574,7 @@ const bands = `linear-gradient(0deg, ${WARM.map((c, i) => `${c} ${(i * 100) / 6.
 .tare .fend .out .num{color:#fff8e8}
 .tare .fend .out strong{font-family:var(--disp);font-weight:400;display:block;font-size:clamp(24px,2.2vw,32px);line-height:1.15;margin-bottom:10px;color:#fff8e8}
 .tare .fend .acts{display:flex;flex-wrap:wrap;gap:12px;margin-top:18px}
-.tare .seats{margin-top:56px}
+.tare .seats{margin-top:40px}
 .tare .sh2{font-size:17px;margin-bottom:12px}
 .tare .seatrow{display:flex;flex-wrap:wrap;gap:0;counter-reset:s}
 .tare .seatrow li{display:grid;padding:10px 16px;border:1px solid var(--hair);margin:0 -1px -1px 0;min-width:150px}
@@ -568,7 +593,7 @@ const bands = `linear-gradient(0deg, ${WARM.map((c, i) => `${c} ${(i * 100) / 6.
 @media (hover:hover) and (pointer:fine){.tare .term button:hover{background:#241d3d}}
 .tare .term button:active{background:var(--amb);color:#1d0f2e}
 .tare .needs{margin-top:10px;font-size:16px;color:var(--soft)}
-.tare .built{margin-top:64px;padding-top:40px;border-top:1px solid var(--hair)}
+.tare .built{margin-top:48px;padding-top:36px;border-top:1px solid var(--hair)}
 .tare .built .bh{font-family:var(--disp);font-size:clamp(26px,2.6vw,38px);line-height:1.1;margin-bottom:22px}
 .tare .stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:18px;margin-bottom:24px}
 .tare .stats li{display:grid;gap:4px;border-left:2px solid var(--amb);padding-left:14px}
@@ -586,6 +611,14 @@ const bands = `linear-gradient(0deg, ${WARM.map((c, i) => `${c} ${(i * 100) / 6.
   .tare .payoff{grid-template-columns:1fr}
   .tare .lslip{width:250px}
 }
+/* under 1000px the worker's slip has no room beside the columns: the camera, its controls, then the slip, in a column */
+@media (max-width: 1000px){
+  .tare .stage3{height:auto;display:flex;flex-direction:column}
+  .tare .stage3 .cam{position:relative;inset:auto;height:460px;flex:none}
+  .tare .fsplit,.tare .fctl{position:relative;bottom:auto;margin-top:12px}
+  .tare .lslip{position:relative;right:auto;top:auto;width:auto;max-width:440px;margin:16px 0 0;transform:none}
+  .tare .go{top:200px}
+}
 @media (max-width: 1000px){
   .tare .hero{grid-template-columns:minmax(0,54%) 1fr}
   .tare .cread{max-width:52%}
@@ -599,7 +632,7 @@ const bands = `linear-gradient(0deg, ${WARM.map((c, i) => `${c} ${(i * 100) / 6.
   .tare .eyebrow{font-size:14px;margin-bottom:10px}
   .tare .eyebrow .long{display:none}
   .tare .hint{font-size:18px}
-  .tare .hint::after{display:none}
+  .tare .hint::after,.tare .hint .long{display:none}
   .tare .hero .h1{font-size:clamp(34px,10vw,44px)}
   .tare .hero .sub{font-size:16px;line-height:1.4;margin-top:10px}
   .tare .hcta{margin-top:14px;gap:8px}
@@ -615,10 +648,11 @@ const bands = `linear-gradient(0deg, ${WARM.map((c, i) => `${c} ${(i * 100) / 6.
   .tare .legend .demo{flex-basis:100%}
   .tare .snd{margin-left:0}
   .tare .fall{left:28%;width:30%;bottom:36%;height:24%}
-  .tare .sec{padding:80px 0 68px}
+  .tare .sec{padding:60px 0 40px}
   .tare .chat .tool{font-size:18px}
   .tare .ui .band{font-size:15px}
-  .tare .ui .status{font-size:21px;line-height:1.5}
+  .tare .ui .status{font-size:21px;line-height:1.6}
+  .tare .ui .seg::before{position:static;display:inline-flex;vertical-align:2px;margin-right:5px}
   .tare .ui .beside{font-size:18px}
   .tare .ui .calls{grid-template-columns:1fr}
   .tare .stage2{height:auto;margin-top:18px;display:flex;flex-direction:column}
@@ -627,20 +661,20 @@ const bands = `linear-gradient(0deg, ${WARM.map((c, i) => `${c} ${(i * 100) / 6.
   .tare .ticks{font-size:17px}
   .tare .window span{font-size:12px}
   .tare .groups{grid-template-columns:1fr}
-  .tare .grp ul{display:flex;flex-wrap:wrap}
-  .tare .feat{width:auto;font-size:20px}
+  .tare .grp ul{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .tare .feat{padding:6px 10px;column-gap:8px}
+  .tare .feat b{font-size:20px}
   .tare .lcmd{flex-basis:100%;margin:4px 0 0}
   .tare .lvl{min-width:0;flex:1}
   .tare .narr{font-size:21px;min-height:3.6em}
-  .tare .stage3{height:400px}
+  .tare .stage3 .cam{height:400px}
   .tare .fclock{font-size:32px}
   .tare .go{font-size:17px;padding:10px 18px}
   .tare .choice{width:calc(100% - 24px);top:10px}
   .tare .choice div{flex-wrap:wrap;justify-content:center}
   .tare .choice .btn{min-height:44px;padding:0 14px;font-size:15px}
-  .tare .lslip{position:relative;right:auto;top:auto;width:auto;margin:14px 16px 0;transform:none}
-  .tare .stage3:has(.lslip:not([hidden])){height:auto}
-  .tare .stage3:has(.lslip:not([hidden])) .cam{position:relative;height:400px}
+  .tare .lslip{margin:14px 0 0}
+  .tare .go{top:170px}
   .tare .fsplit{grid-template-columns:auto auto 1fr auto;gap:8px}
   .tare .fsplit .btn{grid-column:1/-1;justify-self:start}
   .tare .payoff{padding:14px}
@@ -666,8 +700,7 @@ html:has(#tare) .hatch,html:has(#tare) details.label,html:has(#tare) details.pla
   html:has(#tare) details.label:not([open]){bottom:.4rem;right:3.75rem}
   html:has(#tare) details.label:not([open]) summary{padding-block:.45rem}
 }
-/* The back pill steps out of the way while you scroll down the page, on every screen, and comes back when you scroll up,
-   so it never sits over a heading or a price. */
-html:has(#tare) .hatch{transition:transform .25s ease-out}
-html:has(#tare.tare-down) .hatch{transform:translateY(calc(-100% - 40px))}
+/* The back pill stays at the top of the page and scrolls away with it, on every screen: the hero leaves it a clear
+   band (its top padding; on a phone the layout's own), so it never rides over a heading, a price or a control below. */
+html:has(#tare) .hatch{position:absolute}
 </style>

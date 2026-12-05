@@ -166,29 +166,42 @@ const HEAD: Record<string, string> = {
   'lane-c': 'c7f30e9a12b84d6f5e0a39c1d7b2e48f6a90c3d1',
 };
 
-interface Msg { lane: string; state: string; ask: string; options: ReadonlyArray<readonly [string, string]>; evidence: string; reply: string; replyKeep?: string; ruling?: boolean; stamp: readonly [string, string]; stampKeep?: readonly [string, string] }
+interface Msg {
+  lane: string; state: string; ask: string; options: ReadonlyArray<readonly [string, string]>; evidence: string; reply: string; replyKeep?: string; ruling?: boolean;
+  stamp: readonly [string, string]; stampKeep?: readonly [string, string];
+  /** the same message in plain words, as the page prints it on the slip: what happened, what it asks, its two options */
+  said: string; asks: string; picks: readonly [string, string];
+}
 export const MSGS: Record<string, Msg> = {
-  a1: { lane: 'lane-a', ask: 'finished, next job', state: 'T3 done: parse errors carry line and column; 31 tests green',
-    options: [['Take T4 next', 'same files; the plan marks it independent of lane-b'], ['Stop here', 'write the handoff now; T4 waits']],
-    evidence: 'docs/plans/parser.md#t3', reply: 'lane-a takes T4.', stamp: ['T4 NEXT', 'lane-a takes T4'] },
+  a1: { lane: 'lane-a', ask: 'finished, next job', state: 'task 3 done: parse errors carry line and column; 31 tests pass',
+    options: [['Take task 4 next', 'same files; the plan marks it independent of lane-b'], ['Stop here', 'write the handoff now; task 4 waits']],
+    evidence: 'docs/plans/parser.md#t3', reply: 'lane-a takes task 4.', stamp: ['TASK 4 NEXT', 'answered at the wake'],
+    said: 'Task 3 is done: parse errors now say which line and column. 31 tests pass.', asks: 'What next?', picks: ['Take task 4 next', 'Stop here'] },
   c1: { lane: 'lane-c', ask: 'blocked', state: 'fixture server will not start; 0 of 12 integration tests ran',
     options: [['Kill the stale run on port 4102 and retry', 'nothing else uses that port'], ['Move this lane to port 4103', 'one line in the brief']],
-    evidence: 'scripts/scratch/lane-c/server.log', reply: 'lane-c: the port is held by a stale run; kill it and retry.', stamp: ['KILL AND RETRY', 'answered at once'] },
-  b1: { lane: 'lane-b', ask: 'ruling needed', state: 'cache key moved to config; 31 tests green, 1 red (session reuse)',
+    evidence: 'scripts/scratch/lane-c/server.log', reply: 'lane-c: the port is held by a stale run; kill it and retry.', stamp: ['KILL AND RETRY', 'answered at once'],
+    said: 'Stuck: the test server will not start, so none of the 12 tests ran.', asks: 'Stuck. Which fix?', picks: ['Kill the old run and retry', 'Move to another port'] },
+  b1: { lane: 'lane-b', ask: 'ruling needed', state: 'cache key moved to config; 31 tests pass, 1 fails (session reuse)',
     options: [['Key by repo and branch', 'reuse survives a rebase; one migration line'], ['Key by head sha', 'exact, but every commit starts cold']],
-    evidence: 'test/cache.test.ts:88', reply: 'Ruling: key the cache by repo and branch.', ruling: true, stamp: ['RULED', 'repo and branch'] },
-  c2: { lane: 'lane-c', ask: 'push request', state: 'T7 complete through sdd-task: review clean, gate green; 4 agents, budget lean',
-    options: [['Push and open the PR', 'the developer merges'], ['Hold the push', 'T8 first']], evidence: 'git log -1 feat/fixtures', reply: 'Push approved.', stamp: ['PUSH OK', 'you merge'] },
-  a2: { lane: 'lane-a', ask: 'push request', state: 'T3 and T4 complete; 44 tests green',
-    options: [['Push and open the PR', 'the developer merges'], ['Hold the push', 'wait for the cache key']], evidence: 'git log -2 feat/parser-errors', reply: 'Push approved.', stamp: ['PUSH OK', 'you merge'] },
-  b2: { lane: 'lane-b', ask: 'push request', state: 'T5 complete through sdd-task: review clean, gate green; 4 agents, budget lean',
-    options: [['Push, then hand over', 'a task boundary; a fresh lane-b starts from the handoff'], ['Push and keep going', 'T6 on this context']],
-    evidence: 'git log -1 feat/cache-key', reply: 'Push approved. Then write docs/handoffs/12-04-26-lane-b.md and stop.', replyKeep: 'Push approved. Take T6.',
-    stamp: ['PUSH, HAND OVER', 'at the boundary'], stampKeep: ['PUSH, KEEP GOING', 'T6 on 285k'] },
-  b3: { lane: 'lane-b', ask: 'finished, next job', state: 'read docs/handoffs/12-04-26-lane-b.md; T6 done; 12 tests green',
-    options: [['Take T8', 'the next task the plan gives this lane'], ['Stop here', 'nothing else is ready']], evidence: 'docs/plans/parser.md#t6', reply: '', stamp: ['HELD', 'manager asleep'] },
-  a3: { lane: 'lane-a', ask: 'finished, next job', state: 'T3 and T4 merged; T9 is next in the plan',
-    options: [['Take T9', 'same files as T4'], ['Stop here', 'write the handoff now']], evidence: 'docs/plans/parser.md#t9', reply: '', stamp: ['HELD', 'manager asleep'] },
+    evidence: 'test/cache.test.ts:88', reply: 'Ruling: key the cache by repo and branch.', ruling: true, stamp: ['DECIDED', 'repo and branch'],
+    said: 'The cache key moved into the config. 31 tests pass, 1 fails.', asks: 'A decision, please.', picks: ['Key it by repo and branch', 'Key it by commit'] },
+  c2: { lane: 'lane-c', ask: 'push request', state: 'task 7 done, reviewed and tested',
+    options: [['Push and open the PR', 'the developer reviews it'], ['Hold the push', 'task 8 first']], evidence: 'git log -1 feat/fixtures', reply: 'Push approved.', stamp: ['APPROVED', 'you review it'],
+    said: 'Task 7 is done, reviewed and tested.', asks: 'Can I send it up for review?', picks: ['Send it up', 'Hold it'] },
+  a2: { lane: 'lane-a', ask: 'push request', state: 'tasks 3 and 4 done; 44 tests pass',
+    options: [['Push and open the PR', 'the developer reviews it'], ['Hold the push', 'wait for the cache key']], evidence: 'git log -2 feat/parser-errors', reply: 'Push approved.', stamp: ['APPROVED', 'you review it'],
+    said: 'Tasks 3 and 4 are done. 44 tests pass.', asks: 'Can I send them up for review?', picks: ['Send them up', 'Hold them'] },
+  b2: { lane: 'lane-b', ask: 'push request', state: 'task 5 done, reviewed and tested; context 285k',
+    options: [['Push, then hand over', 'a task boundary; a fresh lane-b starts from the handoff'], ['Push and keep going', 'task 6 on this context']],
+    evidence: 'git log -1 feat/cache-key', reply: 'Push approved. Then write docs/handoffs/12-04-26-lane-b.md and stop.', replyKeep: 'Push approved. Take task 6.',
+    stamp: ['APPROVED, HAND OFF', 'at the end of a task'], stampKeep: ['APPROVED, KEEP GOING', 'task 6 on 285k'],
+    said: 'Task 5 is done, reviewed and tested. This conversation is at 285k tokens.', asks: 'Can I send it up?', picks: ['Send it, then hand off', 'Send it and keep going'] },
+  b3: { lane: 'lane-b', ask: 'finished, next job', state: 'read the handoff; task 6 done; 12 tests pass',
+    options: [['Take task 8', 'the next task the plan gives this lane'], ['Stop here', 'nothing else is ready']], evidence: 'docs/plans/parser.md#t6', reply: '', stamp: ['WAITING', 'the manager is asleep'],
+    said: 'Read the handoff, then finished task 6 on a small conversation. 12 tests pass.', asks: 'What next?', picks: ['Take task 8', 'Stop here'] },
+  a3: { lane: 'lane-a', ask: 'finished, next job', state: 'tasks 3 and 4 sent up; task 9 is next in the plan',
+    options: [['Take task 9', 'same files as task 4'], ['Stop here', 'write the handoff now']], evidence: 'docs/plans/parser.md#t9', reply: '', stamp: ['WAITING', 'the manager is asleep'],
+    said: 'Tasks 3 and 4 are sent up. Task 9 is next in the plan.', asks: 'What next?', picks: ['Take task 9', 'Stop here'] },
 };
 
 /** One option line, set the way lean-lane-message's template sets ` 1. <option> (recommended): <consequence>`. */
@@ -207,7 +220,6 @@ const SENDS: ReadonlyArray<{ t: number; key: string; path?: Path }> = [
   { t: 9, key: 'a1' }, { t: 14, key: 'c1' }, { t: 17, key: 'b1' }, { t: 33, key: 'c2' }, { t: 38, key: 'a2' }, { t: 40, key: 'b2' },
   { t: 52, key: 'b3', path: 'handover' }, { t: 57, key: 'a3' },
 ];
-const MERGES = [{ t: 47, lane: 'lane-c', branch: 'feat/fixtures' }, { t: 51, lane: 'lane-b', branch: 'feat/cache-key' }, { t: 54, lane: 'lane-a', branch: 'feat/parser-errors' }];
 
 export type Ev =
   | { t: number; kind: 'brief' }
@@ -216,7 +228,6 @@ export type Ev =
   | { t: number; kind: 'reply'; keys: string[] }
   | { t: number; kind: 'handoff' }
   | { t: number; kind: 'cross' }
-  | { t: number; kind: 'merge'; lane: string; branch: string }
   | { t: number; kind: 'end' };
 
 /**
@@ -248,7 +259,6 @@ export const events = (path: Path): Ev[] => {
     while (m < END && ctxAt(b, m, 'keep') <= LINE) m += 0.05;
     out.push({ t: Math.round(m * 100) / 100, kind: 'cross' });
   }
-  for (const g of MERGES) out.push({ t: g.t, kind: 'merge', lane: g.lane, branch: g.branch });
   out.push({ t: END, kind: 'end' });
   return out.sort((a, b) => a.t - b.t);
 };
@@ -285,9 +295,9 @@ export const pathNext = (path: Path): number => nextCallCost(LIST_PRICES, OPUS, 
 
 export interface Feed { id: string; model: Model; ctx: number; state: string; next: number; over: boolean; band: string | null }
 export interface Frame {
-  m: number; clock: string; feeds: Feed[]; messages: number; wakes: number; merges: number; mergedBy: string[];
-  held: string[]; awake: boolean; inbox: string; band: string | null; board: string[]; log: string[];
-  last: Ev | null; slip: { head: string; ask: string; text: string; stamp: readonly [string, string] } | null; caption: string;
+  m: number; clock: string; feeds: Feed[]; messages: number; wakes: number;
+  held: string[]; awake: boolean; wakeIn: number | null; inbox: string; band: string | null; board: string[]; log: string[];
+  last: Ev | null; slip: { head: string; said: string; asks: string; picks: readonly [string, string]; stamp: readonly [string, string] } | null; caption: string;
   spent: number; pathNext: number;
 }
 
@@ -304,36 +314,33 @@ const stateOf = (id: string, m: number, path: Path, evs: Ev[]): string => {
   return 'working';
 };
 
-const WORDS = ['no', 'one', 'two', 'three', 'four'];
 /** A session's name on the page, in plain words: the lanes are the manager's workers. */
 export const who = (id: string): string => (id === 'manager' ? 'the manager' : `worker ${id.slice(-1).toUpperCase()}`);
-const Who = (id: string): string => who(id).replace(/^./, (ch) => ch.toUpperCase());
-/** One sentence per event, in plain words, for a visitor who has never run a manager session. */
-export const captionOf = (e: Ev | null, path: Path): string => {
-  if (!e || e.kind === 'brief') return 'The manager hands out three tasks, then goes to sleep. Each worker starts small, near 100k.';
+/**
+ * One sentence per beat, in plain words, for a visitor who has never run a manager session. Only the beats that change
+ * the story get one (null for the rest), so each caption stays up long enough to read.
+ */
+export const captionOf = (e: Ev | null, path: Path): string | null => {
+  if (!e || e.kind === 'brief') return 'The manager hands out three tasks and goes to sleep. Each worker starts small, near 100k.';
   switch (e.kind) {
     case 'msg': {
-      const m = MSGS[e.key]!;
-      if (e.urgent) return `${Who(m.lane)} is stuck. Stuck skips the queue: it wakes the manager at once.`;
+      if (e.urgent) return null; // the wake at the same minute says it
+      if (e.key === 'a1') return 'Worker A finished a task and sent one short message. It waits; the manager sleeps on.';
+      if (e.key === 'b1') return 'Worker B needs a decision. Its message waits too.';
+      if (e.key === 'c2') return 'Workers C and A finish work that needs approving. Their messages wait.';
       if (e.key === 'b2') return 'Worker B finished a task at 285k tokens, close to the 300k line. Your call.';
-      if (e.key === 'b3') return 'The fresh worker B finished its task on a small conversation. Its message waits.';
-      if (e.key === 'a2' || e.key === 'c2') return `${Who(m.lane)} has finished work to send up. Its message waits; the manager sleeps on.`;
-      if (e.key === 'b1') return 'Worker B needs a decision. Its message waits; the manager sleeps on.';
-      return `${Who(m.lane)} finished and sent one short message. The manager sleeps on.`;
+      if (e.key === 'b3') return 'The fresh worker B finishes its next task on a small conversation.';
+      return null;
     }
     case 'wake':
-      if (e.why === 'urgent') return 'The manager wakes for the stuck worker, and answers the message that was waiting too.';
-      return e.keys.length === 1 ? 'Ten minutes up: the manager wakes for one message.' : `Ten minutes up: ${WORDS[e.keys.length] ?? e.keys.length} messages, one wake.`;
+      return e.why === 'urgent' ? 'Worker C is stuck. Stuck skips the wait: the manager wakes at once and answers worker A too.' : null;
     case 'reply':
-      if (e.keys.includes('b1')) return 'The decision goes to a stronger model for one question. The manager stays on the cheaper one.';
-      if (e.keys.includes('b2')) return path === 'keep' ? 'The finished work is approved. Worker B carries on in the same long conversation.' : 'The finished work is approved. Worker B writes its handoff and stops.';
-      return 'One wake, two answers, and the manager goes back to sleep.';
+      if (e.keys.includes('b1')) return 'Ten minutes on, the manager wakes once and hands worker B’s question to a stronger model.';
+      if (e.keys.includes('b2') && path === 'keep') return 'Approved. Worker B carries on in the same long conversation.';
+      return null;
     case 'handoff': return 'Worker B hands off: a fresh worker B starts near 100k and reads the handoff first.';
-    case 'cross': return 'Worker B crosses the line. Every message now re-reads all of it.';
-    case 'merge':
-      return e.lane === 'lane-c' ? 'Worker C’s work is ready, and you accept it. Signing off stays your job.'
-        : e.lane === 'lane-b' ? 'You accept worker B’s work.' : 'You accept worker A’s work.';
-    case 'end': return 'Three finished pieces of work, and you signed off on each. That was your whole afternoon.';
+    case 'cross': return 'Worker B crosses the 300k line. Every message now re-reads all of it.';
+    case 'end': return '15:00. Three pieces of finished work wait for you to review. That is all the afternoon asked of you.';
   }
 };
 
@@ -341,12 +348,10 @@ export const frameAt = (m: number, path: Path): Frame => {
   const evs = eventsOf(path).filter((e) => e.t <= m);
   let held: Array<{ key: string; t: number }> = [];
   let messages = 0, wakes = 0, lastWake: Extract<Ev, { kind: 'wake' }> | null = null, lastReply: Extract<Ev, { kind: 'reply' }> | null = null;
-  const mergedBy: string[] = [];
   for (const e of evs) {
     if (e.kind === 'msg') { messages++; held.push({ key: e.key, t: e.t }); }
     if (e.kind === 'wake') { wakes++; lastWake = e; held = held.filter((h) => !e.keys.includes(h.key)); }
     if (e.kind === 'reply') lastReply = e;
-    if (e.kind === 'merge') mergedBy.push(e.branch);
   }
   const now = at(m);
   const awake = !!lastWake && m - lastWake.t < 1.2;
@@ -380,19 +385,19 @@ export const frameAt = (m: number, path: Path): Frame => {
   let slip: Frame['slip'] = null;
   const handoff = evs.find((e) => e.kind === 'handoff');
   if (handoff && m - handoff.t < 3) {
-    slip = { head: `${clock(43.3)} UTC, lane-b hands over`, ask: 'wrote docs/handoffs/12-04-26-lane-b.md', text: 'wrote docs/handoffs/12-04-26-lane-b.md\n\nA fresh lane-b starts near 100k\nand reads it first.', stamp: ['HANDOFF', 'state in a file'] };
+    slip = { head: `${clock(43.3)} · worker B hands off`, said: 'Worker B wrote what it knows into a handoff file and stopped.', asks: 'A fresh worker B starts near 100k and reads that file first.', picks: ['', ''], stamp: ['HANDED OFF', 'its notes in a file'] };
   } else if (lastMsg) {
     const g = MSGS[lastMsg.key]!;
     const answered = evs.some((e) => e.kind === 'reply' && e.keys.includes(lastMsg.key));
-    const stamp = answered ? (path === 'keep' && g.stampKeep ? g.stampKeep : g.stamp) : lastMsg.urgent ? (['NOT HELD', 'blocked goes at once'] as const) : (['HELD', 'manager asleep'] as const);
-    slip = { head: `${clock(lastMsg.t)} UTC, from ${g.lane}`, ask: `ASK: ${g.ask}`, text: msgText(lastMsg.key), stamp };
+    const stamp = answered ? (path === 'keep' && g.stampKeep ? g.stampKeep : g.stamp) : lastMsg.urgent ? (['SENT AT ONCE', 'stuck skips the wait'] as const) : (['WAITING', 'the manager is asleep'] as const);
+    slip = { head: `${clock(lastMsg.t)} · from ${who(g.lane)}`, said: g.said, asks: g.asks, picks: g.picks, stamp };
   }
-  const captionEv = [...evs].reverse().find((e) => e.kind !== 'end' || m >= END) ?? null;
+  const captionEv = [...evs].reverse().find((e) => (e.kind !== 'end' || m >= END) && captionOf(e, path) !== null) ?? null;
   return {
-    m, clock: clock(m), feeds, messages, wakes, merges: mergedBy.length, mergedBy,
-    held: held.map((h) => h.key), awake, inbox: inboxStatusText(true, items, HOLD * MINUTE, now) as string,
+    m, clock: clock(m), feeds, messages, wakes,
+    held: held.map((h) => h.key), awake, wakeIn: held.length ? held[0]!.t + HOLD - m : null, inbox: inboxStatusText(true, items, HOLD * MINUTE, now) as string,
     band: items.length ? (bandText(items, HOLD * MINUTE, now) as string) : null,
-    board, log, last: lastEv, slip, caption: captionOf(captionEv, path),
+    board, log, last: lastEv, slip, caption: captionOf(captionEv, path) ?? '',
     spent: m >= CHOICE_AT ? pathSpent(path, m) : 0, pathNext: pathNext(path),
   };
 };
@@ -417,11 +422,11 @@ export const atCall = (n: number) => {
   return { n, ctx, call: c, next, status: c ? c.status : '', rest: c ? c.rest : `0 of ${tok(LINE)} · ${tok(LINE)} to the line`, over: ctx > LINE, handoff: handoffCost(LIST_PRICES, OPUS, ctx) as number };
 };
 
-/** "What did this cost?" on the last reply: the last turn as costNote counts it, the cache reads summed over its calls. DEMO: a turn of the last three calls. */
+/** "What did this cost?" on the last reply: the last turn as costNote counts it, the cache reads summed over its calls. DEMO: the turn the mock shows, two calls (the Read, then the reply). */
 export const LAST_TURN = (() => {
-  const t = SESSION.slice(-3);
+  const t = SESSION.slice(-2);
   const cost = t.reduce((s, c) => s + c.cost, 0), read = t.reduce((s, c) => s + c.read, 0);
-  return { calls: t.length, cost, read, text: `≈ ${usd(cost)} · ${t.length} calls · ${tok(read)} read from cache` };
+  return { calls: t.length, cost, read, first: t[0]!.n, last: t[t.length - 1]!.n, text: `≈ ${usd(cost)} · ${t.length} calls · ${tok(read)} read from cache` };
 })();
 
 /** What the band's buttons leave behind on the demo: a fresh session from the handoff, or Claude Code's own compaction. DEMO sizes. */
