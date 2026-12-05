@@ -1,17 +1,20 @@
 /**
  * BDL-016 stage: Year of the Tides as a sheet you print with your own sun, then screens that teach it.
- *   1. the sheet: the pointer is the sun (a glowing disc follows it; on a phone, a sideways finger). Where it lingers the
- *      coat darkens; a ring on the sun button fills as the sheet is covered, and at half covered the print is rinsed,
- *      the blue rising from the foot like a tide; the words were objects lying on it, and they lift off
+ *   1. the sheet: the pointer is the sun (a glowing disc follows it; on a phone, a sideways finger). It opens with one
+ *      stroke of light already on it, so the first frame shows the year coming up. Where the sun lingers the paper
+ *      darkens to slate blue, the year showing in it; a ring on the sun button fills as the sheet is covered, and at
+ *      half covered the print is rinsed, the blue rising from the foot like a tide. The words were objects lying on it:
+ *      each lifts off just before the water reaches it, so dark type never sits on the dark blue
  *   2. every row is one day: January, a day lifting off the print as a strip of paper with its curve and its times
  *   3. the tide keeps the moon's time: two moon months, cut at 24 hours or at 24 hours 50 minutes (the moon's day)
- *   4. every coast prints its own sheet: the seven ported coasts as small posters; the chosen one hung big, reprinted
- *      behind the shader's own front, and saved as the tool's own 18 x 24 in PNG (poster.js)
+ *   4. every coast prints its own sheet: the seven ported coasts as small prints of two months each, up close (as the
+ *      app's picker swatches show a coming season); the chosen one hung big as its whole year, reprinted behind the
+ *      shader's own front, and saved as the tool's own 18 x 24 in PNG (poster.js)
  * Every figure is computed here from the project's data with its own engine (tides.js over engine/), nothing typed in.
- * The page also keeps the Lab's back pill out of the way while reading down, and Escape folds the wall label.
+ * Escape folds the wall label. (The Lab's back pill is set to scroll away with the head of the page, in the page CSS.)
  */
 import { makePrint, domMask, isFlat } from './print.js';
-import { makeYear, grid, dayGrid, rangeOf, terrace, january, dayOf, MOON_DAY_H, DAY } from './tides.js';
+import { makeYear, grid, gridIn, dayGrid, rangeOf, terrace, january, dayOf, MOON_DAY_H, DAY } from './tides.js';
 import { clockAt, HOUR } from './engine/src/field.js';
 import harmonics from './engine/data/harmonics-7.json';
 import { START, WALL, coast } from './coast.js';
@@ -19,6 +22,7 @@ import { START, WALL, coast } from './coast.js';
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const HOURS = [['Midnight', 0], ['6 am', 6], ['Noon', 12], ['6 pm', 18], ['Midnight', 24]];
 const SERIF = 'Gelasio, Georgia, serif';
+const NB = String.fromCharCode(160); // a no-break space: "24 h 50 min" never splits across lines
 const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
 const ease = (k) => (k < 0.5 ? 2 * k * k : 1 - (-2 * k + 2) ** 2 / 2);
 const and = (xs) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
@@ -63,15 +67,6 @@ export function mount() {
   const C = coast(START), Y = yearOf(START);
   const fonts = document.fonts?.ready ?? Promise.resolve();
 
-  // the Lab's back pill steps away while reading down the page and comes back on any scroll up
-  {
-    const html = document.documentElement; let lastY = scrollY;
-    addEventListener('scroll', () => {
-      const y = scrollY;
-      if (y < innerHeight * 0.5 || y < lastY - 6) html.classList.remove('td-away'); else if (y > lastY + 6) html.classList.add('td-away');
-      lastY = y;
-    }, { passive: true });
-  }
   // Escape folds the open wall label
   addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return;
@@ -90,7 +85,7 @@ export function mount() {
 
   function heroPad(w, h) {
     const n = narrow();
-    const g = sheetGeo(w, h, { L: n ? 44 : Math.round(clamp(w * 0.085, 96, 150)), R: n ? 16 : 56, T: n ? 58 : 100, B: h - (n ? 64 : 78), days: 365 });
+    const g = sheetGeo(w, h, { L: n ? 44 : Math.round(clamp(w * 0.085, 96, 150)), R: n ? 16 : 56, T: n ? 58 : 112, B: h - (n ? 64 : 78), days: 365 });
     if (!geo || g.key !== geo.key) queueMicrotask(() => heroPrint.setField(dayGrid(Y, { d0: g.d0, n: g.n, h0: g.h0, h1: g.h1, cols: n ? 144 : 192 })));
     if (!geo || geo.w !== w || geo.h !== h) sizeDose(w, g);
     geo = g;
@@ -103,9 +98,12 @@ export function mount() {
     const hr = hero.getBoundingClientRect();
     rects = objs.map((el) => { const r = el.getBoundingClientRect(); return { el, s: el.querySelector('.s'), cx: r.left - hr.left + r.width / 2, cy: r.top - hr.top + r.height / 2, big: r.height > 50 }; });
     // where each block of small type sits up the sheet: it turns cream once the rising wash has passed it
-    softAt = softEls.map((el) => { const r = el.getBoundingClientRect(), cy = (r.top + r.bottom) / 2 - hr.top; return { el, fy: 1 - (cy - g.y0) / (g.y1 - g.y0) }; });
+    // (the small scale turns cream just before the blue arrives; the blocks of words a little after, once it has deepened)
+    softAt = [...softEls, ...hourEls, ...monthEls].map((el) => { const r = el.getBoundingClientRect(), cy = (r.top + r.bottom) / 2 - hr.top; return { el, fy: 1 - (cy - g.y0) / (g.y1 - g.y0), off: el.classList.contains('o') ? MARK_OFF : 0.1 }; });
+    for (const o of rects) o.fy = 1 - (o.cy - g.y0) / (g.y1 - g.y0);
     swing(light?.x ?? g.w * 0.2, light?.y ?? -g.h * 0.35);
     litSoft(heroDev);
+    if (!primed) prime();
   }
   // the letters lie on the coat and cast shadows away from the light
   function swing(lx, ly) {
@@ -114,7 +112,10 @@ export function mount() {
       o.s.style.setProperty('--dx', `${((dx / d) * len).toFixed(1)}px`); o.s.style.setProperty('--dy', `${((dy / d) * len).toFixed(1)}px`); o.s.style.setProperty('--bl', `${(2 + len * 0.45).toFixed(1)}px`);
     }
   }
-  const litSoft = (d) => { const front = d * 1.88 - 0.1; for (const { el, fy } of softAt) el.classList.toggle('lit', d >= 1 || front >= fy + 0.1); };
+  const MARK_OFF = -0.08;
+  const litSoft = (d) => { const front = d * 1.88 - 0.1; for (const { el, fy, off } of softAt) el.classList.toggle('lit', d >= 1 || front >= fy + off); };
+  // the share of the wash at which its front (the shader's: d * 1.88 - 0.1, d eased) reaches height fy, 0 at the foot
+  const frontAt = (fy) => { const e = clamp((fy + 0.1) / 1.88); return e < 0.5 ? Math.sqrt(e / 2) : 1 - Math.sqrt(2 * (1 - e)) / 2; };
 
   const heroMask = domMask(heroCv, {
     objects: () => [...hero.querySelectorAll('.title .g, .hr .g, .mo .g')],
@@ -154,15 +155,17 @@ export function mount() {
   }
 
   const LINES = {
-    fresh: 'The paper has not seen the sun yet.',
-    exposing: 'Keep sweeping. Where the sun lingers, the paper darkens.',
-    washing: 'Rinsing it in water. The blue comes up like a tide.',
-    lifting: 'Lifting the words off the paper.',
-    done: `Printed. Under the words the paper stayed pale. ${matchMedia('(hover: none)').matches ? 'Tap' : 'Point at'} any spot to read the tide there.`,
+    fresh: 'The sun sweeps the paper for you.',
+    exposing: 'Where the sun lingers, the paper darkens.',
+    washing: 'Rinsing it in water.',
+    done: `Printed. ${matchMedia('(hover: none)').matches ? 'Tap' : 'Point at'} any spot to read the tide.`,
   };
+  // the lede speaks of the yellow paper until the rinse, then of the print it has become
+  const lede = $('tdLede'), LEDE_FRESH = lede.textContent, LEDE_PRINTED = `A year of tides at ${C.label}, printed by your sun. One row for every day of 2027: pale where the water is high, blue where it is low.`;
   function setState(s) {
     const was = state; state = s; root.dataset.sheet = s;
-    lbl.textContent = s === 'done' ? 'Print it again' : 'Let the sun print it';
+    lede.textContent = s === 'washing' || s === 'done' ? LEDE_PRINTED : LEDE_FRESH;
+    lbl.textContent = s === 'done' ? 'Print it again' : 'Print it for me';
     if (s !== 'fresh' && s !== 'exposing') lampOn(false);
     stateLine.textContent = LINES[s];
     heroCv.setAttribute('aria-label', `A year of tides at ${C.label}, 2027, one row a day, January at the top, midnight to midnight across. ${s === 'done' ? 'Printed: pale where the tide is high, deep blue where it is low.' : 'The paper is still the yellow green it is before the sun reaches it.'}`);
@@ -218,31 +221,35 @@ export function mount() {
   function printAll() {
     if (demoing) return;
     const g = geo;
-    sweepBy(1700, (k) => ({ x: g.w * (0.1 + 0.8 * (0.5 - 0.5 * Math.cos(Math.PI * 2 * 1.5 * k))), y: g.h * (0.12 + 0.76 * k) }), 7, () => wash());
+    sweepBy(1000, (k) => ({ x: g.w * (0.1 + 0.8 * (0.5 - 0.5 * Math.cos(Math.PI * 2 * 1.5 * k))), y: g.h * (0.12 + 0.76 * k) }), 11, () => wash());
   }
+  // the rinse: the blue comes up from the foot, and each dark object lifts off toward where the light last was just
+  // before the water reaches it, so no dark word ever sits on the dark blue
+  // the title lifts about half a second ahead of the water, its pale shape left on the paper; the small scale lifts
+  // as the water reaches it, while it turns cream
+  const WASH_MS = 1700;
   function wash() {
     if (!exposing()) return;
     cancelAnimationFrame(raf); raf = 0; on = false;
     setState('washing');
-    const t0 = performance.now(), MS = 2600;
+    lift();
+    const t0 = performance.now();
     const step = (now) => {
-      const k = Math.min(1, (now - t0) / MS), d = ease(k); heroDev = d;
+      const k = Math.min(1, (now - t0) / WASH_MS), d = ease(k); heroDev = d;
       heroPrint.set({ dev: d, wash: d }); litSoft(d);
-      if (k < 1) requestAnimationFrame(step); else setTimeout(lift, 420);
+      if (k < 1) requestAnimationFrame(step); else setTimeout(() => setState('done'), 200);
     };
     requestAnimationFrame(step);
   }
-  // the dark objects hold a beat on the finished blue, then rise toward where the light last was, word by word
   function lift() {
-    setState('lifting');
     const lx = light?.x ?? geo.w * 0.2, ly = light?.y ?? -geo.h * 0.3;
-    rects.forEach((o, i) => {
+    rects.forEach((o) => {
       const dx = lx - o.cx, dy = ly - o.cy, d = Math.hypot(dx, dy) || 1, k = o.big ? 46 : 18;
       o.s.style.setProperty('--lx', `${((dx / d) * k).toFixed(1)}px`); o.s.style.setProperty('--ly', `${((dy / d) * k - (o.big ? 24 : 8)).toFixed(1)}px`);
-      o.s.style.transitionDelay = `${Math.min(i, 24) * 55}ms`;
+      const at = o.big ? frontAt(o.fy ?? 0.5) * WASH_MS - 520 : frontAt((o.fy ?? 0.5) + MARK_OFF) * WASH_MS - 40;
+      o.s.style.transitionDelay = `${Math.max(0, Math.round(at))}ms`;
     });
     root.classList.add('lifted');
-    setTimeout(() => setState('done'), 1900);
   }
   // once printed, the sheet reads back: the day and hour under the pointer, and what the water is doing then
   function readAt(x, y) {
@@ -266,7 +273,8 @@ export function mount() {
     root.classList.remove('lifted'); rects.forEach((o) => { o.s.style.transitionDelay = '0ms'; });
     heroPrint.set({ dev: 0, wash: 0 }); litSoft(0); setState('fresh');
   }
-  sun.addEventListener('click', () => { if (state === 'done') fresh(); else if (exposing()) printAll(); });
+  // one press prints; once printed, one press wipes the sheet and prints it again
+  sun.addEventListener('click', () => { if (state === 'done') { fresh(); requestAnimationFrame(() => printAll()); } else if (exposing()) printAll(); });
   setState('fresh');
   // once, if the visitor has not moved yet: a short stroke of light by itself, so the sheet shows it answers light
   new IntersectionObserver((es, io) => {
@@ -275,6 +283,20 @@ export function mount() {
   }, { threshold: 0.6 }).observe(hero);
   fonts.then(() => heroPrint.relayout());
 
+  // the first frame: one soft stroke of light already lies across the open paper, so the sheet shows at once that light
+  // brings the year up (slate blue where the water is low), before anyone has moved
+  let primed = false;
+  function prime() {
+    primed = true;
+    const g = geo, n = narrow();
+    // on a phone, low on the sheet but inside the first screen (above the specimen strip), however short the phone
+    const yp = clamp(innerHeight - hero.getBoundingClientRect().top - 120, g.h * 0.35, g.h * 0.72);
+    const path = n ? (k) => ({ x: g.w * (0.3 + 0.66 * k), y: yp + g.h * 0.04 * Math.sin(Math.PI * k) })
+      : (k) => ({ x: g.w * (0.66 + 0.28 * k), y: g.h * (0.2 + 0.56 * k) + 40 * Math.sin(Math.PI * 2 * k) });
+    for (let i = 0; i <= 60; i++) { const p = path(i / 60); splat(p.x, p.y, n ? 0.05 : 0.065); }
+    queueMicrotask(pushDose); sun.style.setProperty('--p', clamp(coverage() / ENOUGH).toFixed(3));
+  }
+
   /* ================= 2. every row is one day ================= */
   const jan = $('tdJan'), janStage = $('tdJanStage'), janCv = $('tdJanCv'), janOv = $('tdJanOv'), janMarks = $('tdJanMarks'), handle = $('tdDay');
   const JAN = january(Y), JR = rangeOf(Y, JAN.start, JAN.end), days = Array.from({ length: 31 }, (_, d) => dayOf(Y, d));
@@ -282,7 +304,7 @@ export function mount() {
   const hl = HOURS.map(([t], i) => { const s = document.createElement('span'); s.className = 'hl'; s.dataset.i = String(i); s.textContent = t; janMarks.appendChild(s); return s; });
   const dn = days.map((_, d) => { const s = document.createElement('span'); s.className = 'dn'; s.textContent = String(d + 1); janMarks.appendChild(s); return s; });
   function janPad(w, h) {
-    const n = narrow(), g = sheetGeo(w, h, { L: n ? 70 : 104, R: n ? 14 : 40, T: n ? 40 : 76, B: h - (n ? 24 : 48), days: 31 });
+    const n = narrow(), g = sheetGeo(w, h, { L: n ? 80 : 104, R: n ? 14 : 40, T: n ? 40 : 76, B: h - (n ? 24 : 48), days: 31 });
     if (!jg || g.key !== jg.key) queueMicrotask(() => janPrint.setField(terrace(dayGrid(Y, { d0: g.d0, n: g.n, h0: g.h0, h1: g.h1, cols: 160, norm: JR }))));
     jg = g;
     return g.pad;
@@ -296,7 +318,7 @@ export function mount() {
   function paintDay() {
     if (!jg) return;
     const n = narrow(), g = jg, o = days[day], t0 = JAN.start + day * DAY;
-    handle.style.left = `${n ? 22 : 30}px`; handle.style.top = `${g.yOf(day)}px`;
+    handle.style.left = `${n ? 30 : 30}px`; handle.style.top = `${g.yOf(day)}px`;
     dn.forEach((s, d) => s.classList.toggle('on', d === day));
     const dpr = Math.min(2, devicePixelRatio || 1), W = Math.round(g.w * dpr), H = Math.round(g.h * dpr);
     if (janOv.width !== W || janOv.height !== H) { janOv.width = W; janOv.height = H; }
@@ -305,7 +327,9 @@ export function mount() {
     const y = g.yOf(day), x0 = g.xOf(0), x1 = g.xOf(24);
     c.fillStyle = '#071537'; c.fillRect(x0 - 6, y - g.s / 2, x1 - x0 + 12, g.s);
     // the strip of paper, lifted a little off the sheet, its curve drawn big across it
-    const hs = clamp(g.h * 0.27, 126, 220), top = clamp(y - hs / 2 - 10, 8, g.h - hs - 8), L = x0 - 8, Wd = x1 - x0 + 16;
+    // it stays below the hour scale (whose labels sit 26 px above the first row, 18 on a phone), so near the top rows it
+    // never covers or collides with them
+    const hs = clamp(g.h * 0.27, 126, 220), top = clamp(y - hs / 2 - 10, g.T - (n ? 8 : 14), g.h - hs - 8), L = x0 - 8, Wd = x1 - x0 + 16;
     c.save(); c.shadowColor = 'rgba(2,8,24,.55)'; c.shadowBlur = 26; c.shadowOffsetY = 12; c.fillStyle = '#ece6d8'; c.fillRect(L, top, Wd, hs); c.restore();
     const pad = { t: n ? 34 : 38, b: n ? 30 : 34 }, yv = (ft) => top + hs - pad.b - ((ft - JR.lo) / (JR.hi - JR.lo)) * (hs - pad.t - pad.b), xt = (ms) => x0 + ((ms - t0) / DAY) * (x1 - x0);
     c.strokeStyle = 'rgba(28,42,61,.18)'; c.lineWidth = 1;
@@ -321,7 +345,8 @@ export function mount() {
       c.fillText(txt, clamp(xx - tw / 2, L + 6, L + Wd - tw - 6), p.high ? yy - 8 : yy + 8);
     }
     c.font = `italic ${n ? 11 : 12}px ${SERIF}`; c.fillStyle = 'rgba(28,42,61,.7)'; c.textBaseline = 'bottom';
-    HOURS.forEach(([t, hr], k) => { c.textAlign = k === 0 ? 'left' : k === 4 ? 'right' : 'center'; c.fillText(t.toLowerCase(), x0 + ((x1 - x0) * hr) / 24 + (k === 0 ? 2 : k === 4 ? -2 : 0), top + hs - 6); });
+    // on a phone only midnight, noon and midnight: five labels crowd one another at that width
+    HOURS.forEach(([t, hr], k) => { if (n && (k === 1 || k === 3)) return; c.textAlign = k === 0 ? 'left' : k === 4 ? 'right' : 'center'; c.fillText(t.toLowerCase(), x0 + ((x1 - x0) * hr) / 24 + (k === 0 ? 2 : k === 4 ? -2 : 0), top + hs - 6); });
     const highs = o.ts.filter((p) => p.high).map((p) => clockAt(p.ms, C.tz).time), lows = o.ts.filter((p) => !p.high).map((p) => clockAt(p.ms, C.tz).time);
     const parts = [highs.length ? `high tide at ${and(highs)}` : '', lows.length ? `low tide at ${and(lows)}` : ''].filter(Boolean);
     $('tdJanRead').textContent = `January ${day + 1}: ${parts.join(', ')}. The sea rises and falls about ${Math.round(o.range)} feet.`;
@@ -357,13 +382,13 @@ export function mount() {
   const big = $('tdCutBig'), sub = $('tdCutSub'), cutCv = $('tdCutCv'), ovBig = $('tdOvBig'), ovSub = $('tdOvSub');
   const CUT = { start: Y.span.start, end: Y.span.start + 59 * DAY };
   let cutPrint = null, rowH = 24, pend = 0, shearRaf = 0, cutTouched = false;
-  const hm = (h) => { const m = Math.round(h * 60), H = Math.floor(m / 60), M = m % 60; return M ? `${H} h ${M} min` : `${H} h`; };
+  const hm = (h) => { const m = Math.round(h * 60), H = Math.floor(m / 60), M = m % 60; return M ? `${H}${NB}h${NB}${M}${NB}min` : `${H}${NB}h`; };
   function setCut(v) {
     rowH = 24 + (MOON_DAY_H - 24) * (v / 1000);
     // how much later high tide comes each row: the moon's day less the row, the same arithmetic as the slant on the print
     const slip = Math.round((MOON_DAY_H - rowH) * 60), t = hm(rowH);
     big.textContent = t; ovBig.textContent = t;
-    sub.textContent = v >= 1000 ? 'Rows of 24 h 50 min, a day by the moon. High tide comes back at the same moment every row, so the stripes stand straight up. Every sheet below is printed this way.'
+    sub.textContent = v >= 1000 ? `Rows of 24${NB}h${NB}50${NB}min, a day by the moon. High tide comes back at the same moment every row, so the stripes stand straight up. Every sheet below is printed this way.`
       : v <= 0 ? 'Rows of 24 hours, a day by the clock. High tide comes about 50 minutes later every row, so the stripes slant.'
       : `Rows of ${t}. High tide comes about ${slip} minutes later every row, so the stripes ${slip <= 8 ? 'nearly stand up' : 'slant'}.`;
     ovSub.textContent = v >= 1000 ? "the moon's day: the high tides stand up" : `high tide about ${slip} min later each row`;
@@ -403,12 +428,15 @@ export function mount() {
   const poCv = $('tdPoCv'), save = $('tdSave'), saveNote = $('tdSaveNote');
   let chosen = WALL, poPrint = null, minis = null;
   const yearGrid = (id, cols) => grid(wallYear(id), MOON_DAY_H, cols).grid;
+  // two months in moon-day rows, January 1 on, each printed to its own range: close enough that a stripe a tide reads
+  const SWATCH = { start: Date.UTC(2027, 0, 1), end: Date.UTC(2027, 2, 1) };
+  const swatchGrid = (id) => { const Yw = wallYear(id), sp = { start: Yw.span.start, end: Yw.span.start + (SWATCH.end - SWATCH.start) }; return gridIn(Yw, MOON_DAY_H, 72, sp, sp).grid; };
   function startWall() {
     if (poPrint) return;
     poPrint = makePrint(poCv, { pad: posterPad, dev: 1, wash: 1, halo: 0 });
     poPrint.setField(yearGrid(chosen, 192));
     // the seven small sheets, each printed by the same shader at its own range
-    minis = coButtons.map((b) => { const p = makePrint(b.querySelector('canvas'), { pad: posterPad, dev: 1, wash: 1, halo: 0 }); p.setField(yearGrid(b.dataset.id, 96)); return p; });
+    minis = coButtons.map((b) => { const p = makePrint(b.querySelector('canvas'), { pad: (w) => ({ x: Math.round(w * 0.06), y: Math.round(w * 0.07) }), dev: 1, wash: 1, halo: 0 }); p.setField(swatchGrid(b.dataset.id)); return p; });
   }
   function choose(id) {
     if (id === chosen) return;

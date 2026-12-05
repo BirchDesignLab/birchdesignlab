@@ -4,10 +4,10 @@
  *
  * 1. The sheet: the visitor's pointer is the sun (a glowing disc follows it; on a phone, a finger). Where it lingers the
  *    paper darkens; once about half the sheet has seen it the print is rinsed, the blue comes up from the foot like a
- *    tide, and the words, which were objects lying on the paper, lift off and leave pale shapes. 2. Every row is one day:
+ *    tide, and the words, which were objects lying on the paper, lift off just ahead of it and leave pale shapes. 2. Every row is one day:
  *    January, a day lifting off as a strip of paper with its times. 3. The tide keeps the moon's time: two moon months
- *    cut at 24 hours or 24 hours 50 minutes. 4. Every coast prints its own sheet: the seven ported coasts as small posters,
- *    the chosen one hung big, and saved as the tool's own 18 x 24 in poster PNG (poster.js). 5. What the full tool does.
+ *    cut at 24 hours or 24 hours 50 minutes. 4. Every coast prints its own sheet: the seven ported coasts as two months each, up close,
+ *    the chosen one hung big as its year, and saved as the tool's own 18 x 24 in poster PNG (poster.js). 5. What the full tool does.
  * Every print is computed in the browser with the project's own engine and drawn by its own shader (engine/, copied by
  * scripts/lab/port-tides.mjs). The coast it opens on is START in coast.js; the coasts screen opens on WALL.
  *
@@ -57,10 +57,10 @@ const fmt = (n: number) => n.toLocaleString('en-US');
   <div class="probe" id="tdProbe" aria-hidden="true"><span class="pr"></span><span class="pt" id="tdProbeT"></span></div>
   <div class="lay">
     <p class="title" id="tdTitle"><span class="ln"><span class="o"><span class="g">Year</span><span class="s" aria-hidden="true">Year</span></span> <span class="o"><span class="g">of</span><span class="s" aria-hidden="true">of</span></span></span> <span class="ln"><span class="o"><span class="g">the</span><span class="s" aria-hidden="true">the</span></span> <span class="o"><span class="g">Tides</span><span class="s" aria-hidden="true">Tides</span></span></span></p>
-    <p class="lede soft" id="tdLede">A year of tides at {C.label}, printed like a sun print. One row for every day of 2027: pale where the water is high, blue where it is low.</p>
+    <p class="lede soft" id="tdLede">This yellow is sun-print paper that no light has reached yet. Give it sun and a year of tides at {C.label} prints in blue: one row for every day of 2027, pale where the water is high.</p>
     <p class="cue soft" id="tdCue"><span class="desk">Your pointer is the sun. Sweep it over the paper.</span><span class="tap">Your finger is the sun. Sweep it sideways over the paper.</span></p>
     <div class="foot">
-      <button type="button" class="sunbtn" id="tdSun"><span class="disc" aria-hidden="true"><span class="ring" id="tdRing"></span></span><span class="sunwords soft"><span class="lbl" id="tdSunLbl">Let the sun print it</span><span class="state" id="tdSunState" aria-live="polite">The paper has not seen the sun yet.</span></span></button>
+      <button type="button" class="sunbtn" id="tdSun"><span class="disc" aria-hidden="true"><span class="ring" id="tdRing"></span></span><span class="sunwords soft"><span class="lbl" id="tdSunLbl">Print it for me</span><span class="state" id="tdSunState" aria-live="polite">The sun sweeps the paper for you.</span></span></button>
     </div>
   </div>
 </section>
@@ -105,10 +105,10 @@ const fmt = (n: number) => n.toLocaleString('en-US');
 <section class="wall" id="tdWall" aria-labelledby="tdCoH">
   <div class="words">
     <h2 id="tdCoH">Every coast prints its own sheet</h2>
-    <p class="say">From here on every row is a moon day, 24 h 50 min, so the high tides hold their place from row to row. Where the sea comes in twice a day the high tides stand in columns; where it comes in once they lie in bands. Each place is printed to its own range, so {small.short}'s {rangeFt(small.id)} feet print as boldly as {large.short}'s {rangeFt(large.id)}.</p>
-    <div class="thumbs" id="tdCoasts" role="group" aria-label="Pick a coast to hang">
+    <p class="say">Every row from here on is a moon day, 24&nbsp;h&nbsp;50&nbsp;min. Each small print is two months at one coast, up close. Two tides a day, and two pale stripes run down it. Two unequal tides, and the stripes take turns at being the bright one. One tide a day, and a single pale patch fades out and comes back on the other side, every two weeks or so. Each place prints to its own range, so {small.short}'s {rangeFt(small.id)} feet show as boldly as {large.short}'s {rangeFt(large.id)}. Pick one to hang its whole year.</p>
+    <div class="thumbs" id="tdCoasts" role="group" aria-label="Pick a coast to hang its whole year">
       {COASTS.map((c) => (
-        <button type="button" data-id={c.id} aria-pressed={c.id === WALL ? 'true' : 'false'}><span class="mini"><canvas aria-hidden="true"></canvas></span><span class="nm">{c.short}</span><span class="kd">{c.says}</span><span class="rg">rises up to {rangeFt(c.id)} ft</span></button>
+        <button type="button" data-id={c.id} aria-pressed={c.id === WALL ? 'true' : 'false'}><span class="mini"><canvas aria-hidden="true"></canvas></span><span class="nm">{c.short}</span><span class="kd">{c.says}</span><span class="rg">rises up to {rangeFt(c.id)}&nbsp;ft</span></button>
       ))}
     </div>
     <p class="vh" id="tdCoNow" aria-live="polite"></p>
@@ -118,7 +118,7 @@ const fmt = (n: number) => n.toLocaleString('en-US');
     <figure class="sheet" style={still(posterStill)}>
       <canvas id="tdPoCv" role="img" aria-label={`The poster: all of 2027 at ${W.label} as a sun print on its paper, the brushed edge of its coating showing.`}></canvas>
       <figcaption class="ink">
-        <span class="ph" aria-hidden="true" style={`left:50%;top:${PY0 - 2.4}%`}>each row: one moon day, 24 h 50 min</span>
+        <span class="ph" aria-hidden="true" style={`left:50%;top:${PY0 - 2.4}%`}>each row: one moon day, 24&nbsp;h&nbsp;50&nbsp;min</span>
         {posterMonths.map((p) => <span class="pm" aria-hidden="true" style={`right:${100 - PX0 + 1.6}%;top:${p.top}%`}>{p.m}</span>)}
         <span class="cap" style={`left:${PX0}%;right:${100 - PX1}%;top:${PY1 + 4.2}%`}>
           <span class="row"><span class="name" id="tdPoName">{W.label}</span><span class="yr">2027</span></span>
@@ -131,25 +131,21 @@ const fmt = (n: number) => n.toLocaleString('en-US');
 
 <!-- ============ 5. the full tool ============ -->
 <section class="close" id="tdClose" aria-labelledby="tdClH">
-  <h2 id="tdClH">Your coast. Any year. On your wall.</h2>
-  <p class="say">The full tool prints any of {fmt(swept.length)} NOAA tide stations, for any year from 1900 to 2100, and saves the sheet as a poster you can print. This page carries seven of them, for 2027. The tool is not online yet.</p>
+  <h2 id="tdClH">The tool behind the page</h2>
+  <p class="say">This page is a sample of a tool we built. It prints any of {fmt(swept.length)} NOAA tide stations, for any year from 1900 to 2100, as a poster you can print. It is not online yet, so this page carries seven of its coasts for 2027, and the button above saves any of the seven as the tool's own poster.</p>
   <dl class="facts">
-    <div><dt>{fmt(swept.length)}</dt><dd>tide places it can print, most on the coasts and islands of the United States</dd></div>
+    <div><dt>{fmt(swept.length)}</dt><dd>tide stations it can print, most on the coasts and islands of the United States</dd></div>
     <div><dt>201</dt><dd>years to pick from, 1900 to 2100</dd></div>
-    <div><dt>{worst.toFixed(2)}&nbsp;ft</dt><dd>the furthest it strayed from NOAA's own hourly predictions for 2027, at any of those places</dd></div>
-    <div><dt>0</dt><dd>servers or keys of its own: it is a static site, and the tides are worked out in your browser</dd></div>
+    <div><dt>{worst.toFixed(2)}&nbsp;ft</dt><dd>its biggest gap from NOAA's official predictions, hour by hour through 2027: {worst * 12 < 1 ? 'under an inch' : `${(worst * 12).toFixed(1)} inches`}</dd></div>
+    <div><dt>18&thinsp;x&thinsp;24</dt><dd>inches: the size of the poster it saves, ready to print</dd></div>
   </dl>
   <div class="made">
-    <h3>How it is made</h3>
-    <ul>
-      <li>Each print is one WebGL shader: the water as a small texture, plus paper fibre, the brushed edge of the coating, uneven exposure and grain.</li>
-      <li>The tides come from the constants NOAA publishes for each station, worked out with the open-source neaps tide library. The moon's phases come from astronomy-engine.</li>
-      <li>Four checks run on every change: the code and its tests, tide accuracy against NOAA at seven stations, a phone download budget of 450 KB, and the real page in headless Chrome at desktop and phone sizes.</li>
-      <li>Every print on this page is computed live in your browser by the tool's own engine and drawn by its own shader. We added your sun and the words that lie on the paper.</li>
-    </ul>
-    <p class="links"><a class="gh" href="https://github.com/BirchDesignLab/yearOfTheTides">Read the code on GitHub</a></p>
+    <h3>How we made it</h3>
+    <p>Every print here is worked out live in your browser by the tool's own code, from the tide numbers NOAA publishes for each station. One small graphics program prints it, with the paper's fibre, the brushed edge of the coating and its grain.</p>
+    <p>Each change to the tool is checked against NOAA and opened in a real browser, on a desktop and on a phone. We added your sun and the words that lie on the paper.</p>
+    <p class="links"><a class="gh" href="https://github.com/BirchDesignLab/yearOfTheTides">Read the code on GitHub</a><a class="gh" href="/lab/">Back to the Lab</a></p>
   </div>
-  <p class="credit">Tide data from NOAA's Center for Operational Oceanographic Products and Services, fetched November 23, 2026. Not a NOAA product; NOAA does not endorse it. Predictions, not measurements: wind, weather and rivers move the water too. Not for navigation. MIT licence.</p>
+  <p class="credit">Tide data from NOAA's Center for Operational Oceanographic Products and Services, fetched November 23, 2026. Not a NOAA product; NOAA does not endorse it. Predictions, not measurements: wind, weather and rivers move the water too. Not for navigation. Tides worked out with the open-source neaps tide library. MIT licence.</p>
 </section>
 </div>
 
@@ -193,24 +189,26 @@ const fmt = (n: number) => n.toLocaleString('en-US');
 .td .hero[data-lamp="on"] .lamp{opacity:1}
 .td .lamp .glow{position:absolute;width:var(--lr,240px);height:var(--lr,240px);left:calc(var(--lr,240px) / -2);top:calc(var(--lr,240px) / -2);border-radius:50%;background:radial-gradient(circle,rgba(255,253,240,.78) 0,rgba(255,246,214,.5) 22%,rgba(255,240,196,.2) 46%,rgba(255,240,196,0) 66%)}
 .td .lamp .core{position:absolute;width:44px;height:44px;left:-22px;top:-22px;border-radius:50%;background:radial-gradient(circle,#fffef8 0 42%,#fff1c4 52%,var(--sun) 64%,rgba(255,231,168,0) 74%);box-shadow:0 0 0 1.5px rgba(31,38,49,.45),0 0 26px 8px rgba(255,248,220,.7)}
-.td .hero .lay{position:relative;z-index:3;min-height:inherit;display:grid;grid-template-rows:auto auto auto 1fr auto;align-content:start;padding:142px 56px 92px var(--L);pointer-events:none}
+.td .hero .lay{position:relative;z-index:3;min-height:inherit;display:grid;grid-template-rows:auto auto auto 1fr auto;align-content:start;padding:142px 56px 86px var(--L);pointer-events:none}
 .td .hero .lay > *{pointer-events:auto}
 .td .title{font:800 clamp(76px,12.4vw,200px)/.84 var(--disp);letter-spacing:-.025em;text-transform:uppercase;max-width:11ch;pointer-events:none!important}
 .td .title .ln{display:block}
 .td .o{position:relative;display:inline-block}
 .td .o .g{display:inline-block;color:transparent;transition:color .8s ease}
 .td .o .s{position:absolute;left:0;top:0;display:block;color:var(--object);white-space:nowrap;filter:drop-shadow(var(--dx,5px) var(--dy,9px) var(--bl,6px) rgba(20,24,10,.36));transition:transform .45s ease-out,opacity .3s ease,filter .45s ease}
-.td.lifted .hero .o .s{transform:translate(var(--lx,-12px),var(--ly,-30px)) rotate(-1deg) scale(1.03);opacity:0;filter:drop-shadow(calc(var(--dx,5px) * 3) calc(var(--dy,9px) * 3) 22px rgba(20,24,10,.14));transition:transform 1.4s cubic-bezier(.3,.1,.2,1),opacity 1.2s ease .15s,filter 1.4s ease}
+.td.lifted .hero .o .s{transform:translate(var(--lx,-12px),var(--ly,-30px)) rotate(-1deg) scale(1.03);opacity:0;filter:drop-shadow(calc(var(--dx,5px) * 3) calc(var(--dy,9px) * 3) 22px rgba(20,24,10,.14));transition:transform 1s cubic-bezier(.3,.1,.2,1),opacity .5s ease,filter 1s ease}
 .td .hr,.td .mo{position:absolute;font:500 13px/1 var(--mono);letter-spacing:.04em;text-transform:uppercase;white-space:nowrap}
-/* once printed, the small scale reads in cream over the blue: too fine to read as pale shapes alone */
-.td[data-sheet="done"] .hero :is(.hr,.mo) .g,.td.lifted .hero :is(.hr,.mo) .g{color:var(--cream);text-shadow:0 0 5px var(--deep),0 0 2px var(--deep)}
+/* the small scale turns cream as the rising blue reaches it (and stays so once printed): too fine to read as pale shapes alone */
+.td .hero :is(.hr,.mo) .g{transition:color .15s ease}
+.td.lifted .hero :is(.hr,.mo) .s{transition:transform .6s cubic-bezier(.3,.1,.2,1),opacity .2s ease,filter .6s ease}
+.td .hero :is(.hr,.mo).lit .g,.td[data-sheet="done"] .hero :is(.hr,.mo) .g{color:var(--cream);text-shadow:0 0 5px var(--deep),0 0 2px var(--deep)}
 .td .hr{transform:translate(-50%,-50%)}
 .td .hr[data-i="0"]{transform:translate(0,-50%)}
 .td .hr[data-i="4"]{transform:translate(-100%,-50%)}
 .td .mo{transform:translate(-100%,-50%)}
 .td .lede{margin-top:30px;max-width:36ch;font-size:clamp(19px,1.45vw,23px);line-height:1.45}
 .td .cue{margin-top:16px;font-style:italic;font-size:clamp(19px,1.45vw,23px);max-width:34ch}
-.td[data-sheet="done"] .cue,.td[data-sheet="washing"] .cue,.td[data-sheet="lifting"] .cue{opacity:0;transition:opacity .4s}
+.td[data-sheet="done"] .cue,.td[data-sheet="washing"] .cue{opacity:0;transition:opacity .4s}
 .td .foot{display:flex;align-items:flex-end}
 .td .soft{transition:color .35s ease}
 .td .hero .soft.lit{color:var(--cream)}
@@ -218,7 +216,7 @@ const fmt = (n: number) => n.toLocaleString('en-US');
 .td .disc{position:relative;flex:none;width:76px;height:76px;border-radius:50%;background:radial-gradient(circle,#fff8dc 0 34%,var(--sun) 35% 52%,rgba(255,231,168,0) 70%);box-shadow:0 0 0 1.5px rgba(31,38,49,.55);transition:transform .16s ease-out,box-shadow .2s}
 /* how near the print is: a ring that fills as the sun covers the sheet */
 .td .disc .ring{position:absolute;inset:-7px;border-radius:50%;background:conic-gradient(var(--object) calc(var(--p,0) * 1turn),transparent 0);-webkit-mask:radial-gradient(circle,transparent calc(50% - 3px),#000 calc(50% - 2.5px));mask:radial-gradient(circle,transparent calc(50% - 3px),#000 calc(50% - 2.5px));opacity:.8;transition:opacity .4s}
-.td[data-sheet="done"] .disc .ring,.td[data-sheet="washing"] .disc .ring,.td[data-sheet="lifting"] .disc .ring{opacity:0}
+.td[data-sheet="done"] .disc .ring,.td[data-sheet="washing"] .disc .ring{opacity:0}
 .td .sunbtn:active .disc{transform:scale(.94)}
 .td .lbl{display:block;font-size:20px;line-height:1.3}
 .td .state{display:block;margin-top:4px;font-size:17px;font-style:italic;line-height:1.4;max-width:34ch;min-height:2.8em}
@@ -313,8 +311,8 @@ const fmt = (n: number) => n.toLocaleString('en-US');
 .td .facts dd{margin-top:14px;max-width:24ch;font-size:17px;line-height:1.45;color:#d9deea}
 .td .made{margin-top:80px;max-width:68ch}
 .td .made h3{font:800 22px/1 var(--disp);letter-spacing:.02em;text-transform:uppercase;color:var(--coat)}
-.td .made ul{margin-top:18px;padding-left:1.1em;display:grid;gap:10px;font-size:17px;line-height:1.5;color:#d9deea}
-.td .links{margin-top:22px}
+.td .made p{margin-top:16px;font-size:18px;line-height:1.6;color:#d9deea}
+.td .made .links{display:flex;flex-wrap:wrap;gap:4px 32px;margin-top:22px}
 .td .gh{display:inline-flex;align-items:center;min-height:44px;font-size:18px;text-underline-offset:5px}
 .td .credit{margin-top:56px;font-size:14px;line-height:1.5;opacity:.78;max-width:62ch}
 
@@ -352,7 +350,7 @@ const fmt = (n: number) => n.toLocaleString('en-US');
 .td .wall{grid-template-columns:1fr;padding:64px 18px 72px;gap:22px}
 .td .wall .words{display:contents}
 .td .wall h2{order:1}.td .wall .say{order:2}.td .thumbs{order:3}.td .hangs{order:4}.td .take{order:5;justify-content:center;text-align:center;margin:0 auto}
-.td .thumbs{display:flex;overflow-x:auto;gap:14px;margin:0 -18px;padding:8px 18px 12px;scroll-snap-type:x proximity;scrollbar-width:none;touch-action:pan-x pan-y}
+.td .thumbs{display:flex;overflow-x:auto;gap:14px;margin:0 -18px;padding:8px 18px 12px;scroll-padding-inline:18px;scroll-snap-type:x proximity;scrollbar-width:none;touch-action:pan-x pan-y}
 .td .thumbs::-webkit-scrollbar{display:none}
 .td .thumbs button{flex:0 0 96px;scroll-snap-align:start}
 .td .thumbs .nm{font-size:15px}
@@ -374,9 +372,9 @@ html:has(#td) .hatch,html:has(#td) details.label,html:has(#td) details.plate{
   --line:color-mix(in srgb,#f4efe3 22%,transparent);
   --line-accent:color-mix(in srgb,#d6db6b 45%,transparent);
 }
-/* the back pill steps out of the way while you read down the page, and comes back as soon as you scroll up */
-html:has(#td) .hatch{transition:opacity .3s ease,transform .3s ease}
-html.td-away .hatch:not(:focus-visible){opacity:0;transform:translateY(-140%);pointer-events:none}
+/* the back pill stays at the head of the page, above the sheet's hour scale, and scrolls away with it: it never rides over
+   the words below (the way back from the foot of the page is the closing "Back to the Lab" link) */
+html:has(#td) .hatch{position:absolute}
 /* while folded the wall label docks in the specimen strip */
 @media (min-width: 721px){
   html:has(#td) details.label{left:auto;right:var(--space-4);z-index:21}

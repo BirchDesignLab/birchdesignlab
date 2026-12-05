@@ -17,7 +17,7 @@ export const WALL = '8747437';
  * The app's four words for a kind of tide, said plainly for a stranger: "two uneven tides a day" is two tides of
  * different sizes.
  */
-export const plain = (kind) => (kind === 'two uneven tides a day' ? 'two tides a day, one bigger' : kind);
+export const plain = (kind) => (kind === 'two uneven tides a day' ? 'two unequal tides a day' : kind);
 
 /** The seven, in the README's order, each with its kind of tide (the app's own test, on its four main tides). */
 export const COASTS = stationsJson.stations.map(([id, name, state, lat, lng, tz, label]) => {

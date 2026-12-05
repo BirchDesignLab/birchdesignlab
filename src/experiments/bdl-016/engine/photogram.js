@@ -59,12 +59,12 @@ void main(){
   // R: an object lies here, so the coat never sees the sun; the wash (uWash) rinses that coat to bare paper.
   // G: the same shapes blurred, a thin deep keyline round each after the wash, so pale type holds on pale water.
   // B: a burn, the small type's own letters drawn thick and blurred a few px: the print goes deeper right round them.
-  // D: the visitor's light so far. Where it has fallen on the coat that is not yet washed, the coat darkens to the grey
-  // olive of exposed cyanotype, deepest where the water is low, so the year shows faintly before the wash turns it blue.
+  // D: the visitor's light so far. Where it has fallen on the coat that is not yet washed, the coat darkens to the slate
+  // blue of exposed cyanotype, deepest where the water is low, so the year shows in it before the wash turns it blue.
   // Round the small type (the burn channel) it stays clear, so dark words never sit on dark coat before the wash.
   float dose = texture2D(uD, uv).r * (1. - smoothstep(0., .22, p)) * (1. - clamp(texture2D(uM, gl_FragCoord.xy / uRes).b * 1.6, 0., 1.));
-  vec3 latent = mix(paper, vec3(.34, .37, .29) * (.92 + .1 * grain), k);
-  col = mix(col, latent, dose * (.22 + .72 * (1. - smoothstep(.12, .95, t))));
+  vec3 latent = mix(paper, vec3(.25, .31, .43) * (.92 + .1 * grain), k);
+  col = mix(col, latent, dose * (.2 + .76 * (1. - smoothstep(.12, .95, t))));
   vec4 m = texture2D(uM, gl_FragCoord.xy / uRes);
   float shade = m.r * cover;
   col = mix(col, mix(coat, paper, uWash), shade);
