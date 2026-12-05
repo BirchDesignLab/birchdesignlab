@@ -1,0 +1,706 @@
+---
+/**
+ * BDL-015, Tare. The showcase page for Tare, our open-source plugin for Claude Code, drawn on Tare's own Thermal look.
+ *
+ * One thermal camera, five screens:
+ *   1. the reading: one demo conversation as a column of heat, and what its next message costs (pour it, grab it);
+ *   2. what Tare draws in Claude Code, at the same moment, with the band's buttons working on the demo;
+ *   3. the cold front: walk away and the cache lapses; Keep warm, Hand off, Let it cool; then what was measured for real;
+ *   4. everything Tare ships: seventeen features in three levels, each printed on a thermal slip;
+ *   5. the fleet: pull the hot session apart into a manager and three workers, play their afternoon, make the call.
+ * Then the install. Every price is Tare's own formula on its own table (ported by scripts/lab/port-tare.mjs into
+ * ./tare/); the session and the afternoon are demo data, labelled where they appear. stage.js draws and drives it all.
+ */
+import '@fontsource/dela-gothic-one/400.css';
+import '@fontsource/vt323/400.css';
+import '@fontsource-variable/public-sans';
+import './tare/thermal.css';
+import { LAST, NEXT, HANDOFF, PROBE, OPUS, END, CHOICE_AT, SESSION, SEATS, MEASURED, FEATURES, LEVEL_WORDS, KEEP_WARM, LAST_TURN, modelName, tok, usd, frameAt, atCall } from './model';
+import { WARM } from './tare/scene.js';
+
+const N = SESSION.length;
+const a0 = atCall(N);
+const f0 = frameAt(0, 'handover');
+const ratio = Math.round(NEXT.cold / NEXT.warm);
+// the status line's segments, each numbered by what it is, so a segment that goes away takes its number with it
+const SEG_N = { ctx: 3, call: 4, session: 5, cache: 6 } as const;
+const segKind = (p: string) => (p.includes(' ctx') ? 'ctx' : p.endsWith('/call') ? 'call' : p.startsWith('session') ? 'session' : 'cache');
+const statusParts = LAST.status.split(' · ');
+const chip = (n: number) => `${(n / 1000).toFixed(1)}k`;
+const levels = ['core', 'flow', 'fleet'] as const;
+const counts = { core: 5, flow: 13, fleet: 17 };
+// the seats in the order a task meets them, each in plain words
+const SEAT_WORDS: Record<string, string> = { implementer: 'writes the code', verifyHead: 'checks the commit is there', reviewer: 'reviews it', ruler: 'rules on the review', gate: 'runs the tests' };
+const seatOrder = ['implementer', 'verifyHead', 'reviewer', 'ruler', 'gate'];
+const seats = [...SEATS].sort((a, b) => seatOrder.indexOf(a.role) - seatOrder.indexOf(b.role));
+const gateLabel = ['Everything you installed', 'Unused add-ons held back', 'And one long tool held back'];
+const gateMax = MEASURED.gate[0]![1];
+const seatName = (m: string) => modelName(m as typeof OPUS).split(' ')[0];
+// the JS-off picture: the hot column as plain bands, the scene's colours bottom to top
+const bands = `linear-gradient(0deg, ${WARM.map((c, i) => `${c} ${(i * 100) / 6.2}%, ${c} ${((i + 1) * 100) / 6.2}%`).join(', ')})`;
+---
+{/* The wall label starts folded unless the screen has a full margin for it beside the 1360px column (2000px and up).
+    Folded, it docks in the specimen strip (CSS below), where it covers nothing. */}
+<script is:inline>
+  if (window.innerWidth < 2000) {
+    var trLabel = document.querySelector('details.label');
+    if (trLabel) trLabel.removeAttribute('open');
+  }
+</script>
+
+<div class="tare" id="tare">
+<script is:inline>
+  (function (el) {
+    el.classList.add('tare-js');
+    el.style.setProperty('--tr-top', Math.round(el.getBoundingClientRect().top + window.scrollY) + 'px');
+  })(document.currentScript.parentElement);
+</script>
+
+<!-- ===================== 1. the reading ===================== -->
+<section class="hero" id="tr-hero" aria-labelledby="tr-h1">
+  <canvas class="cam" id="tr-cam" aria-hidden="true"></canvas>
+  <div class="fall" aria-hidden="true" style={`background:${bands}`}></div>
+  <div class="scene vh" id="tr-scene" role="img" aria-label={`A thermal camera: one demo conversation at ${tok(LAST.ctx)} tokens, glowing white past Tare's 300k line.`}></div>
+  <div class="hcopy">
+    <p class="eyebrow"><b>Tare</b> · a free<span class="long">, open-source</span> plugin for Claude Code</p>
+    <h1 class="h1" id="tr-h1">See what every Claude Code message <em>costs.</em></h1>
+    <p class="sub">Every message re-reads the whole conversation, so the longer it runs, the more each one costs. Tare puts that price in view, and helps you spend less of it.</p>
+    <div class="hcta"><a class="btn" href="#tr-install">Install in two lines</a><a class="btn line" href="https://github.com/BirchDesignLab/tare">Source on GitHub</a></div>
+  </div>
+  <div class="hread" aria-live="polite">
+    <span class="lbl">Your next message</span>
+    <span class="price" id="tr-price">{usd(a0.next.warm)}</span>
+    <span class="detail" id="tr-detail">just to re-read all {tok(a0.ctx)} tokens, before any new text. Past Tare's 300k line.</span>
+  </div>
+  <div class="hctl js-only">
+    <label for="tr-pour">Messages sent</label>
+    <span class="end" aria-hidden="true">0</span>
+    <input class="range" type="range" id="tr-pour" min="0" max={N} step="1" value={N} aria-valuetext={`${N} messages, ${tok(a0.ctx)} tokens`}>
+    <span class="end" aria-hidden="true">{N}</span>
+    <button type="button" class="btn line sm" id="tr-replay">Replay all {N}</button>
+  </div>
+  <p class="hint js-only" id="tr-hint" aria-hidden="true">drag the column<span class="long"> · one slice per message</span></p>
+  <p class="legend"><span class="key"><i class="sw col"></i>column: the conversation, one slice per message</span><span class="key"><i class="sw sweep"></i>bright sweep: a message re-reading it</span><span class="key"><i class="sw ln"></i>300k: where Tare offers a fresh start</span><span class="demo">Demo session on {modelName(OPUS)}, priced by Tare's own formula.</span><button type="button" class="snd js-only" id="tr-snd" aria-pressed="false">Sound: off</button></p>
+</section>
+
+<!-- ===================== 2. what Tare draws in Claude Code ===================== -->
+<section class="sec meter" id="tr-meter" aria-labelledby="tr-meter-h">
+  <div class="wrap">
+    <h2 id="tr-meter-h">This is what you see in Claude Code.</h2>
+    <p class="lead">Tare draws into Claude Code itself: a gauge above the prompt, the cache clock beside it, one status line under it. Here is the demo session from above, at the same moment. <b>The buttons work.</b></p>
+    <div class="mgrid">
+      <figure class="ui" aria-label="Claude Code with Tare: a reply, the band above the prompt, the prompt, and the status line">
+        <div class="chat">
+          <p class="you">Make the cache key survive a rebase.</p>
+          <p class="tool"><span class="tname">Read</span> test/cache.test.ts <span class="wchip" title="Tare's weight chip: what this result adds to every later message">{chip(LAST.wrote)}</span></p>
+          <div class="reply" id="tr-reply">
+            <p>Done: the cache is keyed by repo and branch now, and the session-reuse test passes.</p>
+            <button type="button" class="ask js-only" id="tr-cost" aria-expanded="false">What did this cost?</button>
+            <div class="costnote" id="tr-costnote" hidden><p class="mono">Last turn: {LAST_TURN.text}</p><p>This turn was {LAST_TURN.calls} calls: #{LAST_TURN.first} on the ledger (the Read) and #{LAST_TURN.last} (this reply).</p></div>
+          </div>
+        </div>
+        <div class="band" id="tr-band" aria-live="polite">
+          <span class="mono btxt pin" id="tr-btxt" data-n="1">{tok(a0.ctx)} · {tok(a0.ctx - 300e3)} past the line</span>
+          <span class="bacts js-only" id="tr-bacts"><button type="button" class="ubtn hot" id="tr-b-ho">Hand off · {usd(HANDOFF)}</button><button type="button" class="ubtn" id="tr-b-co">Compact</button><button type="button" class="ubtn" id="tr-b-hi">Hide</button></span>
+          <span class="gauge" id="tr-gauge" hidden aria-hidden="true"><i id="tr-gfill"></i><b></b><em>300k line</em></span>
+          <button type="button" class="ubtn back js-only" id="tr-b-back" hidden>Undo: back to {tok(a0.ctx)}</button>
+        </div>
+        <div class="prompt"><span class="caret">&gt;</span><span class="cur" aria-hidden="true"></span><span class="beside mono pin" id="tr-beside" data-n="2">cache 1h · next {usd(NEXT.warm)}</span></div>
+        <div class="status mono" id="tr-status">
+          {statusParts.map((p, i) => <>{i > 0 && <span class="dot"> · </span>}<span class="seg" data-n={SEG_N[segKind(p)]}>{p}</span></>)}
+        </div>
+        <figcaption class="calls">
+          <span class="call"><b>1</b><span>The conversation against <em>the line</em>: Tare's 300k mark, where it offers a fresh start. Under it this is a gauge, its cream tick at 300k; past it, a row of buttons.</span></span>
+          <span class="call"><b>2</b><span>The next message's price just to re-read the conversation; at {tok(LAST.ctx)}, the same {usd(NEXT.warm)} as the reading at the top of the page. New text costs on top.</span></span>
+          <span class="call" data-k="ctx"><b>3</b><span>The conversation, in tokens. <code>▲ line</code>: past the 300k line.</span></span>
+          <span class="call" data-k="call"><b>4</b><span>The last five messages, on average: the re-read plus the new text each one wrote. That is why it is more than {usd(NEXT.warm)}.<i class="nyet"> Not shown until the fresh session sends a message.</i></span></span>
+          <span class="call" data-k="session"><b>5</b><span>This session so far, at list price.</span></span>
+          <span class="call" data-k="cache"><b>6</b><span>How long Claude keeps it cached, cheap to re-read.</span></span>
+        </figcaption>
+        <p class="bres" id="tr-bres" aria-live="polite"></p>
+      </figure>
+      <aside class="tape" aria-labelledby="tr-tape-h">
+        <p class="tape-h" id="tr-tape-h">The ledger <span>every call, on your machine</span></p>
+        <ol class="rows mono" id="tr-rows">
+          {SESSION.slice(-7).reverse().map((c) => <li><b>#{c.n}</b> read {tok(c.read)} · wrote {tok(c.wrote)}<span>{usd(c.cost)}</span></li>)}
+        </ol>
+        <p class="tape-f">Each call pays to re-read the cache (about {usd(NEXT.warm)} by now) and more to write what is new. Demo calls.</p>
+      </aside>
+    </div>
+  </div>
+</section>
+
+<!-- ===================== 3. the cold front ===================== -->
+<section class="sec cold" id="tr-cold" aria-labelledby="tr-cold-h">
+  <div class="wrap">
+    <h2 id="tr-cold-h">Step away for an hour and the next message costs {ratio} times more.</h2>
+    <p class="lead">Claude keeps a conversation cached for an hour, and re-reading it from there is cheap. Once the cache lapses, the next message writes all of it again at full price. Tare counts it down, and offers a way out before it goes.</p>
+  </div>
+  <div class="stage2">
+    <canvas class="cam" id="tr-cam2" aria-hidden="true"></canvas>
+    <div class="cread" aria-live="polite">
+      <span class="cword" id="tr-cword">Cache warm · 60 minutes left</span>
+      <span class="lbl">Next message</span>
+      <span class="price" id="tr-cprice">{usd(NEXT.warm)}</span>
+      <span class="detail" id="tr-cnote">re-reads {tok(LAST.ctx)} from the cache</span>
+      <div class="crow js-only" id="tr-crow" hidden>
+        <p class="mono" id="tr-crowtxt"></p>
+        <div class="cacts"><button type="button" class="btn sm" id="tr-keep">Keep warm · {usd(KEEP_WARM)}</button><button type="button" class="btn line sm" id="tr-cho">Hand off · {usd(HANDOFF)}</button><button type="button" class="btn line sm" id="tr-cool">Let it cool</button></div>
+      </div>
+      <button type="button" class="btn js-only" id="tr-resume" hidden>Send a message anyway</button>
+      <p class="res" id="tr-cres"></p>
+    </div>
+  </div>
+  <div class="wrap cctl js-only">
+    <label for="tr-idle">Time away from the desk</label>
+    <input class="range ice" type="range" id="tr-idle" min="0" max="100" step="0.5" value="0" aria-valuetext="0 minutes away: the cache is warm">
+    <div class="ticks" aria-hidden="true"><span style="left:0">0</span><span style="left:24%">30 min</span><span style="left:40%">50</span><span style="left:62.5%">55</span><span style="left:85%">1 hour</span><span style="left:100%">65</span></div>
+    <div class="window" aria-hidden="true"><span>the last 10 minutes: Tare's warning</span></div>
+  </div>
+
+  <div class="wrap measured" aria-labelledby="tr-meas-h">
+    <p class="kicker">Measured, not demo</p>
+    <h3 id="tr-meas-h">Three numbers from real runs, in the repository.</h3>
+    <div class="mcards">
+      <div class="mcard">
+        <p class="mh">A real handoff at 300k</p>
+        <div class="bars"><div class="bar"><i style={`width:${(PROBE.fork.cost / PROBE.cold.cost) * 100}%`} class="hot"></i><span>Handoff <b>{usd(PROBE.fork.cost)}</b></span></div><div class="bar"><i style="width:100%" class="ice"></i><span>Resuming it cold <b>{usd(PROBE.cold.cost)}</b></span></div></div>
+        <p>The Hand off button above estimates {usd(HANDOFF)}: one read of the cache and a short handoff. This real one wrote a longer handoff, {tok(PROBE.fork.wrote)} tokens, so it cost {usd(PROBE.fork.cost)}. Resuming the same session cold wrote {tok(PROBE.cold.wrote)} again. Measured once; prices are our arithmetic at {modelName(OPUS)} list price. <a href="https://github.com/BirchDesignLab/tare/blob/master/scripts/probes/handoff-fork/RESULTS.md">The run</a></p>
+      </div>
+      <div class="mcard">
+        <p class="mh">A smaller first message</p>
+        <div class="bars">{MEASURED.gate.map(([, v], i) => <div class="bar"><i style={`width:${(v / gateMax) * 100}%`} class={i === 0 ? 'ice' : 'hot'}></i><span>{gateLabel[i]} <b>{(v / 1000).toFixed(1)}k</b></span></div>)}</div>
+        <p>Tokens in the first request of a fresh session. Tare keeps the add-ons you installed but are not using (MCP servers, skills, plugins) out of the prompt until you turn them on. The last bar also holds back the description of one long built-in tool, Artifact, until it is needed. Haiku 5.5, one setup. <a href="https://github.com/BirchDesignLab/tare/blob/master/docs/features/lean-gate.md">How</a></p>
+      </div>
+      <div class="mcard">
+        <p class="mh">Broken shell commands, stopped before they ran</p>
+        <p class="big"><b>{MEASURED.papercut.caught}</b> of {MEASURED.papercut.of}</p>
+        <p>Shell commands that failed because a quote was never closed or a long command was cut short. Tare would have refused {MEASURED.papercut.caught} of the {MEASURED.papercut.of} it found in {MEASURED.papercut.transcripts.toLocaleString('en-US')} past transcripts ({MEASURED.papercut.commands.toLocaleString('en-US')} commands, on Windows). Each one cost a failed call, plus the call that reacted to it. <a href="https://github.com/BirchDesignLab/tare/blob/master/docs/features/papercut.md">The sweep</a></p>
+      </div>
+    </div>
+    <p class="honest">Tare does not claim an overall saving yet: a before-and-after count of real sessions has not shown a clear win. It gives you the meter to measure your own, and one command, <code>/meter backfill</code>, prices the sessions already on your machine.</p>
+  </div>
+</section>
+
+<!-- ===================== 4. everything Tare ships ===================== -->
+<section class="sec all" id="tr-all" aria-labelledby="tr-all-h">
+  <div class="wrap">
+    <h2 id="tr-all-h">Seventeen features in three levels.</h2>
+    <p class="lead">Each level holds the one before it. Core is on from the first session; one command raises it. Pick a feature to print what it shows you.</p>
+    <div class="lvls js-only" role="radiogroup" aria-label="Tare level">
+      {levels.map((l) => <button type="button" role="radio" class="lvl" data-level={l} aria-checked={l === 'fleet' ? 'true' : 'false'}><b>{l}</b><span>{counts[l]} features</span></button>)}
+      <code class="lcmd mono" id="tr-lcmd">/tare level fleet</code>
+    </div>
+    <div class="cat">
+      <div class="groups" id="tr-groups">
+        {levels.map((l) => (
+          <div class="grp" data-level={l}>
+            <p class="gh"><b>{l}</b> {LEVEL_WORDS[l]}</p>
+            <ul>{FEATURES.filter((f) => f.level === l).map((f) => <li><button type="button" class="feat" data-id={f.id} aria-pressed={f.id === 'usage-meter' ? 'true' : 'false'}><b>{f.id}</b><span>{f.gist}</span></button></li>)}</ul>
+          </div>
+        ))}
+        <p class="every">And at every level, two commands to check it all: <code>/tare check</code> brings up each thing Tare draws so you can see it working, and <code>/tare doctor</code> checks the setup. <a href="https://github.com/BirchDesignLab/tare/blob/master/docs/features/check-and-doctor.md">Docs</a></p>
+      </div>
+      <div class="printer" aria-live="polite">
+        <div class="slot" aria-hidden="true"></div>
+        <article class="slip" id="tr-slip">
+          {(() => { const f = FEATURES[0]!; return (<>
+            <p class="sh mono"><span id="tr-sl-lvl">{f.level}</span><span id="tr-sl-no">No. 01</span></p>
+            <h3 class="sn" id="tr-sl-id">{f.id}</h3>
+            <p class="sline mono" id="tr-sl-line">{f.line}</p>
+            <p class="swhat" id="tr-sl-what">{f.what}</p>
+            <p class="swhy" id="tr-sl-why">{f.why}</p>
+            <p class="sfoot mono"><span id="tr-sl-cmd">{f.cmd}</span><a id="tr-sl-doc" href={f.doc}>docs</a></p>
+          </>); })()}
+        </article>
+        <p class="pnote">Lines are Tare's own sample output, from its README.</p>
+      </div>
+    </div>
+  </div>
+  <script type="application/json" id="tr-features" set:html={JSON.stringify(FEATURES)} />
+</section>
+
+<!-- ===================== 5. the fleet ===================== -->
+<section class="sec fleet" id="tr-fleet" aria-labelledby="tr-fleet-h">
+  <div class="wrap">
+    <h2 id="tr-fleet-h">Pull the hot session apart. Run a cool fleet.</h2>
+    <p class="lead">At the fleet level, one manager session runs a few workers. Each worker is its own Claude Code conversation with one task, so none of them has to run hot. Split the session, play the afternoon, and make the one call it leaves you.</p>
+    <p class="narr" id="tr-narr" aria-live="polite">One conversation doing everything, at {tok(LAST.ctx)} tokens.</p>
+  </div>
+  <div class="stage3" id="tr-stage3">
+    <canvas class="cam" id="tr-cam3" aria-hidden="true"></canvas>
+    <span class="dchip">Demo afternoon</span>
+    <span class="fclock" id="tr-clock" hidden>{f0.clock}</span>
+    <button type="button" class="go js-only" id="tr-go" hidden>Play the afternoon<small>14:00 to 15:00, about 20 seconds</small></button>
+    <div class="choice js-only" id="tr-choice" role="group" aria-label="Worker B, at 14:40" hidden>
+      <p>Worker B: 285k tokens, a task just finished</p>
+      <div><button type="button" class="btn" id="tr-ho">Hand it off</button><button type="button" class="btn line" id="tr-keepon">Keep going</button></div>
+    </div>
+    <div class="wrap fsplit js-only" id="tr-fsplit">
+      <label for="tr-split">Sessions</label>
+      <span class="end" aria-hidden="true">1</span>
+      <input class="range" type="range" id="tr-split" min="1" max="4" step="0.01" value="1" aria-valuetext="1 session at 309k tokens">
+      <span class="end" aria-hidden="true">4</span>
+      <button type="button" class="btn line sm" id="tr-splitgo">Split it</button>
+    </div>
+    <div class="wrap fctl js-only" id="tr-fctl" hidden>
+      <button type="button" class="btn" id="tr-play">Play</button>
+      <div class="time">
+        <input class="range" type="range" id="tr-time" min="0" max={END} step="0.1" value="0" aria-label="Time in the demo afternoon" aria-valuetext="14:00">
+        <span class="mark" style={`left:${(CHOICE_AT / END) * 100}%`} aria-hidden="true">14:40</span>
+      </div>
+      <p class="mstat" id="tr-mstat" aria-live="off"></p>
+    </div>
+    <aside class="lslip js-only" id="tr-lslip" hidden aria-label="The latest worker message">
+      <p class="lh mono" id="tr-lh"></p>
+      <p class="lsaid" id="tr-lsaid"></p>
+      <p class="lasks" id="tr-lasks"></p>
+      <ol class="lpicks" id="tr-lpicks"><li></li><li></li></ol>
+      <p class="stamp" id="tr-stamp"><b></b><span></span></p>
+    </aside>
+  </div>
+  <div class="wrap fend" id="tr-end" hidden>
+    <div class="payoff">
+      <svg class="chart" id="tr-chart" viewBox="0 0 560 240" role="img" aria-labelledby="tr-chart-t"><title id="tr-chart-t">What worker B spent from 14:40 to 15:00, on each path</title></svg>
+      <div class="ptext">
+        <p class="out" id="tr-out"></p>
+        <div class="acts"><button type="button" class="btn" id="tr-again">Play again</button><button type="button" class="btn line" id="tr-other">Try the other way</button></div>
+      </div>
+    </div>
+  </div>
+  <div class="wrap seats">
+    <p class="sh2">Inside each worker, every task goes through the same five steps, each on the model it needs:</p>
+    <ol class="seatrow">{seats.map((s) => <li><b>{SEAT_WORDS[s.role]}</b><span>{seatName(s.model)}</span></li>)}</ol>
+    <p class="foot-note">When the manager hands off, how a worker reports, and the wait-then-wake inbox are all Tare's own rules. The afternoon is demo data; its prices are Tare's formula at list price.</p>
+  </div>
+</section>
+
+<!-- ===================== install ===================== -->
+<section class="sec close" id="tr-install" aria-labelledby="tr-close-h">
+  <div class="wrap">
+    <h2 id="tr-close-h">Two lines. Then see what last month cost you.</h2>
+    <ol class="term" aria-label="Commands for Tare, in order">
+      <li><code id="tr-c1">claude plugin marketplace add BirchDesignLab/tare</code><button type="button" data-copy="tr-c1">Copy</button></li>
+      <li><code id="tr-c2">claude plugin install tare@tare</code><button type="button" data-copy="tr-c2">Copy</button></li>
+      <li class="in"><span class="where">then, inside a session: price every session you have already run</span><code id="tr-c3">/meter backfill</code><button type="button" data-copy="tr-c3">Copy</button></li>
+    </ol>
+    <p class="lead">Core is on from the first session. <code>/tare level flow</code> adds the guards against wasted round trips; <code>/tare level fleet</code> adds the manager and its workers. <code>/tare doctor</code> checks the setup.</p>
+    <p class="needs">Needs Claude Code 2.1.331 or later. No server, no telemetry: the ledger stays on your machine. MIT license.</p>
+    <div class="built">
+      <p class="bh">We built Tare, and this page.</p>
+      <ul class="stats">
+        <li><b>17</b><span>features in three levels</span></li>
+        <li><b>48</b><span>test files</span></li>
+        <li><b>3</b><span>Claude Code versions in CI: pinned, latest and the oldest it supports</span></li>
+        <li><b>0</b><span>servers, and no telemetry</span></li>
+      </ul>
+      <p>Every price on this page comes from Tare's own code, its price table and its formulas, and the page is drawn in Thermal, one of Tare's looks for the Claude apps. A script copies them over from Tare's repository, so nothing is retyped by hand.</p>
+      <div class="cta"><a class="btn" href="https://github.com/BirchDesignLab/tare">Get Tare on GitHub</a><a class="btn line" href="https://github.com/BirchDesignLab/tare/blob/master/docs/README.md">Read the docs</a><a class="btn line" href="/contact/">Work with us</a></div>
+    </div>
+  </div>
+</section>
+
+<footer class="foot"><div class="wrap"><span>Tare 1.6.1, MIT license. Demo data is labelled where it appears.</span></div></footer>
+<p class="vh" id="tr-say" aria-live="polite"></p>
+</div>
+
+<script>
+  import { mount } from './stage.js';
+  mount();
+</script>
+
+<style is:global>
+.tare{
+  --g:var(--n-ground);--g2:var(--n-card);--ink:var(--n-ink);--soft:var(--n-ink-soft);--mut:var(--n-ink-muted);--hair:var(--n-hair);
+  --amb:var(--n-warm);--line:#fff3c4;--ice:#a8cbe0;--ice2:#5f8fb0;--paper:#f6f2ea;--pink:#1b1916;
+  --disp:"Dela Gothic One",Impact,sans-serif;--body:"Public Sans Variable","Public Sans",system-ui,sans-serif;--px:"VT323",Consolas,monospace;
+  --strip:3.5rem;
+  position:relative;background:var(--g);color:var(--ink);font-family:var(--body);font-size:18px;line-height:1.55;-webkit-text-size-adjust:100%;overflow-x:clip;
+}
+.tare *{box-sizing:border-box}
+.tare [hidden]{display:none!important}
+.tare :where(p,ul,ol,h2,h3,figure,pre){margin:0}
+.tare :where(ul,ol){padding:0;list-style:none}
+.tare a{color:inherit;text-decoration-thickness:1px;text-underline-offset:.2em}
+.tare button{font:inherit;color:inherit}
+.tare canvas{max-width:none}
+.tare :focus-visible{outline:3px solid #fff6dc;outline-offset:3px}
+.tare .vh{position:absolute!important;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);clip-path:inset(50%);white-space:nowrap}
+.tare:not(.tare-js) .js-only{display:none!important}
+.tare .wrap{width:min(1360px,calc(100% - 48px));max-width:none;margin:0 auto;padding-inline:0}
+.tare .mono,.tare .num{font-family:var(--px);font-size:1.25em;line-height:1.05}
+.tare code{font-family:var(--px);font-size:1.2em;color:#fff8e8}
+.tare h2{font-family:var(--disp);font-weight:400;font-size:clamp(34px,4.2vw,62px);line-height:1.03;margin:0 0 18px;letter-spacing:-.01em;max-width:21ch;text-wrap:balance}
+.tare h3{font-family:var(--disp);font-weight:400;font-size:clamp(24px,2.2vw,32px);line-height:1.1;margin:0 0 18px;text-wrap:balance}
+.tare .lead{font-size:clamp(18px,1.45vw,21px);max-width:60ch;color:var(--ink);margin:0 0 14px}
+.tare .btn{display:inline-flex;align-items:center;justify-content:center;gap:10px;min-height:52px;padding:0 24px;border-radius:6px;border:0;background:var(--amb);color:#1d0f2e;font-weight:700;font-size:17px;cursor:pointer;text-decoration:none;white-space:nowrap;transition:background-color .16s ease-out,transform .16s ease-out}
+.tare .btn.line{background:rgba(11,9,18,.55);color:var(--ink);border:1px solid #7a6d9c}
+.tare .btn.sm{min-height:44px;padding:0 16px;font-size:15px}
+@media (hover:hover) and (pointer:fine){.tare .btn:hover{background:#ffc35a}.tare .btn.line:hover{background:#241d3d}}
+.tare .btn:active{transform:translateY(1px)}
+.tare .cam{position:absolute;inset:0;width:100%;height:100%;display:block}
+.tare .lbl{display:block;font-size:15px;font-weight:700;color:var(--soft);letter-spacing:.06em;text-transform:uppercase}
+.tare .price{display:block;font-family:var(--px);font-size:clamp(64px,7vw,108px);line-height:.9;color:#fff8e8;font-variant-numeric:tabular-nums}
+.tare .price.cold{color:#cfe6f5}
+.tare .detail{display:block;font-size:17px;line-height:1.4;color:var(--soft);margin-top:6px;max-width:34ch}
+
+/* the range control, on the camera's ground */
+.tare .range{-webkit-appearance:none;appearance:none;display:block;width:100%;height:44px;background:transparent;margin:0;cursor:ew-resize;touch-action:pan-y}
+.tare .range::-webkit-slider-runnable-track{height:6px;border-radius:3px;background:linear-gradient(90deg,#3a1670,#86208f 40%,#ffb02e 75%,#fff1c2)}
+.tare .range::-moz-range-track{height:6px;border-radius:3px;background:linear-gradient(90deg,#3a1670,#86208f 40%,#ffb02e 75%,#fff1c2)}
+.tare .range::-webkit-slider-thumb{-webkit-appearance:none;width:28px;height:28px;margin-top:-11px;border-radius:50%;background:#fff8e8;border:3px solid var(--g);box-shadow:0 0 0 2px #fff8e8}
+.tare .range::-moz-range-thumb{width:22px;height:22px;border-radius:50%;background:#fff8e8;border:3px solid var(--g);box-shadow:0 0 0 2px #fff8e8}
+.tare #tr-split::-webkit-slider-runnable-track{background:linear-gradient(90deg,#fff1c2,#ffb02e 30%,#86208f 70%,#3a1670)}
+.tare #tr-split::-moz-range-track{background:linear-gradient(90deg,#fff1c2,#ffb02e 30%,#86208f 70%,#3a1670)}
+.tare .range.ice::-webkit-slider-runnable-track{background:linear-gradient(90deg,#ffb02e 0%,#e8484a 40%,#85406f 62%,#315f88 85%,#a8cbe0 100%)}
+.tare .range.ice::-moz-range-track{background:linear-gradient(90deg,#ffb02e 0%,#e8484a 40%,#85406f 62%,#315f88 85%,#a8cbe0 100%)}
+.tare #tr-time::-webkit-slider-runnable-track{background:#2a2340}
+.tare #tr-time::-moz-range-track{background:#2a2340}
+
+/* ---------- 1. hero ---------- */
+.tare .hero{position:relative;height:100svh;min-height:640px;overflow:hidden;background:var(--g);display:grid;grid-template-columns:minmax(0,47%) 1fr;grid-template-rows:1fr auto auto;
+  grid-template-areas:"copy read" "copy ctl" "leg leg";padding:92px max(28px,calc((100% - 1360px)/2)) calc(var(--strip) + 14px);column-gap:40px}
+.tare .hero .cam{touch-action:pan-y;cursor:ns-resize}
+.tare .fall{position:absolute;left:72.5%;width:13%;bottom:30%;height:44%;border-radius:40px 40px 0 0;opacity:.95;box-shadow:0 0 60px rgba(255,241,194,.45)}
+.tare.tare-js .fall{display:none}
+.tare .hcopy,.tare .hread,.tare .hctl,.tare .legend{position:relative;z-index:2}
+.tare .hcopy{grid-area:copy;align-self:center;padding-bottom:12px}
+.tare .eyebrow{font-size:16px;color:var(--soft);margin-bottom:16px;letter-spacing:.02em}
+.tare .eyebrow b{font-family:var(--disp);font-weight:400;color:var(--amb);font-size:20px;letter-spacing:.04em;margin-right:4px}
+.tare .hero .h1{font-family:var(--disp);font-weight:400;font-size:clamp(40px,min(4.6vw,7.4svh),80px);line-height:.96;margin:0;letter-spacing:-.015em;text-wrap:balance;text-shadow:0 2px 24px #0b0912}
+.tare .hero .h1 em{font-style:normal;color:var(--amb)}
+.tare .hero .sub{font-size:clamp(18px,1.45vw,22px);line-height:1.45;color:var(--ink);margin:18px 0 0;max-width:38ch}
+.tare .hcta{display:flex;flex-wrap:wrap;gap:12px;margin-top:24px}
+.tare .hread{grid-area:read;align-self:center;justify-self:start;max-width:min(300px,38%);margin-top:-4%}
+.tare .hread .price{font-size:clamp(56px,6vw,96px);text-shadow:0 2px 18px #0b0912}
+.tare .hctl{grid-area:ctl;align-self:end;display:grid;grid-template-columns:auto auto minmax(140px,280px) auto auto;align-items:center;gap:10px 12px;justify-content:end}
+.tare .hctl label{font-weight:700;font-size:16px}
+.tare .end{font-family:var(--px);font-size:22px;color:var(--soft)}
+.tare .hint{position:absolute;z-index:2;transform:translate(-50%,0);font-family:var(--px);font-size:22px;color:#fff8e8;pointer-events:none;white-space:nowrap;text-shadow:0 1px 8px #0b0912;transition:opacity .4s ease-out;margin:0}
+.tare .hint::before,.tare .hint::after{content:"↕";display:inline-block;margin:0 6px;animation:tr-nudge 1.6s ease-in-out infinite}
+.tare .hint.gone{opacity:0}
+@keyframes tr-nudge{0%,100%{transform:translateY(0)}50%{transform:translateY(-4px)}}
+.tare .legend{grid-area:leg;display:flex;flex-wrap:wrap;align-items:center;gap:6px 22px;margin-top:16px;font-size:14px;color:var(--soft);border-top:1px solid var(--hair);padding-top:12px}
+.tare .legend .key{display:inline-flex;align-items:center;gap:8px}
+.tare .legend .sw{display:inline-block;width:14px;height:14px;border-radius:3px}
+.tare .legend .sw.col{background:linear-gradient(0deg,#3a1670,#b62a74,#ffb02e,#fff1c2)}
+.tare .legend .sw.sweep{height:4px;background:#fffcf0;box-shadow:0 0 6px #fff8e8}
+.tare .legend .sw.ln{height:2px;background:var(--line)}
+.tare .legend .demo{color:var(--mut)}
+.tare .snd{margin-left:auto;min-height:40px;padding:0 12px;border-radius:6px;border:1px solid #6b5f8a;background:rgba(11,9,18,.6);font-size:14px;cursor:pointer}
+.tare .snd[aria-pressed="true"]{border-color:var(--amb);color:#ffd59a}
+
+/* ---------- sections ---------- */
+.tare .sec{padding:72px 0 44px;position:relative}
+
+/* 2. the meter, drawn as the thing a user sees */
+.tare .mgrid{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:36px;margin-top:36px;align-items:start}
+.tare .ui{font-size:17px;min-width:0}
+.tare .chat{display:grid;gap:12px;padding:18px 18px 22px;border:1px solid var(--hair);border-bottom:0;border-radius:8px 8px 0 0;background:#100c1c}
+.tare .chat .you{justify-self:end;max-width:80%;background:#2a2142;padding:9px 14px;border-radius:12px 12px 2px 12px}
+.tare .chat .tool{font-family:var(--px);font-size:21px;color:var(--soft);display:flex;align-items:center;gap:10px}
+.tare .chat .tname{color:#fff8e8}
+.tare .wchip{font-size:17px;padding:1px 7px;border:1px solid #6b5f8a;border-radius:10px;color:#ffd59a}
+.tare .reply{display:grid;gap:8px;justify-items:start}
+.tare .ask{min-height:40px;padding:0 12px;font-size:14px;border-radius:6px;border:1px dashed #7a6d9c;background:transparent;cursor:pointer;color:var(--soft)}
+.tare .ask[aria-expanded="true"]{border-style:solid;color:#ffd59a;border-color:var(--amb)}
+.tare .costnote{background:#1d1631;padding:8px 12px;border-radius:6px;border:1px solid #4a3f6a;max-width:60ch}
+.tare .costnote .mono{color:#ffd59a}
+.tare .costnote p + p{margin-top:4px;font-size:14px;line-height:1.4;color:var(--soft)}
+.tare .band{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;padding:10px 14px;min-height:58px;background:#1a1530;border:1px solid var(--hair);border-bottom:0}
+.tare .band .btxt{color:#ffd0d8;margin-right:6px}
+.tare .band.rest .btxt{color:var(--soft)}
+.tare .bacts{display:flex;flex-wrap:wrap;gap:8px}
+.tare .ubtn{min-height:40px;font-size:15px;font-weight:600;padding:0 12px;border:1px solid #6b5f8a;border-radius:5px;background:transparent;cursor:pointer;color:var(--ink)}
+.tare .ubtn.hot{border-color:var(--amb);color:#ffd59a}
+@media (hover:hover) and (pointer:fine){.tare .ubtn:hover{background:#2a2142}}
+.tare .gauge{position:relative;flex:1 1 200px;height:10px;border-radius:5px;background:#2a2340;overflow:visible}
+.tare .gauge i{position:absolute;left:0;top:0;bottom:0;border-radius:5px;background:linear-gradient(90deg,#5a1b8e,#e8484a,#ffb02e);transition:width .5s ease-out}
+.tare .gauge b{position:absolute;left:75%;top:-5px;bottom:-5px;width:2px;background:var(--line)}
+.tare .gauge em{position:absolute;left:75%;top:13px;transform:translateX(-50%);font-style:normal;font-family:var(--px);font-size:17px;line-height:1;color:var(--line);white-space:nowrap}
+.tare .band:has(.gauge:not([hidden])){padding-bottom:26px}
+.tare .ubtn.back{border-color:var(--ice);color:#cfe6f5}
+.tare .ui .prompt{display:flex;align-items:center;gap:10px;min-height:62px;padding:0 18px;border:1px solid #6b5f8a;background:#120e20}
+.tare .ui .caret{font-family:var(--px);font-size:28px;color:var(--soft)}
+.tare .ui .cur{width:10px;height:24px;background:#fff8e8;animation:tr-blink 1.1s steps(2) infinite}
+@keyframes tr-blink{50%{opacity:0}}
+.tare .ui .beside{margin-left:auto;color:#ffd59a}
+.tare .ui .status{padding:12px 4px 0;color:var(--soft);font-size:26px;min-height:2.2em}
+.tare .ui .seg{position:relative;color:#fff8e8;border-bottom:2px solid var(--amb);padding-bottom:2px;white-space:nowrap}
+.tare .ui .pin{position:relative}
+.tare .ui .seg::before,.tare .ui .pin::before{content:attr(data-n);position:absolute;top:-12px;left:-4px;font-family:var(--body);font-size:11px;font-weight:700;width:16px;height:16px;border-radius:50%;background:var(--amb);color:#1d0f2e;display:flex;align-items:center;justify-content:center}
+.tare .ui .dot{color:var(--mut)}
+.tare .ui .calls{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 24px;margin-top:22px}
+.tare .ui .call{display:flex;gap:10px;align-items:flex-start;font-size:16px;line-height:1.4;color:var(--ink)}
+.tare .ui .call b{flex:none;display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:50%;background:var(--amb);color:#1d0f2e;font-size:13px}
+.tare .ui .call code{font-size:1.15em}
+.tare .ui .call em{font-style:normal;color:var(--line)}
+.tare .ui .call .nyet{display:none;font-style:normal;color:var(--mut)}
+.tare .ui .call.off{opacity:.55}
+.tare .ui .call.off .nyet{display:inline}
+.tare .bres{margin-top:20px;font-size:17px;line-height:1.5;max-width:64ch;min-height:1.5em}
+.tare .bres .num{color:#fff8e8}
+.tare .bres button{margin-left:6px;background:none;border:0;color:var(--ice);text-decoration:underline;cursor:pointer;padding:0;font-size:inherit}
+.tare .tape{background:var(--paper);color:var(--pink);padding:16px 16px 14px;border-radius:2px;box-shadow:0 18px 40px rgba(0,0,0,.45);transform:rotate(.6deg);
+  -webkit-mask:linear-gradient(#000 0 0) top/100% calc(100% - 8px) no-repeat,radial-gradient(circle at 6px 8px,transparent 5px,#000 5.5px) bottom/12px 8px repeat-x;
+  mask:linear-gradient(#000 0 0) top/100% calc(100% - 8px) no-repeat,radial-gradient(circle at 6px 8px,transparent 5px,#000 5.5px) bottom/12px 8px repeat-x;padding-bottom:22px}
+.tare .tape-h{font-family:var(--disp);font-size:20px;line-height:1.1;border-bottom:2px dashed #b9ad97;padding-bottom:8px;margin-bottom:8px}
+.tare .tape-h span{display:block;font-family:var(--body);font-size:13px;color:#625b50;margin-top:2px}
+.tare .rows li{display:flex;gap:6px;font-size:19px;line-height:1.35;border-bottom:1px dotted #c3b8a4;padding:3px 0}
+.tare .rows li b{font-weight:400;color:#c4321c;min-width:2.2em}
+.tare .rows li span{margin-left:auto}
+.tare .rows li.new{animation:tr-ink .6s ease-out}
+@keyframes tr-ink{from{background:#ffe9b8}to{background:transparent}}
+.tare .tape-f{font-size:13px;line-height:1.4;color:#46413a;margin-top:10px}
+
+/* 3. the cold front */
+.tare .stage2{position:relative;height:clamp(460px,64svh,660px);margin-top:30px}
+.tare .cread{position:absolute;z-index:2;left:max(24px,calc((100% - 1360px)/2));top:50%;transform:translateY(-50%);max-width:44%}
+.tare .cword{display:inline-block;font-family:var(--px);font-size:24px;line-height:1;padding:6px 10px 4px;margin-bottom:18px;border:1px solid var(--amb);color:#ffd59a;border-radius:4px}
+.tare .cword.cooling{border-color:#c0707c;color:#ffc2cb}
+.tare .cword.cold{border-color:var(--ice);color:#cfe6f5}
+.tare .crow{margin-top:18px;padding:12px 14px;background:#1a1530;border:1px solid var(--hair);border-radius:6px}
+.tare .crow .mono{color:#ffd0d8;margin-bottom:10px;font-size:22px}
+.tare .cacts{display:flex;flex-wrap:wrap;gap:8px}
+.tare .cread .btn#tr-resume{margin-top:18px}
+.tare .cread .res{margin-top:12px;font-size:17px;line-height:1.45;max-width:38ch;min-height:1.45em}
+.tare .cctl{margin-top:18px;max-width:860px}
+.tare .cctl label{display:block;font-weight:700;font-size:16px;margin-bottom:2px}
+.tare .ticks{position:relative;height:26px;font-family:var(--px);font-size:20px;color:var(--soft)}
+.tare .ticks span{position:absolute;top:0;transform:translateX(-50%);white-space:nowrap}
+.tare .ticks span:first-child{transform:none}
+.tare .ticks span:last-child{transform:translateX(-100%)}
+.tare .window{position:relative;height:30px;margin-top:2px}
+.tare .window span{position:absolute;left:40%;width:45%;border-top:2px solid #c0707c;padding-top:4px;font-size:14px;color:#ffc2cb;text-align:center}
+.tare .measured{margin-top:60px}
+.tare .kicker{font-family:var(--px);font-size:22px;color:#9dffcf;letter-spacing:.04em;margin-bottom:6px}
+.tare .mcards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:22px}
+.tare .mcard{background:var(--g2);border:1px solid var(--hair);border-radius:8px;padding:20px 20px 22px;display:grid;gap:14px;align-content:start}
+.tare .mcard p{font-size:16px;line-height:1.5}
+.tare .mcard .mh{font-weight:700;font-size:17px}
+.tare .mcard a{color:var(--ice);white-space:nowrap}
+.tare .bars{display:grid;gap:10px}
+.tare .bar{position:relative;height:34px;background:#120e20;border-radius:4px;overflow:hidden}
+.tare .bar i{position:absolute;left:0;top:0;bottom:0;border-radius:4px}
+.tare .bar i.hot{background:linear-gradient(90deg,#86208f,#e8484a,#ffb02e)}
+.tare .bar i.ice{background:linear-gradient(90deg,#1e3a60,#5f8fb0)}
+.tare .bar span{position:relative;display:flex;align-items:center;height:100%;padding:0 10px;font-size:15px;text-shadow:0 1px 4px #0b0912;white-space:nowrap}
+.tare .bar b{font-family:var(--px);font-weight:400;font-size:22px;margin-left:8px;color:#fff8e8}
+.tare .mcard .big{font-family:var(--px);font-size:30px;line-height:1;color:var(--soft)}
+.tare .mcard .big b{font-weight:400;font-size:92px;color:#fff8e8}
+.tare .honest{margin-top:26px;font-size:17px;max-width:70ch;color:var(--soft)}
+.tare .honest code{white-space:nowrap}
+
+/* 4. everything Tare ships */
+.tare .lvls{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-top:28px}
+.tare .lvl{display:grid;justify-items:start;min-height:56px;min-width:128px;padding:6px 16px;border-radius:6px;border:1px solid #6b5f8a;background:transparent;cursor:pointer;text-align:left}
+.tare .lvl b{font-family:var(--disp);font-weight:400;font-size:20px;line-height:1.1}
+.tare .lvl span{font-size:13px;color:var(--soft)}
+.tare .lvl[aria-checked="true"]{background:var(--amb);color:#1d0f2e;border-color:var(--amb)}
+.tare .lvl[aria-checked="true"] span{color:#3b2a10}
+.tare .lcmd{margin-left:8px;font-size:26px;color:#ffd59a}
+.tare .cat{display:grid;grid-template-columns:minmax(0,1fr) minmax(320px,440px);gap:40px;margin-top:30px;align-items:start}
+.tare .groups{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px 22px}
+.tare .grp{transition:opacity .3s ease-out}
+.tare .grp.off{opacity:.32}
+.tare .grp .gh{font-size:14px;color:var(--soft);border-bottom:1px solid var(--hair);padding-bottom:6px;margin-bottom:8px}
+.tare .grp .gh b{font-family:var(--disp);font-weight:400;font-size:20px;color:var(--ink);margin-right:6px}
+.tare .grp ul{display:grid;gap:6px}
+.tare .feat{width:100%;min-height:54px;text-align:left;padding:6px 12px;border-radius:5px;border:1px solid #3a3152;background:#120e20;cursor:pointer;display:grid;grid-template-columns:8px minmax(0,1fr);column-gap:10px;align-items:center}
+.tare .feat::before{content:"";width:8px;height:8px;border-radius:50%;background:#5a1b8e;grid-row:1/3}
+.tare .feat b{font-family:var(--px);font-weight:400;font-size:22px;line-height:1}
+.tare .feat span{font-size:13px;line-height:1.3;color:var(--soft)}
+.tare .feat[aria-pressed="true"] span{color:#e9d6b8}
+.tare .grp[data-level="flow"] .feat::before{background:#e8484a}
+.tare .grp[data-level="fleet"] .feat::before{background:#ffb02e}
+.tare .feat[aria-pressed="true"]{border-color:var(--amb);background:#2a1d33;color:#ffd59a}
+@media (hover:hover) and (pointer:fine){.tare .feat:hover{border-color:#7a6d9c}}
+.tare .printer{position:relative;padding-top:14px}
+.tare .slot{position:absolute;top:0;left:-10px;right:-10px;height:16px;border-radius:8px;background:#05040a;border:1px solid #3a3152;box-shadow:inset 0 3px 6px #000;z-index:2}
+.tare .slip{position:relative;background:var(--paper);color:var(--pink);padding:22px 22px 30px;min-height:330px;box-shadow:0 18px 40px rgba(0,0,0,.45);
+  -webkit-mask:linear-gradient(#000 0 0) top/100% calc(100% - 8px) no-repeat,radial-gradient(circle at 6px 8px,transparent 5px,#000 5.5px) bottom/12px 8px repeat-x;
+  mask:linear-gradient(#000 0 0) top/100% calc(100% - 8px) no-repeat,radial-gradient(circle at 6px 8px,transparent 5px,#000 5.5px) bottom/12px 8px repeat-x}
+.tare .slip.print{animation:tr-print .55s steps(9) both}
+@keyframes tr-print{from{clip-path:inset(0 0 100% 0)}to{clip-path:inset(0 0 0 0)}}
+.tare .slip .sh{display:flex;justify-content:space-between;font-size:20px;color:#625b50;border-bottom:2px dashed #b9ad97;padding-bottom:6px;text-transform:uppercase}
+.tare .slip .sn{font-family:var(--disp);font-size:34px;margin:14px 0 10px;color:#1b1916}
+.tare .slip .sline{font-size:21px;line-height:1.2;color:#c4321c;background:#efe8da;padding:8px 10px;border-left:3px solid #c4321c;overflow-wrap:anywhere}
+.tare .slip .swhat{margin-top:14px;font-size:16px;line-height:1.5}
+.tare .slip .swhy{margin-top:10px;font-size:16px;line-height:1.5;font-weight:700}
+.tare .slip .sfoot{display:flex;justify-content:space-between;align-items:center;margin-top:16px;font-size:20px;border-top:2px dashed #b9ad97;padding-top:8px}
+.tare .slip .sfoot a{color:#c4321c;min-height:44px;display:inline-flex;align-items:center}
+.tare .pnote{margin-top:12px;font-size:14px;color:var(--soft)}
+.tare .every{grid-column:1/-1;font-size:16px;line-height:1.5;color:var(--soft);border-top:1px solid var(--hair);padding-top:12px;max-width:72ch}
+.tare .every a{color:var(--ice)}
+
+/* 5. the fleet */
+.tare .narr{font-family:var(--disp);font-weight:400;font-size:clamp(22px,2.1vw,32px);line-height:1.2;max-width:38ch;min-height:2.4em;margin-top:22px;color:#fff8e8;text-wrap:balance}
+.tare .stage3{position:relative;height:clamp(470px,calc(100svh - var(--strip) - 150px),680px);margin-top:10px}
+.tare .stage3 .cam{touch-action:pan-y;cursor:ew-resize}
+.tare .dchip{position:absolute;z-index:2;top:12px;left:max(24px,calc((100% - 1360px)/2));font-family:var(--px);font-size:19px;line-height:1;padding:4px 8px 3px;border:1px solid var(--soft);color:var(--soft)}
+.tare .fclock{position:absolute;z-index:2;top:6px;right:max(24px,calc((100% - 1360px)/2));font-family:var(--px);font-size:44px;line-height:1;color:#fff8e8}
+.tare .go{position:absolute;left:50%;top:40%;transform:translate(-50%,-50%);z-index:3;display:flex;flex-direction:column;align-items:center;gap:2px;min-height:64px;padding:12px 26px;border:0;border-radius:8px;background:var(--amb);color:#1d0f2e;font-weight:700;font-size:19px;cursor:pointer;box-shadow:0 0 0 6px rgba(11,9,18,.65),0 14px 30px rgba(0,0,0,.5);white-space:nowrap;animation:tr-fade .4s ease-out both}
+.tare .go small{font-weight:500;font-size:14px;opacity:.8}
+.tare .go::before{content:"";width:0;height:0;border-left:16px solid #1d0f2e;border-top:10px solid transparent;border-bottom:10px solid transparent;margin-bottom:4px}
+@media (hover:hover) and (pointer:fine){.tare .go:hover{background:#ffc35a}}
+.tare .choice{position:absolute;z-index:3;left:50%;top:14px;transform:translateX(-50%);display:grid;justify-items:center;gap:10px;padding:14px 18px;background:rgba(11,9,18,.97);border:1px solid var(--amb);border-radius:8px;animation:tr-fade .3s ease-out both;box-shadow:0 14px 30px rgba(0,0,0,.5)}
+.tare .choice p{font-family:var(--px);font-size:22px;color:#ffd59a}
+.tare .choice div{display:flex;gap:10px}
+@keyframes tr-fade{from{opacity:0}to{opacity:1}}
+.tare .lslip{position:absolute;z-index:2;right:max(24px,calc((100% - 1360px)/2));top:64px;width:290px;background:var(--paper);color:var(--pink);padding:12px 14px 20px;box-shadow:0 14px 30px rgba(0,0,0,.5);transform:rotate(-.8deg);
+  -webkit-mask:linear-gradient(#000 0 0) top/100% calc(100% - 8px) no-repeat,radial-gradient(circle at 6px 8px,transparent 5px,#000 5.5px) bottom/12px 8px repeat-x;
+  mask:linear-gradient(#000 0 0) top/100% calc(100% - 8px) no-repeat,radial-gradient(circle at 6px 8px,transparent 5px,#000 5.5px) bottom/12px 8px repeat-x}
+.tare .lslip .lh{font-size:19px;color:#625b50;border-bottom:2px dashed #b9ad97;padding-bottom:4px;margin-bottom:8px}
+.tare .lslip .lsaid{font-size:15px;line-height:1.4}
+.tare .lslip .lasks{margin-top:6px;font-size:15px;line-height:1.4;font-weight:700}
+.tare .lslip .lpicks{margin-top:4px;padding-left:1.4em;list-style:decimal;font-size:15px;line-height:1.4}
+.tare .lslip .lpicks li:first-child::after{content:" (recommended)";color:#625b50;font-size:13px}
+.tare .lslip .stamp{display:inline-block;margin-top:10px;transform:rotate(-4deg);border:3px solid #c4321c;color:#c4321c;padding:2px 8px;font-family:var(--disp);font-size:16px;line-height:1.1;text-align:center}
+.tare .lslip .stamp span{display:block;font-family:var(--body);font-size:11px;font-weight:700}
+.tare .fsplit{position:absolute;z-index:2;left:0;right:0;bottom:14px;display:grid;grid-template-columns:auto auto minmax(160px,360px) auto auto;align-items:center;gap:10px 12px;justify-content:center}
+.tare .fsplit label{font-weight:700;font-size:16px}
+.tare .fctl{position:absolute;z-index:2;left:0;right:0;bottom:10px;display:flex;align-items:center;gap:8px 18px;flex-wrap:wrap}
+.tare .fctl .btn{min-width:112px}
+.tare .time{position:relative;flex:1;min-width:200px}
+.tare .time .mark{position:absolute;top:-16px;transform:translateX(-50%);font-family:var(--px);font-size:18px;color:var(--amb);pointer-events:none}
+.tare .time .mark::after{content:"";position:absolute;left:50%;top:18px;width:2px;height:20px;background:var(--amb);opacity:.7}
+.tare .mstat{flex-basis:100%;color:var(--soft);font-size:16px;min-height:1.5em}
+.tare .mstat b{font-weight:700;color:#ffd59a}
+.tare .fend{margin-top:26px}
+.tare .payoff{display:grid;grid-template-columns:minmax(0,560px) minmax(0,1fr);gap:36px;align-items:center;background:var(--g2);border:1px solid var(--hair);border-radius:8px;padding:22px}
+.tare .chart{width:100%;height:auto;display:block}
+.tare .chart text{font-family:var(--px);font-size:18px}
+.tare .fend .out{font-size:clamp(18px,1.5vw,21px);line-height:1.5}
+.tare .fend .out .num{color:#fff8e8}
+.tare .fend .out strong{font-family:var(--disp);font-weight:400;display:block;font-size:clamp(24px,2.2vw,32px);line-height:1.15;margin-bottom:10px;color:#fff8e8}
+.tare .fend .acts{display:flex;flex-wrap:wrap;gap:12px;margin-top:18px}
+.tare .seats{margin-top:40px}
+.tare .sh2{font-size:17px;margin-bottom:12px}
+.tare .seatrow{display:flex;flex-wrap:wrap;gap:0;counter-reset:s}
+.tare .seatrow li{display:grid;padding:10px 16px;border:1px solid var(--hair);margin:0 -1px -1px 0;min-width:150px}
+.tare .seatrow li b{font-family:var(--px);font-weight:400;font-size:24px;color:#fff8e8}
+.tare .seatrow li span{font-size:14px;color:var(--soft)}
+.tare .foot-note{margin-top:22px;font-size:15px;color:var(--soft);max-width:80ch}
+
+/* install */
+.tare .close{border-top:1px solid var(--hair)}
+.tare .term{list-style:none;margin:28px 0 22px;padding:6px 0;max-width:840px;background:#151026;border:1px solid var(--hair)}
+.tare .term li{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:6px 8px 6px 18px;flex-wrap:wrap}
+.tare .term li + li{border-top:1px solid var(--hair)}
+.tare .term .where{flex-basis:100%;font-size:14px;color:var(--soft);margin-bottom:-6px}
+.tare .term code{font-size:24px;overflow-wrap:anywhere}
+.tare .term button{flex:none;min-height:44px;min-width:84px;padding:0 16px;border:1px solid #6b5f8a;border-radius:6px;background:transparent;font-size:15px;cursor:pointer}
+@media (hover:hover) and (pointer:fine){.tare .term button:hover{background:#241d3d}}
+.tare .term button:active{background:var(--amb);color:#1d0f2e}
+.tare .needs{margin-top:10px;font-size:16px;color:var(--soft)}
+.tare .built{margin-top:48px;padding-top:36px;border-top:1px solid var(--hair)}
+.tare .built .bh{font-family:var(--disp);font-size:clamp(26px,2.6vw,38px);line-height:1.1;margin-bottom:22px}
+.tare .stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:18px;margin-bottom:24px}
+.tare .stats li{display:grid;gap:4px;border-left:2px solid var(--amb);padding-left:14px}
+.tare .stats b{font-family:var(--px);font-weight:400;font-size:72px;line-height:.9;color:#fff8e8}
+.tare .stats span{font-size:15px;line-height:1.4;color:var(--soft)}
+.tare .built > p{font-size:17px;max-width:70ch}
+.tare .cta{display:flex;flex-wrap:wrap;gap:12px;margin-top:28px}
+.tare .foot{border-top:1px solid var(--hair);padding:22px 0 calc(var(--strip) + 40px);font-size:15px;color:var(--soft)}
+
+@media (max-width: 1100px){
+  .tare .mgrid{grid-template-columns:1fr}
+  .tare .tape{max-width:420px;transform:none}
+  .tare .cat{grid-template-columns:1fr}
+  .tare .mcards{grid-template-columns:1fr}
+  .tare .payoff{grid-template-columns:1fr}
+  .tare .lslip{width:250px}
+}
+/* under 1000px the worker's slip has no room beside the columns: the camera, its controls, then the slip, in a column */
+@media (max-width: 1000px){
+  .tare .stage3{height:auto;display:flex;flex-direction:column}
+  .tare .stage3 .cam{position:relative;inset:auto;height:460px;flex:none}
+  .tare .fsplit,.tare .fctl{position:relative;bottom:auto;margin-top:12px}
+  .tare .lslip{position:relative;right:auto;top:auto;width:auto;max-width:440px;margin:16px 0 0;transform:none}
+  .tare .go{top:200px}
+}
+@media (max-width: 1000px){
+  .tare .hero{grid-template-columns:minmax(0,54%) 1fr}
+  .tare .cread{max-width:52%}
+  .tare .stats{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media (max-width: 700px){
+  .tare{--strip:3.25rem;font-size:17px}
+  .tare .wrap{width:calc(100% - 32px)}
+  /* phone hero: the words on top, the camera between, the readout and the control at the foot */
+  .tare .hero{height:auto;min-height:max(700px,calc(100svh - var(--tr-top, 0px)));grid-template-columns:1fr;grid-template-rows:auto auto minmax(250px,1fr) auto auto;grid-template-areas:"copy" "read" "." "ctl" "leg";padding:18px 16px calc(var(--strip) + 12px);column-gap:0}
+  .tare .eyebrow{font-size:14px;margin-bottom:10px}
+  .tare .eyebrow .long{display:none}
+  .tare .hint{font-size:18px}
+  .tare .hint::after,.tare .hint .long{display:none}
+  .tare .hero .h1{font-size:clamp(34px,10vw,44px)}
+  .tare .hero .sub{font-size:16px;line-height:1.4;margin-top:10px}
+  .tare .hcta{margin-top:14px;gap:8px}
+  .tare .hcta .btn{min-height:46px;padding:0 14px;font-size:15px}
+  .tare .hread{margin-top:16px;max-width:none;justify-self:stretch;align-self:start;display:grid;grid-template-columns:auto 1fr;column-gap:14px;align-items:end}
+  .tare .hread .lbl{grid-column:1/-1;font-size:13px}
+  .tare .price{font-size:56px}
+  .tare .hread .detail{font-size:15px;margin:0 0 4px}
+  .tare .hctl{grid-template-columns:auto auto 1fr auto;margin:8px 0 0;gap:8px;justify-content:stretch}
+  .tare .hctl .btn{grid-column:1/-1;justify-self:start}
+  .tare .hctl label{font-size:15px}
+  .tare .legend{font-size:13px;gap:4px 14px;margin-top:10px}
+  .tare .legend .demo{flex-basis:100%}
+  .tare .snd{margin-left:0}
+  .tare .fall{left:28%;width:30%;bottom:36%;height:24%}
+  .tare .sec{padding:60px 0 40px}
+  .tare .chat .tool{font-size:18px}
+  .tare .ui .band{font-size:15px}
+  .tare .ui .status{font-size:21px;line-height:1.6}
+  .tare .ui .seg::before{position:static;display:inline-flex;vertical-align:2px;margin-right:5px}
+  .tare .ui .beside{font-size:18px}
+  .tare .ui .calls{grid-template-columns:1fr}
+  .tare .stage2{height:auto;margin-top:18px;display:flex;flex-direction:column}
+  .tare .stage2 .cam{position:relative;inset:auto;height:330px;order:2}
+  .tare .cread{position:relative;left:auto;top:auto;transform:none;max-width:none;padding:0 16px 8px;order:1}
+  .tare .ticks{font-size:17px}
+  .tare .window span{font-size:12px}
+  .tare .groups{grid-template-columns:1fr}
+  .tare .grp ul{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .tare .feat{padding:6px 10px;column-gap:8px}
+  .tare .feat b{font-size:20px}
+  .tare .lcmd{flex-basis:100%;margin:4px 0 0}
+  .tare .lvl{min-width:0;flex:1}
+  .tare .narr{font-size:21px;min-height:3.6em}
+  .tare .stage3 .cam{height:400px}
+  .tare .fclock{font-size:32px}
+  .tare .go{font-size:17px;padding:10px 18px}
+  .tare .choice{width:calc(100% - 24px);top:10px}
+  .tare .choice div{flex-wrap:wrap;justify-content:center}
+  .tare .choice .btn{min-height:44px;padding:0 14px;font-size:15px}
+  .tare .lslip{margin:14px 0 0}
+  .tare .go{top:170px}
+  .tare .fsplit{grid-template-columns:auto auto 1fr auto;gap:8px}
+  .tare .fsplit .btn{grid-column:1/-1;justify-self:start}
+  .tare .payoff{padding:14px}
+  .tare .term code{font-size:20px}
+  .tare .stats b{font-size:56px}
+}
+/* a short phone: the camera keeps its room */
+@media (max-width: 700px) and (max-height: 700px){
+  .tare .hero .sub{display:none}
+}
+
+/* ---- Lab fit ---- */
+html:has(#tare) body{background:#0b0912}
+html:has(#tare) .hatch,html:has(#tare) details.label,html:has(#tare) details.plate{
+  --field:#0b0912;--mark:#f3eef8;--mark-muted:#c6bdd4;--accent:#ffb02e;--link:#9ec1dc;
+  --line:color-mix(in srgb,#f3eef8 22%,transparent);
+  --line-accent:color-mix(in srgb,#ffb02e 45%,transparent);
+}
+/* The wall label, folded, docks in the specimen strip on the right, where it covers nothing (BDL-012's rule). Opened,
+   it steps back above the strip. Phones keep it in flow. */
+@media (min-width: 721px){
+  html:has(#tare) details.label{left:auto;right:var(--space-4);z-index:21}
+  html:has(#tare) details.label:not([open]){bottom:.4rem;right:3.75rem}
+  html:has(#tare) details.label:not([open]) summary{padding-block:.45rem}
+}
+/* The back pill stays at the top of the page and scrolls away with it, on every screen: the hero leaves it a clear
+   band (its top padding; on a phone the layout's own), so it never rides over a heading, a price or a control below. */
+html:has(#tare) .hatch{position:absolute}
+</style>

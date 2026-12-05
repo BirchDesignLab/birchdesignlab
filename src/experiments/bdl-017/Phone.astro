@@ -1,0 +1,25 @@
+---
+/**
+ * A phone around one of the project's own screens (src/experiments/bdl-017/shots, taken by
+ * scripts/lab/capture-mambo-shots.mjs from the project's build). The status bar is drawn here, not in the
+ * picture: `off` shows it with no service, for the screens taken with the network switched off. It shows no clock:
+ * one fixed time on every phone read as a timer.
+ */
+import { Image } from 'astro:assets';
+import type { ImageMetadata } from 'astro';
+interface Props { src: ImageMetadata; alt: string; width?: number; off?: boolean; class?: string; eager?: boolean; id?: string }
+const { src, alt, width = 300, off = false, class: cls = '', eager = false, id } = Astro.props;
+---
+<figure class:list={['phone', cls, { off }]} id={id}>
+  <div class="ph-body">
+    <div class="ph-bar" aria-hidden="true">
+      <span class="ph-sig"><i></i><i></i><i></i><i></i><b>No service</b></span>
+      <span class="ph-isle"></span>
+      <span class="ph-bat"></span>
+    </div>
+    <div class="ph-screen">
+      <Image src={src} alt={alt} width={width} densities={[1, 2]} loading={eager ? 'eager' : 'lazy'} decoding="async" />
+    </div>
+  </div>
+  <slot />
+</figure>
