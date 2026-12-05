@@ -7,7 +7,8 @@ import type { Rect } from '../src/lib/lab-wall/layout';
 import { hangMaps } from '../src/lib/lab-wall/hang';
 import { MINI_IDS } from '../src/lib/lab-wall/minis';
 import { EARLY_ATTR, HANG_SELECTOR, PAGE_MIN_VAR, RESERVE_INLINE, SM_BELOW, TILE_ATTR, TILE_CAP, XS_BELOW, holdBox, isWallMaps, posterSrc, sizeClass } from '../src/lib/lab-wall/reserve';
-import { IDS, MAPS } from './helpers/lab-hang';
+import { HANGS, IDS, MAPS, ONE_WINDOW, REAL, SCROLLS } from './helpers/lab-hang';
+import type { Hang } from './helpers/lab-hang';
 
 /** The wall laid out from the real hang (or the maps given). */
 const layoutWall = (ids: string[], b: WallBox, maps: WallMaps = MAPS) => layoutWithMaps(ids, b, maps);
@@ -34,10 +35,10 @@ function overlap(a: Rect, b: Rect): boolean {
   return a.x < b.x + b.w - EPS && b.x < a.x + a.w - EPS && a.y < b.y + b.h - EPS && b.y < a.y + a.h - EPS;
 }
 
-function expectSound(ids: string[], width: number) {
-  const { rects, height } = layoutWall(ids, box(width));
+function expectSound(ids: string[], width: number, h: Hang = REAL) {
+  const { rects, height } = layoutWall(ids, box(width), h.maps);
   const keys = Object.keys(rects);
-  for (const id of ids) if (IDS.includes(id)) expect(rects[id], `${id} at ${width}`).toBeDefined();
+  for (const id of ids) if (h.ids.includes(id)) expect(rects[id], `${id} at ${width}, ${h.name}`).toBeDefined();
   for (const id of keys) {
     const r = rects[id]!;
     expect(r.w, `${id} width`).toBeGreaterThan(0);
@@ -110,58 +111,77 @@ describe('lab wall layout', () => {
   });
 
   for (const width of WIDTHS) {
-    it(`gives every piece a rectangle that fits, overlapping nothing, at ${width}`, () => {
-      expectSound(IDS, width);
+    it(`gives every piece a rectangle that fits, overlapping nothing, at ${width}, in one window or scrolling`, () => {
+      for (const h of HANGS) expectSound(h.ids, width, h);
     });
   }
 
   const LEAD = 'bdl-010';
   const area = (r: Rect) => r.w * r.h;
 
-  it('gives the lead the biggest rectangle at every width, top left, and about 70% of a phone screen, full width', () => {
-    for (const width of WIDTHS) {
-      const { rects } = layoutWall(IDS, box(width));
-      for (const id of IDS) if (id !== LEAD) expect(area(rects[LEAD]!), `${id} at ${width}`).toBeGreaterThan(area(rects[id]!));
-      expect(rects[LEAD]!.x, `${width}`).toBeLessThan(10);
-      expect(rects[LEAD]!.y, `${width}`).toBeLessThan(10);
-    }
-    for (const [vw, vh] of [[430, 932], [390, 844], [360, 800]] as const) {
-      const L = layoutWall(IDS, { width: vw, viewportWidth: vw, viewportHeight: vh, topHeight: 200 });
-      const r = L.rects[LEAD]!;
-      expect(r.w, `${vw} full width`).toBeCloseTo(vw - 12, 1);
-      expect(r.h / vh, `${vw} share of the screen`).toBeGreaterThan(0.6);
-      expect(r.h / vh, `${vw} share of the screen`).toBeLessThan(0.8);
+  it('gives the lead the biggest rectangle at every width, top left, and about 70% of a phone screen, full width, in one window or scrolling', () => {
+    expect(REAL.ids[0]).toBe(LEAD);
+    for (const h of HANGS) {
+      const lead = h.ids[0]!;
+      for (const width of WIDTHS) {
+        const { rects } = layoutWall(h.ids, box(width), h.maps);
+        for (const id of h.ids) if (id !== lead) expect(area(rects[lead]!), `${id} at ${width}, ${h.name}`).toBeGreaterThan(area(rects[id]!));
+        expect(rects[lead]!.x, `${width}, ${h.name}`).toBeLessThan(10);
+        expect(rects[lead]!.y, `${width}, ${h.name}`).toBeLessThan(10);
+      }
+      for (const [vw, vh] of [[430, 932], [390, 844], [360, 800]] as const) {
+        const L = layoutWall(h.ids, { width: vw, viewportWidth: vw, viewportHeight: vh, topHeight: 200 }, h.maps);
+        const r = L.rects[lead]!;
+        expect(r.w, `${vw} full width, ${h.name}`).toBeCloseTo(vw - 12, 1);
+        expect(r.h / vh, `${vw} share of the screen, ${h.name}`).toBeGreaterThan(0.6);
+        expect(r.h / vh, `${vw} share of the screen, ${h.name}`).toBeLessThan(0.8);
+      }
     }
   });
 
   it('keeps every tile wide enough: 180px on the tablet at 768, 820 and 1024 (and 720 and 1099, scrollbar or not), 170px on the phone', () => {
-    for (const vw of [720, 768, 820, 1024, 1099]) {
-      for (const wall of [vw, vw - 15]) {
-        const { rects } = layoutWall(IDS, box(vw, wall));
-        for (const [id, r] of Object.entries(rects)) expect(r.w, `${id} at ${vw} (wall ${wall})`).toBeGreaterThanOrEqual(180);
+    for (const h of HANGS) {
+      for (const vw of [720, 768, 820, 1024, 1099]) {
+        for (const wall of [vw, vw - 15]) {
+          const { rects } = layoutWall(h.ids, box(vw, wall), h.maps);
+          for (const [id, r] of Object.entries(rects)) expect(r.w, `${id} at ${vw} (wall ${wall}), ${h.name}`).toBeGreaterThanOrEqual(180);
+        }
       }
-    }
-    for (const vw of [360, 375, 390, 430, 719]) {
-      const { rects } = layoutWall(IDS, box(vw));
-      for (const [id, r] of Object.entries(rects)) expect(r.w, `${id} at ${vw}`).toBeGreaterThanOrEqual(170);
+      for (const vw of [360, 375, 390, 430, 719]) {
+        const { rects } = layoutWall(h.ids, box(vw), h.maps);
+        for (const [id, r] of Object.entries(rects)) expect(r.w, `${id} at ${vw}, ${h.name}`).toBeGreaterThanOrEqual(170);
+      }
     }
   });
 
-  it('is taller than the window on a tablet and a phone, with a number for its height, and fills the window only on a desktop', () => {
-    for (const vw of [720, 768, 820, 1024, 1099]) {
-      const L = layoutWall(IDS, box(vw));
-      expect(L.fill, `${vw}`).toBe(false);
-      expect(L.height, `${vw}`).toBeGreaterThan(900);
+  it('is taller than the window on a tablet and a phone, with a number for its height; on a desktop it fills the window while the hang fits one, and scrolls past that', () => {
+    expect(ONE_WINDOW.maps.desk.ratio).toBeNull();
+    expect(SCROLLS.maps.desk.ratio).not.toBeNull();
+    for (const h of HANGS) {
+      for (const vw of [720, 768, 820, 1024, 1099]) {
+        const L = layoutWall(h.ids, box(vw), h.maps);
+        expect(L.fill, `${vw}, ${h.name}`).toBe(false);
+        expect(L.height, `${vw}, ${h.name}`).toBeGreaterThan(900);
+      }
+      expect(layoutWall(h.ids, box(719), h.maps).fill, h.name).toBe(false);
+      // the desktop fills the window exactly when the hang fits one (the real Lab, whichever it is today)
+      for (const vw of [1100, 1440, 1920]) {
+        const L = layoutWall(h.ids, box(vw), h.maps);
+        expect(L.fill, `${vw}, ${h.name}`).toBe(h.maps.desk.ratio === null);
+        if (!L.fill && vw >= 1440) expect(L.height, `${vw}, ${h.name}: taller than the room under the header`).toBeGreaterThan(900 - 120);
+      }
     }
-    expect(layoutWall(IDS, box(1100)).fill).toBe(true);
-    expect(layoutWall(IDS, box(719)).fill).toBe(false);
   });
 
   it('caps the wall at 1520: the tiles stop growing, and the bleed keeps the wall centred on the header row, which takes the same width', () => {
     expect(WALL_MAX).toBe(1520);
-    const at = (vw: number) => layoutWall(IDS, box(vw));
-    expect(at(1920).rects[LEAD]!.w).toBeCloseTo(at(1520).rects[LEAD]!.w, 6);
-    expect(at(1920).rects[LEAD]!.w).toBeGreaterThan(at(1440).rects[LEAD]!.w);
+    for (const h of HANGS) {
+      const at = (vw: number) => layoutWall(h.ids, box(vw), h.maps);
+      const lead = h.ids[0]!;
+      expect(at(1920).rects[lead]!.w, h.name).toBeCloseTo(at(1520).rects[lead]!.w, 6);
+      expect(at(1920).rects[lead]!.w, h.name).toBeGreaterThan(at(1440).rects[lead]!.w);
+      expect(at(1920).height, h.name).toBeCloseTo(at(1520).height, 6);
+    }
     // the page's column (68rem, 24px padding, centred) holds the wall; the wall reaches past it to the window's edge, or to the cap's edge
     const column = (vw: number) => (vw - 1088) / 2 + 24;
     for (const vw of [1100, 1280, 1440, 1520, 1600, 1920, 2560]) {
@@ -176,9 +196,23 @@ describe('lab wall layout', () => {
     expect(wallBleed(24, 390)).toBeCloseTo(24, 6);
   });
 
-  it('fills the viewport below the header on desktop, with a floor, so a late font that moves the top moves nothing else (#338)', () => {
-    expect(layoutWall(IDS, box(1440)).height).toBeCloseTo(900 - 120, 6);
-    expect(layoutWall(IDS, { width: 1440, viewportWidth: 1440, viewportHeight: 400, topHeight: 120 }).height).toBeCloseTo(540, 6);
+  it('fills the viewport below the header on desktop while the hang fits one window, with a floor; past that its height follows the width alone; either way a late font that moves the top moves nothing else (#338)', () => {
+    for (const h of HANGS) {
+      const at = (vh: number, top: number) => layoutWall(h.ids, { width: 1440, viewportWidth: 1440, viewportHeight: vh, topHeight: top }, h.maps);
+      if (h.maps.desk.ratio === null) {
+        expect(at(900, 120).height, h.name).toBeCloseTo(900 - 120, 6);
+        expect(at(400, 120).height, h.name).toBeCloseTo(DESK_MIN_HEIGHT, 6);
+        // a late font raises the top 24px: the wall takes the room, its lower edge stays put
+        expect(96 + at(900, 96).height, h.name).toBeCloseTo(120 + at(900, 120).height, 6);
+      } else {
+        // the height and every tile come from the width: neither the window's height nor the top moves them
+        expect(at(900, 120).height, h.name).toBe(at(400, 96).height);
+        expect(at(900, 120).rects, h.name).toEqual(at(1200, 96).rects);
+        expect(at(900, 120).height, h.name).toBeGreaterThan(900 - 120);
+      }
+    }
+    expect(ONE_WINDOW.maps.desk.ratio).toBeNull();
+    expect(SCROLLS.maps.desk.ratio).not.toBeNull();
   });
 
   it('gives an id the maps do not hold no rectangle, and moves nothing else', () => {
@@ -240,16 +274,29 @@ describe('the box held before the engine arrives', () => {
     return { written, props, pageProps, height: () => cssHeight(written, pageProps, opts.wallTop, pageTop, opts.padBottom ?? 0) };
   }
 
-  it('gives the wall the height layoutWall gives it on desktop, for a window of any height, as the row the page leaves it', () => {
-    for (const [ww, wh, top, pb] of [[1440, 900, 220, 0], [1920, 1080, 236, 0], [1100, 768, 260, 24], [1280, 400, 250, 0], [1100, 800, 300, 0]] as const) {
-      const wall = Math.min(ww, WALL_MAX);
-      const got = reserve({ view: 'wall', windowWidth: ww, windowHeight: wh, wallTop: top, wallWidth: wall, padBottom: pb });
-      const want = layoutWall(IDS, { width: wall, viewportWidth: ww, viewportHeight: wh, topHeight: top }).height;
-      // no number is written: the page is told its least height, and the wall's floor is the shortest mosaic
-      expect(got.written.height, `${ww}x${wh}`).toBe('');
-      expect(got.written.minHeight).toBe(DESK_MIN_HEIGHT + 'px');
-      expect(got.height(), `${ww}x${wh}`).toBeCloseTo(want, 6);
+  it('gives the wall the height layoutWall gives it on desktop, for a window of any height: the row the page leaves it while the hang fits one window, a number of its own past that', () => {
+    for (const h of HANGS) {
+      for (const [ww, wh, top, pb] of [[1440, 900, 220, 0], [1920, 1080, 236, 0], [1100, 768, 260, 24], [1280, 400, 250, 0], [1100, 800, 300, 0]] as const) {
+        const wall = Math.min(ww, WALL_MAX);
+        const got = reserve({ view: 'wall', windowWidth: ww, windowHeight: wh, wallTop: top, wallWidth: wall, padBottom: pb, ids: h.ids, maps: h.maps });
+        const want = layoutWall(h.ids, { width: wall, viewportWidth: ww, viewportHeight: wh, topHeight: top }, h.maps).height;
+        const at = `${ww}x${wh}, ${h.name}`;
+        if (h.maps.desk.ratio === null) {
+          // no number is written: the page is told its least height, and the wall's floor is the shortest mosaic
+          expect(got.written.height, at).toBe('');
+          expect(got.written.minHeight, at).toBe(DESK_MIN_HEIGHT + 'px');
+          expect(got.pageProps[PAGE_MIN_VAR], at).toBeDefined();
+        } else {
+          // the wall scrolls: its own height, and no page rule that could stretch it to the window
+          expect(parseFloat(got.written.height!), at).toBeCloseTo(want, 6);
+          expect(got.written.minHeight, at).toBe('0');
+          expect(got.pageProps[PAGE_MIN_VAR], at).toBeUndefined();
+        }
+        expect(got.height(), at).toBeCloseTo(want, 6);
+      }
     }
+    expect(ONE_WINDOW.maps.desk.ratio).toBeNull();
+    expect(SCROLLS.maps.desk.ratio).not.toBeNull();
   });
 
   it('gives the wall a number of its own when the desktop hang is taller than the window, and takes the page rule away', () => {
@@ -294,10 +341,20 @@ describe('the box held before the engine arrives', () => {
   });
 
   it('counts the page scroll in what sits above the wall, and holds the full-bleed margin and the page height', () => {
-    const got = reserve({ view: 'wall', windowWidth: 1440, windowHeight: 900, wallTop: 220, wallWidth: 1440, scrollY: 100, pageLeft: 80, padLeft: 24 });
-    expect(got.height()).toBeCloseTo(900 - 220, 6);
-    expect(parseFloat(got.pageProps[PAGE_MIN_VAR]!)).toBeCloseTo(900 - 100, 6);
-    expect(got.props['--lw-bleed']).toBe('104.00px');
+    for (const h of HANGS) {
+      const got = reserve({ view: 'wall', windowWidth: 1440, windowHeight: 900, wallTop: 220, wallWidth: 1440, scrollY: 100, pageLeft: 80, padLeft: 24, ids: h.ids, maps: h.maps });
+      if (h.maps.desk.ratio === null) {
+        expect(got.height(), h.name).toBeCloseTo(900 - 220, 6);
+        expect(parseFloat(got.pageProps[PAGE_MIN_VAR]!), h.name).toBeCloseTo(900 - 100, 6);
+      } else {
+        // a wall that scrolls is as tall as its width makes it, wherever the page is scrolled to
+        const unscrolled = reserve({ view: 'wall', windowWidth: 1440, windowHeight: 900, wallTop: 220, wallWidth: 1440, ids: h.ids, maps: h.maps });
+        expect(got.height(), h.name).toBeCloseTo(layoutWall(h.ids, { width: 1440, viewportWidth: 1440, viewportHeight: 900, topHeight: 220 }, h.maps).height, 6);
+        expect(got.written.height, h.name).toBe(unscrolled.written.height);
+        expect(got.pageProps[PAGE_MIN_VAR], h.name).toBeUndefined();
+      }
+      expect(got.props['--lw-bleed'], h.name).toBe('104.00px');
+    }
   });
 
   it('caps the full-bleed margin where the window is wider than the wall may be, as the engine does, and not before', () => {
@@ -313,7 +370,8 @@ describe('the box held before the engine arrives', () => {
     expect(plain.props['--lw-bleed']).toBe('200.00px');
   });
 
-  it('follows the wall top when a web font lands or what sits above it changes height before the engine arrives, then stands down', async () => {
+  /** The held box through a late font and a change above the wall, on a stand-in page, for one hang. */
+  async function lateFont(h: Hang) {
     const written: Record<string, string> = {};
     const attrs: Record<string, string> = {};
     let top = 244;
@@ -350,7 +408,7 @@ describe('the box held before the engine arrives', () => {
     const doc = {
       body,
       fonts: { forEach: (cb: (f: unknown) => void) => { cb(loading); cb(loaded); } },
-      querySelector: (s: string) => (s === '[data-lw="wall"]' ? wall : s === HANG_SELECTOR ? hangBlock() : null),
+      querySelector: (s: string) => (s === '[data-lw="wall"]' ? wall : s === HANG_SELECTOR ? hangBlock(h.maps) : null),
       documentElement: { getAttribute: (n: string) => (n === 'data-lab-view' ? view : null) },
     };
     const win = { innerWidth: 1440, innerHeight: 900, scrollY: 0 };
@@ -362,43 +420,69 @@ describe('the box held before the engine arrives', () => {
       disconnect() { this.rec.off = true; }
     }
     new Function('document', 'window', 'getComputedStyle', 'ResizeObserver', RESERVE_INLINE)(doc, win, () => ({ paddingLeft: '0px' }), FakeRO);
-    const want = (t: number) => layoutWall(IDS, { width: 1440, viewportWidth: 1440, viewportHeight: 900, topHeight: t }).height;
+    const want = (t: number) => layoutWall(h.ids, { width: 1440, viewportWidth: 1440, viewportHeight: 900, topHeight: t }, h.maps).height;
     // What the stylesheet makes of the box at the wall's top as it is now, with whatever the script last wrote.
     const made = () => cssHeight(written, pageProps, top, PAGE_TOP);
-    expect(made()).toBeCloseTo(want(244), 6);
+    expect(made(), h.name).toBeCloseTo(want(244), 6);
     const told = pageProps[PAGE_MIN_VAR];
+    const number = written.height;
     expect(observers).toHaveLength(1);
     const ro = observers[0]!;
     // Everything laid out before the wall, and nothing that contains it.
     expect(ro.observed).toEqual([hint, intro]);
-    // A face that was still loading when the measure ran lands, and the words above the wall take 24px less: the box
-    // follows its top in the task that landed it. A face already loaded is not watched.
+    // A face that was still loading when the measure ran lands, and the words above the wall take 24px less. A face
+    // already loaded is not watched.
     expect(watchedLoaded).toBe(false);
-    top = 220;
-    // The page is told its least height from where the page starts, so the box follows its top in the very layout that
-    // moves the top: before anything has measured again, its lower edge is where it was.
-    expect(made()).toBeCloseTo(want(220), 6);
-    expect(top + made()).toBeCloseTo(244 + want(244), 6);
-    land();
-    await Promise.resolve();
-    expect(pageProps[PAGE_MIN_VAR]).toBe(told);
-    expect(made()).toBeCloseTo(want(220), 6);
-    // Anything else above changes height: the box holds, and the observer's refit leaves the page's height as it was.
-    top = 232;
-    expect(top + made()).toBeCloseTo(244 + want(244), 6);
-    ro.cb();
-    expect(made()).toBeCloseTo(want(232), 6);
-    top = 220;
-    ro.cb();
-    expect(made()).toBeCloseTo(want(220), 6);
-    expect(want(220) - want(244)).toBeCloseTo(24, 6);
+    if (h.maps.desk.ratio === null) {
+      // In one window the box follows its top in the task that landed it. The page is told its least height from where
+      // the page starts, so the box follows its top in the very layout that moves the top: before anything has measured
+      // again, its lower edge is where it was.
+      expect(told, h.name).toBeDefined();
+      top = 220;
+      expect(made()).toBeCloseTo(want(220), 6);
+      expect(top + made()).toBeCloseTo(244 + want(244), 6);
+      land();
+      await Promise.resolve();
+      expect(pageProps[PAGE_MIN_VAR]).toBe(told);
+      expect(made()).toBeCloseTo(want(220), 6);
+      // Anything else above changes height: the box holds, and the observer's refit leaves the page's height as it was.
+      top = 232;
+      expect(top + made()).toBeCloseTo(244 + want(244), 6);
+      ro.cb();
+      expect(made()).toBeCloseTo(want(232), 6);
+      top = 220;
+      ro.cb();
+      expect(made()).toBeCloseTo(want(220), 6);
+      expect(want(220) - want(244)).toBeCloseTo(24, 6);
+    } else {
+      // A wall that scrolls has a height of its own, from its width: the top moves and the box keeps its size, through
+      // the font landing and every refit, and no page rule is ever written that could stretch it.
+      expect(told, h.name).toBeUndefined();
+      expect(parseFloat(number!), h.name).toBeCloseTo(want(244), 6);
+      expect(want(220), h.name).toBe(want(244));
+      top = 220;
+      expect(made(), h.name).toBeCloseTo(want(244), 6);
+      land();
+      await Promise.resolve();
+      expect(written.height, h.name).toBe(number);
+      top = 232;
+      ro.cb();
+      expect(written.height, h.name).toBe(number);
+      expect(pageProps[PAGE_MIN_VAR], h.name).toBeUndefined();
+    }
     // Once the engine is live the inline script stands down.
     attrs['data-lw-live'] = '';
     win.innerHeight = 700;
     top = 200;
     ro.cb();
     expect(pageProps[PAGE_MIN_VAR]).toBe(told);
+    expect(written.height, h.name).toBe(number === undefined ? '' : number);
     expect(ro.off).toBe(true);
+  }
+
+  it('follows the wall top when a web font lands or what sits above it changes height before the engine arrives, then stands down', async () => {
+    // in one window and scrolling: the synthetic Labs always, and the real one in whichever it hangs today
+    for (const h of HANGS) await lateFont(h);
   });
 
   it('does nothing in the list view or with no view chosen', () => {
@@ -436,7 +520,7 @@ describe('the framed tiles held before the engine arrives', () => {
     hasAttribute(n: string): boolean; removeAttribute(n: string): void;
   };
 
-  function hang(ids: string[], windowWidth: number, windowHeight: number, wallTop: number, wallWidth: number) {
+  function hang(ids: string[], windowWidth: number, windowHeight: number, wallTop: number, wallWidth: number, maps: WallMaps = MAPS) {
     const wall = fake('div') as FakeWall;
     const pageProps: Record<string, string> = {};
     wall.parentElement = {
@@ -451,7 +535,7 @@ describe('the framed tiles held before the engine arrives', () => {
     wall.removeAttribute = (n) => { delete wall.attrs[n]; };
     const data = { textContent: JSON.stringify(rowsFor(ids)) };
     const doc = {
-      querySelector: (q: string) => (q === '[data-lw="wall"]' ? wall : q === '[data-lw="data"]' ? data : q === HANG_SELECTOR ? hangBlock() : null),
+      querySelector: (q: string) => (q === '[data-lw="wall"]' ? wall : q === '[data-lw="data"]' ? data : q === HANG_SELECTOR ? hangBlock(maps) : null),
       createElement: (t: string) => fake(t),
       documentElement: { getAttribute: () => 'wall' },
     };
@@ -462,12 +546,12 @@ describe('the framed tiles held before the engine arrives', () => {
   }
   const px = (v: string | undefined) => parseFloat(v ?? 'NaN');
 
-  it('hangs a framed, captioned tile in the cell layoutWall gives each piece, desktop, tablet and phone, a scrollbar or not', () => {
-    for (const [ww, wh] of [[1920, 1080], [1440, 900], [1100, 800], [1099, 800], [1024, 768], [820, 1180], [768, 1024], [720, 900], [719, 900], [430, 932], [390, 844], [360, 640]] as const) {
+  it('hangs a framed, captioned tile in the cell layoutWall gives each piece, desktop, tablet and phone, a scrollbar or not, in one window or scrolling', () => {
+    for (const h of HANGS) for (const [ww, wh] of [[1920, 1080], [1440, 900], [1100, 800], [1099, 800], [1024, 768], [820, 1180], [768, 1024], [720, 900], [719, 900], [430, 932], [390, 844], [360, 640]] as const) {
       const wall = Math.min(ww, WALL_MAX);
-      const { wallHeight, tiles } = hang(IDS, ww, wh, 220, wall);
-      const L = layoutWall(IDS, { width: wall, viewportWidth: ww, viewportHeight: wh, topHeight: 220 });
-      expect(tiles, `${ww}`).toHaveLength(IDS.length);
+      const { wallHeight, tiles } = hang(h.ids, ww, wh, 220, wall, h.maps);
+      const L = layoutWall(h.ids, { width: wall, viewportWidth: ww, viewportHeight: wh, topHeight: 220 }, h.maps);
+      expect(tiles, `${ww}, ${h.name}`).toHaveLength(h.ids.length);
       expect(wallHeight(), `${ww} height`).toBeCloseTo(L.height, 6);
       for (const t of tiles) {
         const id = t.attrs[TILE_ATTR]!;
@@ -492,12 +576,12 @@ describe('the framed tiles held before the engine arrives', () => {
   });
 
   it('fades the tiles in outward from where the reveal starts, and gives each miniature its rest frame as a picture from the first paint', () => {
-    for (const [ww, wh, kind] of [[1440, 900, 'desk'], [820, 1180, 'tablet'], [390, 844, 'phone']] as const) {
+    for (const h of HANGS) for (const [ww, wh, kind] of [[1440, 900, 'desk'], [820, 1180, 'tablet'], [390, 844, 'phone']] as const) {
       const wall = Math.min(ww, WALL_MAX);
-      const { tiles } = hang(IDS, ww, wh, 220, wall);
-      const L = layoutWall(IDS, { width: wall, viewportWidth: ww, viewportHeight: wh, topHeight: 220 });
+      const { tiles } = hang(h.ids, ww, wh, 220, wall, h.maps);
+      const L = layoutWall(h.ids, { width: wall, viewportWidth: ww, viewportHeight: wh, topHeight: 220 }, h.maps);
       const steps = tiles.map((t) => Number(t.style['--i']));
-      expect([...steps].sort((a, b) => a - b), `${ww} steps`).toEqual(IDS.map((_, i) => i));
+      expect([...steps].sort((a, b) => a - b), `${ww} steps, ${h.name}`).toEqual(h.ids.map((_, i) => i));
       const at = revealStart({ cw: wall, ch: L.height, top: 220, vh: wh }, kind === 'phone');
       const want = revealSteps(L.rects, at);
       for (const t of tiles) expect(Number(t.style['--i']), `${t.attrs[TILE_ATTR]} at ${ww}`).toBe(want[t.attrs[TILE_ATTR]!]);
@@ -519,10 +603,14 @@ describe('the framed tiles held before the engine arrives', () => {
     expect(stray.style.left).toBeUndefined();
   });
 
-  it('hangs nothing for data it cannot read, and still sizes the box', () => {
-    const { wallHeight, tiles } = hang([], 1440, 900, 220, 1440);
-    expect(tiles).toHaveLength(0);
-    expect(wallHeight()).toBeCloseTo(900 - 220, 6);
+  it('hangs nothing for data it cannot read, and still sizes the box, in one window or scrolling', () => {
+    for (const h of HANGS) {
+      const { wallHeight, tiles } = hang([], 1440, 900, 220, 1440, h.maps);
+      expect(tiles, h.name).toHaveLength(0);
+      const want = layoutWall(h.ids, { width: 1440, viewportWidth: 1440, viewportHeight: 900, topHeight: 220 }, h.maps).height;
+      expect(wallHeight(), h.name).toBeCloseTo(h.maps.desk.ratio === null ? 900 - 220 : want, 6);
+      expect(wallHeight(), h.name).toBeCloseTo(want, 6);
+    }
   });
 
   it('remembers the last click, Enter or Space on a framed tile until the engine is live, then stands down', () => {
@@ -579,8 +667,10 @@ describe('the framed tiles held before the engine arrives', () => {
         seen.add(`${want.xs}/${want.sm}`);
       }
     }
-    // the sweep crosses the threshold the hang's tiles reach, so it tests something (no tile of today's hang is under XS_BELOW)
-    expect([...seen].sort()).toEqual(['false/false', 'false/true']);
+    // the sweep crosses the SM_BELOW threshold, so it tests something (whether any tile of the hang reaches XS_BELOW
+    // depends on the catalog: the classes are checked against sizeClass either way)
+    expect([...seen]).toContain('false/false');
+    expect([...seen]).toContain('false/true');
     // wall.ts keeps no thresholds of its own
     const engine = readFileSync(fileURLToPath(new URL('../src/lib/lab-wall/wall.ts', import.meta.url)), 'utf8');
     expect(engine).toMatch(/sizeClass\(/);
