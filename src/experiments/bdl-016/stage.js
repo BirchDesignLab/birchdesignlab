@@ -1,76 +1,52 @@
 /**
- * BDL-016 stage: Year of the Tides as five full-bleed prints, one control each.
- *   1. the year at St. Louis Bay: hold the sun to expose the coat; the objects on it lift and leave pale paper
- *   2. January there, a row a day: drag the sun down the strip (or tap a day) to read how far the water moves
- *   3. Eastport's January cut by the clock or by the moon: the sun slider from 24:00 to 24:50
- *   4. the 1,255-station check: hold the sun on the fix and every station's worst hour moves under 0.05 ft
- *   5. the close: copy the three commands
+ * BDL-016 stage: Year of the Tides as a sheet you print with your own light, then four screens that teach it.
+ *   1. the sheet: your light (the pointer, a sideways finger) exposes the coat where it lingers; at about 60% the wash
+ *      rises like a tide and the coat clears to Prussian blue; the words were objects lying on it, and they lift off
+ *   2. every row is one day: January, a day lifting off the print as a strip of paper with its curve and its times
+ *   3. tides keep the moon's time: the whole year, cut at 24 hours or at 24 hours 50 minutes (the moon's day)
+ *   4. every coast prints its own pattern: the seven ported coasts, each reprinted behind the shader's own front
+ *   5. the poster: the chosen coast hung on its paper
  * Every figure is computed here from the project's data with its own engine (tides.js over engine/), nothing typed in.
  */
 import { makePrint, domMask, isFlat } from './print.js';
-import { stationsOf, makeYear, grid, gridIn, terrace, january, measuredSlip, dayOf, sweepStats, MOON_DAY_H, HOUR, DAY } from './tides.js';
-import { titleCase } from './engine/src/data.js';
-import stationsJson from './engine/data/stations-7.json';
+import { makeYear, grid, dayGrid, rangeOf, terrace, january, measuredSlip, dayOf, MOON_DAY_H, DAY } from './tides.js';
+import { clockAt, yearSpan } from './engine/src/field.js';
+import { fourOf, skyAt, swatchField, toneOf, paintSwatch, ROW_MS } from './engine/src/swatch.js';
+import { palette } from './engine/src/palette.js';
 import harmonics from './engine/data/harmonics-7.json';
-import quartersJson from './engine/data/quarters-2027.json';
-import declination from './engine/data/declination-2027.json';
+import { START, coast } from './coast.js';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-const STATES = { AK: 'Alaska', TX: 'Texas', MS: 'Mississippi', ME: 'Maine' };
+const HOURS = [['Midnight', 0], ['6 am', 6], ['Noon', 12], ['6 pm', 18], ['Midnight', 24]];
+const SERIF = 'Gelasio, Georgia, serif';
 const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
 const ease = (k) => (k < 0.5 ? 2 * k * k : 1 - (-2 * k + 2) ** 2 / 2);
+const and = (xs) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
+const firstOf = (m) => Math.round((Date.UTC(2027, m, 1) - Date.UTC(2027, 0, 1)) / DAY); // day index of the 1st
 
-/** Hold to run a value from 0 to 1 (a tap or Enter runs it through); at 1 an optional after-phase runs by itself. */
-function holdRun({ ms = 3200, afterMs = 0, afterDelay = 0, onValue, onAfter = () => {}, onState = () => {} }) {
-  let v = 0, a = 0, holding = false, running = false, raf = 0, last = 0, waited = 0, after = false;
-  const state = () => onState(v <= 0 ? 'fresh' : v < 1 ? 'running' : a < 1 && afterMs ? 'after' : 'done', v);
-  const tick = (now) => {
-    const dt = last ? Math.min(64, now - last) : 16; last = now;
-    if (v < 1 && (holding || running)) { v = Math.min(1, v + dt / ms); onValue(v); if (v >= 1 && afterMs) { after = true; waited = 0; } }
-    else if (after) { waited += dt; if (waited > afterDelay) { a = Math.min(1, a + dt / afterMs); onAfter(a); if (a >= 1) after = false; } }
-    state();
-    if ((v < 1 && (holding || running)) || after) raf = requestAnimationFrame(tick); else { raf = 0; last = 0; running = false; }
-  };
-  const go = () => { if (!raf) { last = 0; raf = requestAnimationFrame(tick); } };
-  const done = () => v >= 1 && (!afterMs || a >= 1);
-  const self = {
-    get v() { return v; },
-    fresh() { cancelAnimationFrame(raf); raf = 0; v = 0; a = 0; after = false; running = false; onValue(0); onAfter(0); state(); },
-    hold() { if (done()) self.restart(); holding = true; go(); },
-    release() { holding = false; },
-    run() { if (done()) self.restart(); running = true; go(); },
-    restart: () => self.fresh(),
-  };
-  return self;
-}
-
-/** Press and hold the button to run; a quick tap, Enter or Space runs it through. */
-function holdButton(btn, run, { onHeld } = {}) {
-  let downAt = 0;
-  btn.addEventListener('pointerdown', (e) => { if (e.button > 0) return; e.preventDefault(); downAt = performance.now(); btn.setPointerCapture?.(e.pointerId); run.hold(); btn.classList.add('held'); onHeld?.(true); });
-  const up = () => { if (!downAt) return; const quick = performance.now() - downAt < 260; downAt = 0; btn.classList.remove('held'); onHeld?.(false); run.release(); if (quick) run.run(); };
-  btn.addEventListener('pointerup', up); btn.addEventListener('pointercancel', up); btn.addEventListener('lostpointercapture', up);
-  btn.addEventListener('keydown', (e) => { if ((e.key === 'Enter' || e.key === ' ') && !e.repeat) { e.preventDefault(); run.run(); } });
-  btn.addEventListener('click', (e) => e.preventDefault());
-  btn.addEventListener('contextmenu', (e) => e.preventDefault());
-}
-
-/** The burn is cut from the words' own letters: when a line's words change, cut it again (once they settle). */
-function rewordRemask(print, els, ms = 160) {
-  let t = 0;
-  const mo = new MutationObserver(() => { clearTimeout(t); t = setTimeout(() => print()?.remask(), ms); });
-  for (const el of els) if (el) mo.observe(el, { childList: true, characterData: true, subtree: true });
-}
-/** The small type on a screen (not the heads or the big figures, which carry themselves): what the burn is cut from. */
-const small = (root, sel) => () => [...root.querySelectorAll(sel)].filter((el) => el.getClientRects().length > 0);
+const years = new Map();
+// 100 days either side: the sheets bleed rows of the year before and after off their edges
+const yearOf = (id) => { if (!years.has(id)) years.set(id, makeYear(coast(id), harmonics, 2027, 100)); return years.get(id); };
 
 const objEl = (text, cls = '') => {
   const o = document.createElement('span'); o.className = `o ${cls}`.trim();
-  o.innerHTML = `<span class="g"></span><span class="s"></span>`;
+  o.innerHTML = '<span class="g"></span><span class="s"></span>';
   o.firstChild.textContent = text; o.lastChild.textContent = text;
   return o;
 };
-const moonEl = (full) => { const m = document.createElement('span'); m.className = `moon ${full ? 'f' : 'n'}`; m.dataset.shape = full ? 'ring' : 'disc'; m.innerHTML = '<i class="s"></i>'; return m; };
+
+/**
+ * Where a print's hours and days fall on its canvas: midnight at L and W - R, day 0 at T and the last day at B, the
+ * coat running off every edge (rows before and after, hours either side of midnight). Returns the pad for makePrint
+ * and the grid's shape (d0, n, h0, h1) to print.
+ */
+function sheetGeo(w, h, { L, R, T, B, days }) {
+  const X0 = -24, WB = w + 48, S = (24 * WB) / Math.max(1, w - R - L), h0 = (-(L - X0) / WB) * S, h1 = h0 + S;
+  const s = (B - T) / (days - 1), k0 = Math.ceil((T + 24) / s), k1 = Math.ceil((h + 24 - B) / s);
+  const y0 = T - k0 * s, y1 = B + (k1 + 0) * s;
+  return { L, R, T, B, s, k0, k1, h0, h1, w, h, y0, y1, d0: -k0, n: days + k0 + k1, xOf: (hr) => X0 + ((hr - h0) / S) * WB, yOf: (d) => T + d * s,
+    pad: { x: -24, y0, y1: h - y1 }, key: `${k0} ${k1} ${h0.toFixed(3)} ${h1.toFixed(3)}` };
+}
 
 export function mount() {
   const root = document.getElementById('td');
@@ -78,176 +54,248 @@ export function mount() {
   root.dataset.mounted = '1';
   const $ = (id) => document.getElementById(id);
   const narrow = () => innerWidth <= 760;
-  const stations = stationsOf(stationsJson);
-  const quarters = quartersJson.map(([ms, quarter]) => ({ ms, quarter }));
-  const station = (id) => stations.find((s) => s.id === id);
-  const Y = makeYear(station('8747437'), harmonics);
+  const C = coast(START), Y = yearOf(START);
+  const fonts = document.fonts?.ready ?? Promise.resolve();
 
-  /* ================= 1. the year ================= */
-  const hero = $('tdHero'), marks = $('tdMarks'), sun = $('tdSun');
-  const yearGrid = grid(Y, MOON_DAY_H);
-  const yLay = yearGrid.lay;
-  // months down the coat's left edge, new and full moons down the right, the key at the strip's head: all objects
-  const months = MONTHS.map((m) => { const o = objEl(m, 'mo'); marks.appendChild(o); return o; });
-  const softEls = [...hero.querySelectorAll('.soft'), sun];
-  let softAt = [], heroDev = 0;
-  const litSoft = (d) => { const front = d * 1.88 - 0.1; for (const { el, fy } of softAt) el.classList.toggle('lit', d >= 1 || front >= fy + 0.1); };
-  const key = document.createElement('span'); key.className = 'key';
-  key.append(moonEl(false), objEl('New'), moonEl(true), objEl('Full'));
-  marks.appendChild(key);
-  const moonMarks = quarters.filter((q) => q.quarter % 2 === 0).map((q) => { const m = moonEl(q.quarter === 2); m.dataset.ms = q.ms; marks.appendChild(m); return m; });
-  function placeHeroMarks({ box, w }) {
-    const n = narrow(), y = (ms) => box.y0 + (yLay.rowOf(ms) / (yLay.rows - 1)) * (box.y1 - box.y0);
-    const top = n ? 34 : 64, foot = hero.clientHeight - (n ? 76 : 84);
-    // each month on its own rows: at mid-month, or as near it as the sheet's free edge allows while still inside the
-    // month; a month with no room on the sheet, or too close to the one above, is left off rather than stacked
-    const at = (m, d) => y(Date.UTC(2027, m, d) - Y.station.tz * HOUR), gap = 1.6 * (n ? 12 : 13);
-    let prev = -Infinity;
-    months.forEach((o, m) => {
-      const a = Math.max(top, at(m, 2)), b = Math.min(foot, at(m + 1, 1) - 6), yy = clamp(at(m, 15), a, b);
-      const show = a <= b && yy - prev >= gap;
-      o.style.display = show ? '' : 'none'; o.style.top = `${yy}px`;
-      if (show) prev = yy;
-    });
-    // where each block of small type sits down the sheet: it turns cream once the developing front has passed it
+  /* ================= 1. the sheet ================= */
+  const hero = $('tdHero'), marks = $('tdMarks'), sun = $('tdSun'), heroCv = $('tdHeroCv');
+  const lbl = $('tdSunLbl'), stateLine = $('tdSunState');
+  const hourEls = HOURS.map(([t], i) => { const o = objEl(t, 'hr'); o.dataset.i = String(i); marks.appendChild(o); return o; });
+  const monthEls = MONTHS.map((m) => { const o = objEl(m, 'mo'); marks.appendChild(o); return o; });
+  const objs = [...hero.querySelectorAll('.title .o'), ...hourEls, ...monthEls];
+  const softEls = [...hero.querySelectorAll('.soft')];
+  let geo = null, rects = [], softAt = [], light = null, state = 'fresh', heroDev = 0, heroPrint = null;
+
+  function heroPad(w, h) {
+    const n = narrow();
+    const g = sheetGeo(w, h, { L: n ? 44 : Math.round(clamp(w * 0.085, 96, 150)), R: n ? 16 : 56, T: n ? 58 : 100, B: h - (n ? 64 : 78), days: 365 });
+    if (!geo || g.key !== geo.key) queueMicrotask(() => heroPrint.setField(dayGrid(Y, { d0: g.d0, n: g.n, h0: g.h0, h1: g.h1, cols: n ? 144 : 192 })));
+    if (!geo || geo.w !== w || geo.h !== h) sizeDose(w, g);
+    geo = g;
+    return g.pad;
+  }
+  function placeHero() {
+    const n = narrow(), g = geo;
+    hourEls.forEach((o, i) => { o.style.left = `${g.xOf(HOURS[i][1])}px`; o.style.top = `${g.T - (n ? 15 : 22)}px`; });
+    monthEls.forEach((o, m) => { o.style.left = `${g.L - (n ? 8 : 14)}px`; o.style.top = `${g.yOf(firstOf(m))}px`; });
     const hr = hero.getBoundingClientRect();
-    softAt = softEls.map((el) => { const r = el.getBoundingClientRect(); return { el, fy: ((r.top + r.bottom) / 2 - hr.top - box.y0) / (box.y1 - box.y0) }; });
+    rects = objs.map((el) => { const r = el.getBoundingClientRect(); return { el, s: el.querySelector('.s'), cx: r.left - hr.left + r.width / 2, cy: r.top - hr.top + r.height / 2, big: r.height > 50 }; });
+    // where each block of small type sits up the sheet: it turns cream once the rising wash has passed it
+    softAt = softEls.map((el) => { const r = el.getBoundingClientRect(), cy = (r.top + r.bottom) / 2 - hr.top; return { el, fy: 1 - (cy - g.y0) / (g.y1 - g.y0) }; });
+    swing(light?.x ?? g.w * 0.2, light?.y ?? -g.h * 0.35);
     litSoft(heroDev);
-    const sx = w - (n ? 22 : 36), place = hero.querySelector('.top span');
-    const keyY = place.getBoundingClientRect().bottom - hero.getBoundingClientRect().top + (n ? 18 : 24);
-    key.style.left = `${sx + 8}px`; key.style.top = `${keyY}px`;
-    const first = keyY + (n ? 26 : 34), last = hero.clientHeight - 64;
-    for (const m of moonMarks) {
-      const yy = y(Number(m.dataset.ms)), show = yy > first && yy < last;
-      m.style.display = show ? '' : 'none'; m.style.left = `${sx}px`; m.style.top = `${yy}px`;
+  }
+  // the letters lie on the coat and cast shadows away from the light
+  function swing(lx, ly) {
+    for (const o of rects) {
+      const dx = o.cx - lx, dy = o.cy - ly, d = Math.hypot(dx, dy) || 1, len = clamp(3 + d * 0.014, 3, o.big ? 22 : 8);
+      o.s.style.setProperty('--dx', `${((dx / d) * len).toFixed(1)}px`); o.s.style.setProperty('--dy', `${((dy / d) * len).toFixed(1)}px`); o.s.style.setProperty('--bl', `${(2 + len * 0.45).toFixed(1)}px`);
     }
   }
-  const heroMask = domMask($('tdHeroCv'), {
-    objects: () => [...hero.querySelectorAll('.title .g, .mo .g, .key .o .g'), ...marks.querySelectorAll('.moon[data-shape]')].filter((el) => el.getClientRects().length > 0),
-    burn: small(hero, '.top span, .lede, .meta, .sunwords'),
+  const litSoft = (d) => { const front = d * 1.88 - 0.1; for (const { el, fy } of softAt) el.classList.toggle('lit', d >= 1 || front >= fy + 0.1); };
+
+  const heroMask = domMask(heroCv, {
+    objects: () => [...hero.querySelectorAll('.title .g, .hr .g, .mo .g')],
+    // the cue goes once the wash starts, and its burn with it
+    burn: () => softEls.filter((el) => el.getClientRects().length > 0 && !(el.id === 'tdCue' && !exposing())),
   });
-  const heroPrint = makePrint($('tdHeroCv'), { pad: () => ({ x: -24, y: -24 }), onLayout: placeHeroMarks, mask: heroMask });
-  heroPrint.setField(yearGrid.grid);
+  heroPrint = makePrint(heroCv, { pad: heroPad, rise: 1, onLayout: placeHero, mask: heroMask });
   if (isFlat()) root.classList.add('td-flat');
 
-  const arc = sun.querySelector('.arc'), lbl = $('tdSunLbl'), stateLine = $('tdSunState'), heroCv = $('tdHeroCv');
-  let liftT = 0;
-  const heroRun = holdRun({
-    ms: 3200, afterMs: 1400, afterDelay: 650,
-    onValue: (d) => {
-      heroDev = d; heroPrint.set({ dev: d }); arc.setAttribute('stroke-dasharray', `${d} 1`); litSoft(d);
-      root.classList.toggle('exposing', d > 0);
-      if (d > 0) sun.classList.remove('fresh');
-      if (d >= 1 && !root.classList.contains('lifted')) { clearTimeout(liftT); liftT = setTimeout(() => root.classList.add('lifted'), 250); }
-      if (d < 1) { clearTimeout(liftT); root.classList.remove('lifted'); }
-    },
-    onAfter: (w) => heroPrint.set({ wash: w }),
-    onState: (s, d) => {
-      lbl.textContent = s === 'done' ? 'Hold to print a fresh sheet' : 'Hold the sun on it';
-      stateLine.textContent = s === 'fresh' ? 'Or tap once.' : s === 'running' ? `Exposing: ${(d * 3.2).toFixed(1)} s of 3.2. Let go to stop.` : s === 'after' ? 'Printed. The words lift off; the coat under them never saw the sun.' : 'Printed. Pale is high water, blue is low.';
-      heroCv.setAttribute('aria-label', `The 2027 tides at St. Louis Bay, Mississippi, one row a moon day, January at the top and December at the foot, new and full moons down the right edge. ${s === 'fresh' ? 'The sheet is still unexposed.' : s === 'running' ? 'The sheet is exposing.' : 'Printed: pale bands are high water, deep blue is low.'}`);
-    },
-  });
-  holdButton(sun, heroRun, { onHeld: (h) => root.classList.toggle('held', h) });
-  rewordRemask(() => heroPrint, [lbl, stateLine], 60);
-  // the mask is cut from the type's own boxes: cut it again once the faces have loaded
-  document.fonts?.ready.then(() => { heroPrint.relayout(); });
+  // ---- the light: a small grid of how much light has fallen where (in the sheet's box), shown by the shader ----
+  let DW = 96, DH = 60, dose = new Float32Array(DW * DH), doseB = new Uint8Array(DW * DH);
+  function sizeDose(w, g) {
+    DW = narrow() ? 56 : 96; DH = Math.round(clamp((DW * (g.y1 - g.y0)) / (w + 48), 24, 220));
+    dose = new Float32Array(DW * DH); doseB = new Uint8Array(DW * DH);
+  }
+  const RADIUS = () => (narrow() ? 46 : 74), RATE = 1.7;
+  function splat(x, y, amt) {
+    const g = geo; if (!g) return;
+    const cw = (g.w + 48) / DW, ch = (g.y1 - g.y0) / DH, sx = RADIUS() / cw, sy = RADIUS() / ch;
+    const u = (x + 24) / cw - 0.5, v = (y - g.y0) / ch - 0.5;
+    for (let j = Math.max(0, Math.floor(v - 2.4 * sy)); j <= Math.min(DH - 1, Math.ceil(v + 2.4 * sy)); j++)
+      for (let i = Math.max(0, Math.floor(u - 2.4 * sx)); i <= Math.min(DW - 1, Math.ceil(u + 2.4 * sx)); i++) {
+        const e = ((i - u) / sx) ** 2 + ((j - v) / sy) ** 2; if (e > 5.8) continue;
+        const k = j * DW + i; dose[k] = Math.min(1, dose[k] + amt * Math.exp(-e / 2));
+      }
+  }
+  function pushDose() { for (let i = 0; i < dose.length; i++) doseB[i] = Math.round(dose[i] * 255); heroPrint.setDose({ cols: DW, rows: DH, b: doseB }); }
+  // the share of the visible sheet that has seen real light
+  function coverage() {
+    const g = geo; let n = 0, lit = 0;
+    const cw = (g.w + 48) / DW, ch = (g.y1 - g.y0) / DH;
+    for (let j = 0; j < DH; j++) { const y = g.y0 + (j + 0.5) * ch; if (y < 0 || y > g.h) continue; for (let i = 0; i < DW; i++) { const x = (i + 0.5) * cw - 24; if (x < 0 || x > g.w) continue; n++; if (dose[j * DW + i] > 0.22) lit++; } }
+    return n ? lit / n : 0;
+  }
 
-  /* ================= 2. January at St. Louis Bay ================= */
-  const jan = $('tdJan'), janMarks = $('tdJanMarks'), handle = $('tdDay'), janOv = $('tdJanOv');
-  const JAN = january(Y);
-  // January prints to its own range, a row a day. Rows run on past both ends of the month and off the screen, so the
-  // print stays full bleed while Jan 1 and Jan 31 sit in full view: k0 days before, k1 after.
-  let k0 = 2, k1 = 2, jLay = null, janLo = 0, janHi = 1, janKey = '';
-  const janSpan = () => ({ start: JAN.start - k0 * DAY, end: JAN.end + k1 * DAY });
-  function janRows() { const r = gridIn(Y, 24, 128, janSpan(), JAN); jLay = r.lay; janLo = r.lo; janHi = r.hi; return terrace(r.grid); }
-  function janPad(w, h) {
-    const n = narrow(), a = n ? 70 : 84, b = h - (3.5 * 16 + (n ? 34 : 44)), s = (b - a) / 30;
-    const kk0 = Math.max(1, Math.ceil((a + 12) / s)), kk1 = Math.max(1, Math.ceil((h + 12 - b) / s));
-    if (`${kk0} ${kk1}` !== janKey) { janKey = `${kk0} ${kk1}`; k0 = kk0; k1 = kk1; if (janPrint) queueMicrotask(() => janPrint.setField(janRows())); }
-    return { x: -24, y0: a - k0 * s, y1: h - (b + k1 * s) };
+  const LINES = {
+    fresh: 'The sheet has not seen the light yet.',
+    exposing: 'Where your light lingers, the year begins to show.',
+    washing: 'Washing the sheet. The tide comes in.',
+    lifting: 'The words lift off.',
+    done: 'Printed. The words were lying on the sheet, and the paper under them never saw the light.',
+  };
+  function setState(s) {
+    const was = state; state = s; root.dataset.sheet = s;
+    lbl.textContent = s === 'done' ? 'Print a fresh sheet' : 'Print it all at once';
+    stateLine.textContent = LINES[s];
+    heroCv.setAttribute('aria-label', `A year of tides at ${C.label}, 2027, one row a day, January at the top, midnight to midnight across. ${s === 'done' ? 'Printed: pale where the tide is high, deep blue where it is low.' : 'The sheet is still the yellow green of an unexposed coat.'}`);
+    // the burn is cut from the words' own letters: cut it again once the changed words have settled
+    if (s !== was && heroPrint) { clearTimeout(remaskT); remaskT = setTimeout(() => heroPrint.remask(), 60); }
   }
-  const days = Array.from({ length: 31 }, (_, d) => dayOf(Y, d));
-  const decAt = (ms) => { const x = (ms - declination.t0) / declination.step, i = clamp(Math.floor(x), 0, declination.dec.length - 2), f = x - i; return declination.dec[i] + (declination.dec[i + 1] - declination.dec[i]) * f; };
-  // the moon's January, read off the ephemeris by local day: new and full, farthest north and south, over the equator
-  const dayIdx = (ms) => Math.floor((ms - JAN.start) / DAY);
-  const notes = new Map();
-  for (const q of quarters) { const d = dayIdx(q.ms); if (d >= 0 && d < 31 && q.quarter % 2 === 0) notes.set(d, { label: q.quarter === 0 ? 'New moon' : 'Full moon', moon: q.quarter === 2 }); }
-  let hiD = 0, loD = 0, hiV = -99, loV = 99;
-  for (let d = 0; d < 31; d++) {
-    let mx = -99, mn = 99;
-    for (let h = 0; h < 24; h += 1) { const v = decAt(JAN.start + d * DAY + h * HOUR); mx = Math.max(mx, v); mn = Math.min(mn, v); }
-    if (mx > hiV) { hiV = mx; hiD = d; } if (mn < loV) { loV = mn; loD = d; }
-    if (mx > 0 && mn < 0 && !notes.has(d)) notes.set(d, { label: 'Equator' });
-  }
-  if (!notes.has(hiD)) notes.set(hiD, { label: 'Moon north' });
-  if (!notes.has(loD)) notes.set(loD, { label: 'Moon south' });
-  const dn = days.map((_, d) => { const s = document.createElement('span'); s.className = 'dn'; s.textContent = String(d + 1); janMarks.appendChild(s); return s; });
-  const noteEls = [...notes].map(([d, n]) => {
-    const el = document.createElement('span'); el.className = 'ml'; el.textContent = n.label; janMarks.appendChild(el);
-    let m = null; if (n.label.endsWith('moon')) { m = moonEl(n.moon); janMarks.appendChild(m); }
-    return { d, el, m };
-  });
-  let jBox = null, jW = 0, jH = 0, day = 19, touchedDay = false;
-  // day d's row centre (d = 0 is Jan 1): the shader samples row r at r / (rows - 1) down the box
-  const rowY = (d) => jBox.y0 + ((d + k0) / (jLay.rows - 1)) * (jBox.y1 - jBox.y0);
-  function placeJan({ box, w, h }) {
-    jBox = box; jW = w; jH = h;
-    const n = narrow(), sx = w - (n ? 34 : 40), nx = sx - (n ? 34 : 38);
-    dn.forEach((s, d) => { s.style.left = `${nx}px`; s.style.top = `${rowY(d)}px`; });
-    for (const { d, el, m } of noteEls) {
-      el.style.left = `${nx - (n ? 30 : 36)}px`; el.style.top = `${rowY(d)}px`;
-      if (m) { m.style.left = `${sx}px`; m.style.top = `${rowY(d)}px`; }
+  let remaskT = 0;
+
+  let on = false, px = 0, py = 0, lastX = null, lastY = null, raf = 0, lastT = 0, still = 0, touched = false;
+  const exposing = () => state === 'fresh' || state === 'exposing';
+  function tick(now) {
+    const dt = lastT ? Math.min(0.05, (now - lastT) / 1000) : 0.016; lastT = now;
+    if (exposing()) {
+      const dist = lastX === null ? 0 : Math.hypot(px - lastX, py - lastY), steps = Math.max(1, Math.ceil(dist / 14));
+      for (let i = 1; i <= steps; i++) splat(lastX === null ? px : lastX + ((px - lastX) * i) / steps, lastY === null ? py : lastY + ((py - lastY) * i) / steps, (RATE * dt) / steps);
+      still = dist < 0.5 ? still + 1 : 0; lastX = px; lastY = py;
+      pushDose();
+      if (state === 'fresh') setState('exposing');
+      if (coverage() >= 0.6) { wash(); return; }
     }
+    // a light held still prints its spot through, then rests until it moves again
+    if (on && exposing() && still < 80) raf = requestAnimationFrame(tick); else { raf = 0; lastT = 0; }
+  }
+  const run = () => { if (!raf && exposing()) { lastT = 0; raf = requestAnimationFrame(tick); } };
+  const at = (e) => { const r = hero.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
+  function move(e) {
+    const p = at(e); px = p.x; py = p.y; light = p; touched = true; still = 0;
+    swing(px, py); run();
+  }
+  hero.addEventListener('pointermove', (e) => { if (e.pointerType === 'mouse' || on) { if (e.pointerType === 'mouse') on = true; move(e); } });
+  hero.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') { on = false; lastX = lastY = null; } });
+  hero.addEventListener('pointerdown', (e) => { if (e.pointerType !== 'mouse') { on = true; lastX = lastY = null; move(e); } });
+  const off = (e) => { if (e.pointerType !== 'mouse') { on = false; lastX = lastY = null; } };
+  hero.addEventListener('pointerup', off); hero.addEventListener('pointercancel', off);
+
+  // the light run across the sheet by itself (the button's path, and the keyboard's): a few passes, then the wash
+  let demoing = false;
+  function sweepBy(ms, path, amt, then) {
+    demoing = true; const t0 = performance.now(); let last = t0;
+    const step = (now) => {
+      const k = Math.min(1, (now - t0) / ms), dt = Math.min(0.05, (now - last) / 1000); last = now;
+      const a = path(Math.max(0, k - 0.012)), b = path(k);
+      for (let i = 1; i <= 4; i++) splat(a.x + ((b.x - a.x) * i) / 4, a.y + ((b.y - a.y) * i) / 4, (amt * dt) / 4);
+      pushDose(); light = b; swing(b.x, b.y);
+      if (state === 'fresh') setState('exposing');
+      if (k < 1 && exposing()) requestAnimationFrame(step); else { demoing = false; then?.(); }
+    };
+    requestAnimationFrame(step);
+  }
+  function printAll() {
+    if (demoing) return;
+    const g = geo;
+    sweepBy(1700, (k) => ({ x: g.w * (0.1 + 0.8 * (0.5 - 0.5 * Math.cos(Math.PI * 2 * 1.5 * k))), y: g.h * (0.12 + 0.76 * k) }), 7, () => wash());
+  }
+  function wash() {
+    if (!exposing()) return;
+    cancelAnimationFrame(raf); raf = 0; on = false;
+    setState('washing');
+    const t0 = performance.now(), MS = 2600;
+    const step = (now) => {
+      const k = Math.min(1, (now - t0) / MS), d = ease(k); heroDev = d;
+      heroPrint.set({ dev: d, wash: d }); litSoft(d);
+      if (k < 1) requestAnimationFrame(step); else setTimeout(lift, 420);
+    };
+    requestAnimationFrame(step);
+  }
+  // the dark objects hold a beat on the finished blue, then rise toward where the light last was, word by word
+  function lift() {
+    setState('lifting');
+    const lx = light?.x ?? geo.w * 0.2, ly = light?.y ?? -geo.h * 0.3;
+    rects.forEach((o, i) => {
+      const dx = lx - o.cx, dy = ly - o.cy, d = Math.hypot(dx, dy) || 1, k = o.big ? 46 : 18;
+      o.s.style.setProperty('--lx', `${((dx / d) * k).toFixed(1)}px`); o.s.style.setProperty('--ly', `${((dy / d) * k - (o.big ? 24 : 8)).toFixed(1)}px`);
+      o.s.style.transitionDelay = `${Math.min(i, 24) * 55}ms`;
+    });
+    root.classList.add('lifted');
+    setTimeout(() => setState('done'), 1900);
+  }
+  function fresh() {
+    dose.fill(0); pushDose(); heroDev = 0;
+    root.classList.remove('lifted'); rects.forEach((o) => { o.s.style.transitionDelay = '0ms'; });
+    heroPrint.set({ dev: 0, wash: 0 }); litSoft(0); setState('fresh');
+  }
+  sun.addEventListener('click', () => { if (state === 'done') fresh(); else if (exposing()) printAll(); });
+  setState('fresh');
+  // once, if the visitor has not moved yet: a short stroke of light by itself, so the sheet shows it answers light
+  new IntersectionObserver((es, io) => {
+    if (!es[0].isIntersecting) return; io.disconnect();
+    setTimeout(() => { if (touched || state !== 'fresh' || !geo) return; const g = geo; sweepBy(1100, (k) => ({ x: g.w * (0.56 + 0.34 * k), y: g.h * (0.34 + 0.2 * Math.sin(Math.PI * k)) }), 2.4); }, 1600);
+  }, { threshold: 0.6 }).observe(hero);
+  fonts.then(() => heroPrint.relayout());
+
+  /* ================= 2. every row is one day ================= */
+  const jan = $('tdJan'), janStage = $('tdJanStage'), janCv = $('tdJanCv'), janOv = $('tdJanOv'), janMarks = $('tdJanMarks'), handle = $('tdDay');
+  const JAN = january(Y), JR = rangeOf(Y, JAN.start, JAN.end), days = Array.from({ length: 31 }, (_, d) => dayOf(Y, d));
+  let jg = null, day = 19, janPrint = null;
+  const hl = HOURS.map(([t], i) => { const s = document.createElement('span'); s.className = 'hl'; s.dataset.i = String(i); s.textContent = t; janMarks.appendChild(s); return s; });
+  const dn = days.map((_, d) => { const s = document.createElement('span'); s.className = 'dn'; s.textContent = String(d + 1); janMarks.appendChild(s); return s; });
+  function janPad(w, h) {
+    const n = narrow(), g = sheetGeo(w, h, { L: n ? 16 : 40, R: n ? 62 : 100, T: n ? 40 : 76, B: h - (n ? 24 : 48), days: 31 });
+    if (!jg || g.key !== jg.key) queueMicrotask(() => janPrint.setField(terrace(dayGrid(Y, { d0: g.d0, n: g.n, h0: g.h0, h1: g.h1, cols: 160, norm: JR }))));
+    jg = g;
+    return g.pad;
+  }
+  function placeJan() {
+    const n = narrow(), g = jg;
+    hl.forEach((s, i) => { s.style.left = `${g.xOf(HOURS[i][1])}px`; s.style.top = `${g.T - (n ? 18 : 26)}px`; });
+    dn.forEach((s, d) => { s.style.left = `${g.xOf(24) + (n ? 8 : 12)}px`; s.style.top = `${g.yOf(d)}px`; });
     paintDay();
   }
   function paintDay() {
-    if (!jBox) return;
-    const n = narrow(), sx = jW - (n ? 34 : 40), y = rowY(day), rh = (jBox.y1 - jBox.y0) / (jLay.rows - 1);
-    const lim = jH - (3.5 * 16 + 34);
-    handle.style.left = `${sx}px`; handle.style.top = `${clamp(y, 30, lim)}px`;
+    if (!jg) return;
+    const n = narrow(), g = jg, o = days[day], t0 = JAN.start + day * DAY;
+    handle.style.left = `${g.w - (n ? 20 : 30)}px`; handle.style.top = `${g.yOf(day)}px`;
     dn.forEach((s, d) => s.classList.toggle('on', d === day));
-    // the lifted day: its row ruled off, and the water across it drawn in
-    const dpr = Math.min(1.5, devicePixelRatio || 1), W = Math.round(jW * dpr), H = Math.round(jH * dpr);
+    const dpr = Math.min(2, devicePixelRatio || 1), W = Math.round(g.w * dpr), H = Math.round(g.h * dpr);
     if (janOv.width !== W || janOv.height !== H) { janOv.width = W; janOv.height = H; }
-    const g = janOv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, jW, jH);
-    // the rules stop short of the words: a row that runs behind a block of type starts past its right edge
-    const jr = jan.getBoundingClientRect();
-    let x0 = 0; const x1 = sx - (n ? 60 : 84);
-    for (const el of jan.querySelectorAll('.head, .read, .hint')) { const r = el.getBoundingClientRect(); let right = -Infinity; for (const c of el.children) right = Math.max(right, c.getBoundingClientRect().right); if (y > r.top - jr.top - 14 && y < r.bottom - jr.top + 14) x0 = Math.max(x0, right - jr.left + 28); }
-    const y0 = y - rh / 2, y1 = y + rh / 2;
-    if (x1 - x0 > 24) { g.fillStyle = 'rgba(244,239,227,.92)'; g.fillRect(x0, y0 - 1, x1 - x0, 2); g.fillRect(x0, y1 - 1, x1 - x0, 2); }
-    const t0 = JAN.start + day * DAY, N = 200, lo = janLo, hi = janHi;
-    g.save(); g.beginPath(); g.rect(x0, 0, x1 - x0, jH); g.clip(); g.beginPath();
-    for (let i = 0; i <= N; i++) { const f = Y.s.feet(t0 + (i / N) * DAY), xx = jBox.x0 + (i / N) * (jBox.x1 - jBox.x0), yy = y1 - 3 - ((f - lo) / (hi - lo)) * (rh - 6); i ? g.lineTo(xx, yy) : g.moveTo(xx, yy); }
-    g.strokeStyle = '#ffe7a8'; g.lineWidth = 2; g.stroke(); g.restore();
-    const o = days[day], r = o.range.toFixed(1);
-    $('tdJanBig').textContent = `${r} ft`;
-    $('tdJanSub').textContent = `Jan ${day + 1}. The water rises and falls ${r} ft${o.highs === 1 ? ', in one tide' : o.highs === 2 ? ', in two small tides, as the day tide splits' : ''}.`;
-    handle.setAttribute('aria-valuenow', String(day + 1));
-    handle.setAttribute('aria-valuetext', `Jan ${day + 1}, the water rises and falls ${r} ft`);
+    const c = janOv.getContext('2d'); c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, g.w, g.h);
+    // the gap the day leaves in the print
+    const y = g.yOf(day), x0 = g.xOf(0), x1 = g.xOf(24);
+    c.fillStyle = '#071537'; c.fillRect(x0 - 6, y - g.s / 2, x1 - x0 + 12, g.s);
+    // the strip of paper, lifted a little off the sheet, its curve drawn big across it
+    const hs = clamp(g.h * 0.27, 126, 220), top = clamp(y - hs / 2 - 10, 8, g.h - hs - 8), L = x0 - 8, Wd = x1 - x0 + 16;
+    c.save(); c.shadowColor = 'rgba(2,8,24,.55)'; c.shadowBlur = 26; c.shadowOffsetY = 12; c.fillStyle = '#ece6d8'; c.fillRect(L, top, Wd, hs); c.restore();
+    const pad = { t: n ? 34 : 38, b: n ? 30 : 34 }, yv = (ft) => top + hs - pad.b - ((ft - JR.lo) / (JR.hi - JR.lo)) * (hs - pad.t - pad.b), xt = (ms) => x0 + ((ms - t0) / DAY) * (x1 - x0);
+    c.strokeStyle = 'rgba(28,42,61,.18)'; c.lineWidth = 1;
+    for (let k = 0; k <= 4; k++) { const x = x0 + ((x1 - x0) * k) / 4; c.beginPath(); c.moveTo(x, top + 8); c.lineTo(x, top + hs - 8); c.stroke(); }
+    c.beginPath();
+    for (let i = 0; i <= 240; i++) { const ms = t0 + (i / 240) * DAY, xx = xt(ms), yy = yv(Y.s.feet(ms)); i ? c.lineTo(xx, yy) : c.moveTo(xx, yy); }
+    c.lineWidth = n ? 2.5 : 3; c.strokeStyle = '#0a1e4a'; c.stroke();
+    const fs = n ? 12 : 14; c.font = `italic ${fs}px ${SERIF}`; c.fillStyle = '#1c2a3d';
+    for (const p of o.ts) {
+      const xx = xt(p.ms), yy = yv(p.ft); c.beginPath(); c.arc(xx, yy, n ? 3.5 : 4.5, 0, Math.PI * 2); c.fill();
+      const txt = `${p.high ? 'high' : 'low'} ${clockAt(p.ms, C.tz).time}`, tw = c.measureText(txt).width;
+      c.textAlign = 'left'; c.textBaseline = p.high ? 'bottom' : 'top';
+      c.fillText(txt, clamp(xx - tw / 2, L + 6, L + Wd - tw - 6), p.high ? yy - 8 : yy + 8);
+    }
+    c.font = `italic ${n ? 11 : 12}px ${SERIF}`; c.fillStyle = 'rgba(28,42,61,.7)'; c.textBaseline = 'bottom';
+    HOURS.forEach(([t, hr], k) => { c.textAlign = k === 0 ? 'left' : k === 4 ? 'right' : 'center'; c.fillText(t.toLowerCase(), x0 + ((x1 - x0) * hr) / 24 + (k === 0 ? 2 : k === 4 ? -2 : 0), top + hs - 6); });
+    const highs = o.ts.filter((p) => p.high).map((p) => clockAt(p.ms, C.tz).time), lows = o.ts.filter((p) => !p.high).map((p) => clockAt(p.ms, C.tz).time);
+    const parts = [highs.length ? `high tide at ${and(highs)}` : '', lows.length ? `low tide at ${and(lows)}` : ''].filter(Boolean);
+    $('tdJanRead').textContent = `January ${day + 1}: ${parts.join(', ')}. The sea rises and falls about ${Math.round(o.range)} feet.`;
+    handle.setAttribute('aria-valuenow', String(day + 1)); handle.setAttribute('aria-valuetext', `January ${day + 1}, ${parts.join(', ')}`);
   }
-  let janPrint = null;
-  janPrint = makePrint($('tdJanCv'), { pad: janPad, dev: 1, wash: 1, onLayout: placeJan, mask: domMask($('tdJanCv'), { burn: small(jan, '.say, .sub, .hint') }) });
-  janPrint.setField(janRows());
-  rewordRemask(() => janPrint, [$('tdJanSub')]);
-  const setDay = (d) => { d = clamp(Math.round(d), 0, 30); if (!touchedDay) { touchedDay = true; handle.classList.remove('fresh'); } if (d !== day) { day = d; paintDay(); } };
-  const dayAt = (clientY) => { const r = jan.getBoundingClientRect(), y = clientY - r.top; return ((y - jBox.y0) / (jBox.y1 - jBox.y0)) * (jLay.rows - 1) - k0; };
-  handle.classList.add('fresh');
+  janPrint = makePrint(janCv, { pad: janPad, dev: 1, wash: 1, onLayout: placeJan });
+  const setDay = (d) => { d = clamp(Math.round(d), 0, 30); if (d !== day) { day = d; paintDay(); } };
+  const dayAt = (clientY) => { const r = janStage.getBoundingClientRect(); return (clientY - r.top - jg.T) / jg.s; };
   {
-    const cv = $('tdJanCv'); let drag = false, start = null;
-    cv.addEventListener('pointerdown', (e) => {
+    let drag = false, start = null;
+    janStage.addEventListener('pointerdown', (e) => {
+      if (e.target === handle || handle.contains(e.target)) return;
       if (e.pointerType === 'touch') { start = { x: e.clientX, y: e.clientY }; return; }
-      drag = true; cv.setPointerCapture?.(e.pointerId); setDay(dayAt(e.clientY));
+      drag = true; janStage.setPointerCapture?.(e.pointerId); setDay(dayAt(e.clientY));
     });
-    cv.addEventListener('pointermove', (e) => { if (drag) setDay(dayAt(e.clientY)); });
-    cv.addEventListener('pointerup', (e) => {
-      if (start && Math.hypot(e.clientX - start.x, e.clientY - start.y) < 10) setDay(dayAt(e.clientY));
-      drag = false; start = null;
-    });
-    cv.addEventListener('pointercancel', () => { drag = false; start = null; });
+    janStage.addEventListener('pointermove', (e) => { if (drag) setDay(dayAt(e.clientY)); });
+    janStage.addEventListener('pointerup', (e) => { if (start && Math.hypot(e.clientX - start.x, e.clientY - start.y) < 10) setDay(dayAt(e.clientY)); drag = false; start = null; });
+    janStage.addEventListener('pointercancel', () => { drag = false; start = null; });
     let hdrag = false;
-    handle.addEventListener('pointerdown', (e) => { e.preventDefault(); hdrag = true; handle.setPointerCapture?.(e.pointerId); handle.focus({ preventScroll: true }); });
+    handle.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); hdrag = true; handle.setPointerCapture?.(e.pointerId); handle.focus({ preventScroll: true }); });
     handle.addEventListener('pointermove', (e) => { if (hdrag) setDay(dayAt(e.clientY)); });
     const hup = () => { hdrag = false; };
     handle.addEventListener('pointerup', hup); handle.addEventListener('pointercancel', hup); handle.addEventListener('lostpointercapture', hup);
@@ -257,133 +305,96 @@ export function mount() {
     });
   }
 
-  /* ================= 3. Eastport, cut by the clock or the moon ================= */
+  /* ================= 3. tides keep the moon's time ================= */
   const cut = $('tdCut'), range = $('tdRow'), track = $('tdTrack'), snaps = [...track.querySelectorAll('.end')];
   const big = $('tdCutBig'), sub = $('tdCutSub'), cutCv = $('tdCutCv');
-  let E = null, EJ = null, cutPrint = null, rowH = 24, pend = 0, slipT = 0;
-  const fmt = (h) => { const m = Math.round(h * 60); return `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}`; };
-  const hm = (h) => { const m = Math.round(h * 60); return `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')} min`; };
+  let cutPrint = null, rowH = 24, pend = 0, slipT = 0, shearRaf = 0, cutTouched = false;
+  const hm = (h) => { const m = Math.round(h * 60), H = Math.floor(m / 60), M = m % 60; return M ? `${H} h ${M} min` : `${H} h`; };
   function setCut(v) {
     rowH = 24 + (MOON_DAY_H - 24) * (v / 1000);
-    big.textContent = fmt(rowH);
-    const kind = v <= 0 ? 'a clock day' : v >= 1000 ? 'a moon day' : hm(rowH);
-    range.setAttribute('aria-valuetext', `${hm(rowH)}${v <= 0 ? ', a clock day' : v >= 1000 ? ', a moon day' : ''}`);
+    big.textContent = hm(rowH);
+    range.setAttribute('aria-valuetext', `${hm(rowH)} a row${v <= 0 ? ', a day by the clock' : v >= 1000 ? ', a day by the moon' : ''}`);
     snaps.forEach((b) => b.setAttribute('aria-pressed', String(Number(b.dataset.v) === v)));
     if (!cutPrint) return;
     cancelAnimationFrame(pend);
     pend = requestAnimationFrame(() => {
-      const r = grid(E, rowH, 128, EJ); cutPrint.setField(r.grid);
-      cutCv.setAttribute('aria-label', `January 2027 at Eastport, Maine, as a sun print, cut into ${r.lay.rows} rows of ${hm(rowH)}.`);
+      const r = grid(Y, rowH, narrow() ? 144 : 192); cutPrint.setField(r.grid);
+      cutCv.setAttribute('aria-label', `All of 2027 at ${C.label}, cut into ${r.lay.rows} rows of ${hm(rowH)}. Pale stripes are high tides.`);
       clearTimeout(slipT);
-      const write = () => { const s = Math.round(measuredSlip(E, r.lay)); sub.textContent = `${r.lay.rows} rows of ${kind}. ${Math.abs(s) < 5 ? 'High water holds its place.' : `High water comes about ${Math.abs(s)} min ${s > 0 ? 'later' : 'earlier'} every row.`}`; };
-      slipT = setTimeout(write, 90);
+      slipT = setTimeout(() => {
+        const s = Math.round(measuredSlip(Y, r.lay));
+        sub.textContent = v >= 1000 ? 'A day by the moon. High tide comes back at the same moment every row, so the stripes stand up.'
+          : Math.abs(s) < 5 ? 'High tide comes back at about the same moment every row.'
+          : `${v <= 0 ? 'A day by the clock. ' : ''}High tide comes about ${Math.abs(s)} minutes ${s > 0 ? 'later' : 'earlier'} every row, so the stripes slant.`;
+      }, 90);
     });
   }
-  function startCut() {
-    if (cutPrint) return;
-    E = makeYear(station('8410140'), harmonics); EJ = january(E);
-    cutPrint = makePrint(cutCv, { pad: () => ({ x: -24, y: -12 }), dev: 1, wash: 1, mask: domMask(cutCv, { burn: small(cut, '.say, .sub') }) });
-    setCut(Number(range.value));
-  }
-  rewordRemask(() => cutPrint, [sub]);
-  range.addEventListener('input', () => { track.classList.add('touched'); setCut(Number(range.value)); });
-  // a finger that lands on the rail and then scrolls the page: the browser takes the gesture (pointercancel), so put the
-  // value back where it was before the touch moved it
+  function startCut() { if (cutPrint) return; cutPrint = makePrint(cutCv, { pad: () => ({ x: -24, y: -12 }), dev: 1, wash: 1 }); setCut(Number(range.value)); }
+  const stopShear = () => { cancelAnimationFrame(shearRaf); shearRaf = 0; };
+  range.addEventListener('input', () => {
+    cutTouched = true; stopShear();
+    let v = Number(range.value);
+    if (v > lastV && v >= 960 && v < 1000) { v = 1000; range.value = '1000'; } // a soft detent at the moon's day, on the way up
+    lastV = v; setCut(v);
+  });
+  let lastV = 0;
   let v0 = null;
-  range.addEventListener('pointerdown', (e) => { if (e.pointerType === 'touch') v0 = Number(range.value); });
+  range.addEventListener('pointerdown', (e) => { cutTouched = true; stopShear(); if (e.pointerType === 'touch') v0 = Number(range.value); });
   range.addEventListener('pointerup', () => { v0 = null; });
   range.addEventListener('pointercancel', () => { if (v0 !== null) { range.value = String(v0); setCut(v0); v0 = null; } });
-  let tw = 0;
-  snaps.forEach((b) => b.addEventListener('click', () => {
-    track.classList.add('touched'); cancelAnimationFrame(tw);
-    const from = Number(range.value), to = Number(b.dataset.v), t0 = performance.now();
-    const step = (now) => { const k = Math.min(1, (now - t0) / 900), v = Math.round(from + (to - from) * ease(k)); range.value = String(v); setCut(k < 1 ? v : to); if (k < 1) tw = requestAnimationFrame(step); };
-    tw = requestAnimationFrame(step);
-  }));
+  function tweenTo(to, ms) {
+    stopShear(); const from = Number(range.value), t0 = performance.now();
+    const step = (now) => { const k = Math.min(1, (now - t0) / ms), v = k < 1 ? Math.round((from + (to - from) * ease(k)) / 10) * 10 : to; range.value = String(v); lastV = v; setCut(v); if (k < 1) shearRaf = requestAnimationFrame(step); else shearRaf = 0; };
+    shearRaf = requestAnimationFrame(step);
+  }
+  snaps.forEach((b) => b.addEventListener('click', () => { cutTouched = true; tweenTo(Number(b.dataset.v), 1100); }));
+  // once, the first time the year is in view: the cut moves from the clock's day to the moon's by itself
+  new IntersectionObserver((es, io) => { if (!es[0].isIntersecting) return; io.disconnect(); startCut(); setTimeout(() => { if (!cutTouched) tweenTo(1000, 2800); }, 700); }, { threshold: 0.55 }).observe($('tdCutStage'));
   setCut(0);
 
-  /* ================= 4. the check ================= */
-  const sweep = $('tdSweep'), axis = $('tdAxis'), fix = $('tdFix'), sweepCv = $('tdSweepCv');
-  const LO = Math.log10(0.001), HI = Math.log10(2);
-  let SW = null, sweepPrint = null, mixB = 1, specks = null, band = null, fixed = false;
-  const rnd = (i) => { let s = ((i + 1) * 2654435761) >>> 0; s ^= s << 13; s >>>= 0; s ^= s >>> 17; s ^= s << 5; return (s >>> 0) / 4294967296; };
-  function xOf(ft, b) { return b.x0 + ((Math.log10(Math.max(ft, 0.0005)) - LO) / (HI - LO)) * (b.x1 - b.x0); }
-  function layoutSweep({ w, h }) {
-    const n = narrow(), cs = getComputedStyle(sweep.querySelector('.lay'));
-    const r0 = sweep.getBoundingClientRect(), rel = (el) => { const r = el.getBoundingClientRect(); return { top: r.top - r0.top, bottom: r.bottom - r0.top }; };
-    const headB = Math.max(rel(sweep.querySelector('.head')).bottom, rel(sweep.querySelector('.read')).bottom);
-    const footT = rel(sweep.querySelector('.foot')).top;
-    const axisY = footT - (n ? 44 : 50);
-    band = { x0: parseFloat(cs.paddingLeft) + (n ? 30 : 6), x1: w - parseFloat(cs.paddingRight) - (n ? 18 : 6), y0: headB + (n ? 34 : 44), y1: axisY - 18, w, h };
-    axis.innerHTML = '';
-    for (const t of [0.001, 0.01, 0.1, 1]) { const s = document.createElement('span'); s.className = 'tick'; s.textContent = `${t} ft`; s.style.left = `${xOf(t, band)}px`; s.style.top = `${axisY}px`; axis.appendChild(s); }
-    const rule = document.createElement('span'); rule.className = 'rule'; rule.style.left = `${xOf(0.05, band)}px`; rule.style.top = `${band.y0 - 22}px`; rule.style.height = `${band.y1 - band.y0 + 30}px`;
-    rule.innerHTML = '<span>0.05 ft</span>'; axis.appendChild(rule);
-    const cap = document.createElement('span'); cap.className = 'axcap'; cap.textContent = n ? 'Worst hour, log scale' : 'Worst hour at each station, log scale'; cap.style.left = `${band.x1}px`; cap.style.top = `${axisY + 22}px`; axis.appendChild(cap);
-    stamp();
+  /* ================= 4. every coast prints its own pattern ================= */
+  const coCv = $('tdCoCv'), coList = $('tdCoasts'), coButtons = [...coList.querySelectorAll('button[data-id]')];
+  let chosen = START, coPrint = null;
+  // printed in moon days, as the tool prints them, so each coast's tides stand in its own pattern
+  const yearGrid = (id) => grid(yearOf(id), MOON_DAY_H, narrow() ? 144 : 192).grid;
+  function startCoasts() {
+    if (coPrint) return;
+    coPrint = makePrint(coCv, { pad: () => ({ x: -24, y: -12 }), dev: 1, wash: 1 });
+    coPrint.setField(yearGrid(chosen));
+    const tone = toneOf(palette());
+    coButtons.forEach((b, i) => {
+      const cv = b.querySelector('canvas'), r = cv.getBoundingClientRect(), d = Math.min(2, devicePixelRatio || 1), w = Math.max(2, Math.round(r.width * d)), h = Math.max(2, Math.round(r.height * d));
+      const c = coast(b.dataset.id), four = fourOf(harmonics.names, harmonics.stations[c.id]); if (!four) return;
+      const t0 = yearSpan(c, 2027).start, rows = 28, cols = 40;
+      const px = paintSwatch(swatchField(four, skyAt(t0 + 14 * ROW_MS), t0, rows, cols), rows, cols, w, h, tone, i + 1, d);
+      cv.width = w; cv.height = h; cv.getContext('2d').putImageData(new ImageData(px, w, h), 0, 0);
+    });
   }
-  // the specks go into the print's own field, so the shader prints each station as a pale spot of unexposed paper
-  function stamp() {
-    if (!sweepPrint || !band || !SW) return;
-    const cell = narrow() ? 2 : 2.5, cols = Math.max(96, Math.round(band.w / cell)), rows = Math.max(96, Math.round(band.h / cell));
-    const f = new Float32Array(cols * rows), b = new Uint8Array(cols * rows);
-    const bx = sweepPrint.st.box, sx = (x) => ((x - bx.x0) / (bx.x1 - bx.x0)) * (cols - 1), sy = (y) => ((y - bx.y0) / (bx.y1 - bx.y0)) * (rows - 1);
-    const sig = narrow() ? 0.8 : 1.15, R = 3, k2 = 1 / (2 * sig * sig), amp = narrow() ? 0.34 : 0.72;
-    let worst = 0, over = 0;
-    for (let i = 0; i < specks.length; i++) {
-      const [a, bf, j] = specks[i], v = 10 ** (Math.log10(a) + (Math.log10(bf) - Math.log10(a)) * mixB);
-      if (v > worst) worst = v; if (v > 0.05) over++;
-      const cx = sx(xOf(v, band)), cy = sy(band.y0 + j * (band.y1 - band.y0));
-      const ix = Math.round(cx), iy = Math.round(cy);
-      for (let y = iy - R; y <= iy + R; y++) for (let x = ix - R; x <= ix + R; x++) {
-        if (x < 0 || y < 0 || x >= cols || y >= rows) continue;
-        const d2 = (x - cx) ** 2 + (y - cy) ** 2; f[y * cols + x] += amp * Math.exp(-d2 * k2);
-      }
-    }
-    for (let i = 0; i < f.length; i++) { f[i] = Math.min(1, f[i]); b[i] = Math.round(f[i] * 255); }
-    sweepPrint.setField({ cols, rows, b, f });
-    $('tdSweepBig').textContent = `${worst >= 0.1 ? worst.toFixed(2) : worst.toFixed(3)} ft`;
-    const st = SW.stats, sub2 = $('tdSweepSub');
-    const name = (r) => `${titleCase(r[1])}, ${STATES[r[2]] || r[2]}`;
-    if (mixB >= 1) sub2.textContent = `Before the fix. Worst: ${name(st.before.worst)}. ${st.before.over.toLocaleString('en-US')} stations off by more than 0.05 ft.`;
-    else if (mixB <= 0) sub2.textContent = `After the fix. Worst: ${name(st.after.worst)}. Every station within 0.05 ft; the middle one, ${st.after.median} ft.`;
-    else sub2.textContent = `Applying the fix: ${over.toLocaleString('en-US')} stations still past 0.05 ft.`;
-    sweepCv.setAttribute('aria-label', `1,255 tide stations as pale specks, placed by their worst hourly difference from NOAA's predictions for 2027, on a log scale. ${mixB >= 1 ? 'Before the fix.' : mixB <= 0 ? 'After the fix.' : 'Applying the fix.'}`);
+  function choose(id) {
+    if (id === chosen) return;
+    chosen = id; const c = coast(id);
+    coButtons.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.id === id)));
+    coPrint?.reprint(yearGrid(id), 1600);
+    coCv.setAttribute('aria-label', `All of 2027 at ${c.label}, one row a moon day: ${c.kind}.`);
+    $('tdCoNow').textContent = `Now printing ${c.label}: ${c.kind}.`;
+    setPoster(id);
   }
-  async function startSweep() {
-    if (sweepPrint) return;
-    const j = (await import('./engine/data/sweep-2027.json')).default;
-    SW = { stats: sweepStats(j) };
-    // each station a fixed height in the band, scattered about its middle (Box-Muller on a seeded hash); the file rounds
-    // to 0.001 ft, so each value is spread within its rounding (half a thousandth either way), or equal values stack in lines
-    specks = j.rows.filter((r) => r[4] != null).map((r, i) => { const g = Math.sqrt(-2 * Math.log(1 - rnd(i))) * Math.cos(2 * Math.PI * rnd(i + 5000)); const j = (rnd(i + 7919) - 0.5) * 0.001; return [Math.max(0.0006, r[3] + j), Math.max(0.0006, r[4] + j), clamp(0.5 + 0.2 * g, 0.03, 0.97)]; });
-    sweepPrint = makePrint(sweepCv, { pad: () => ({ x: -24, y: -12 }), dev: 1, wash: 1, onLayout: layoutSweep, mask: domMask(sweepCv, { burn: small(sweep, '.say, .sub, .sunwords') }) });
-    sweepPrint.relayout();
-  }
-  const fixArc = fix.querySelector('.arc'), fixLbl = $('tdFixLbl'), fixState = $('tdFixState');
-  const fixRun = holdRun({
-    ms: 2400,
-    onValue: (k) => { if (!SW) return; mixB = fixed ? k : 1 - k; fixArc.setAttribute('stroke-dasharray', `${k} 1`); if (k > 0) fix.classList.remove('fresh'); stamp(); },
-    onState: (s) => {
-      if (s === 'done') { fixed = mixB <= 0; }
-      fixLbl.textContent = s === 'done' ? (fixed ? 'Hold to take the fix away' : 'Hold the sun on the fix') : s === 'running' ? (fixed ? 'Taking the fix away' : 'Applying the fix') : (fixed ? 'Hold to take the fix away' : 'Hold the sun on the fix');
-      fixState.textContent = s === 'running' ? 'Let go to stop.' : s === 'done' ? (fixed ? 'Every station within 0.05 ft of NOAA.' : 'Before the fix again.') : 'Or tap once.';
-    },
-  });
-  // a finished run starts over from where it stands: the next hold runs the other way
-  fixRun.restart = () => { fixArc.setAttribute('stroke-dasharray', '0 1'); fixRun.fresh(); };
-  const fresh0 = fixRun.fresh;
-  fixRun.fresh = () => { const was = mixB; fresh0(); mixB = was; stamp(); };
-  holdButton(fix, fixRun);
-  rewordRemask(() => sweepPrint, [$('tdSweepSub'), fixLbl, fixState]);
+  coButtons.forEach((b) => b.addEventListener('click', () => choose(b.dataset.id)));
 
-  /* ================= 5. the close ================= */
-  const close = $('tdClose');
-  let closePrint = null;
-  function startClose() {
-    if (closePrint) return;
-    closePrint = makePrint($('tdCloseCv'), { pad: () => ({ x: -24, y: -24 }), dev: 1, wash: 1, mask: domMask($('tdCloseCv'), { burn: small(close, '.say, .sub, pre, .then, .gh, .credit') }) });
-    closePrint.setField(grid(Y, 24).grid);
+  /* ================= 5. the poster ================= */
+  const poCv = $('tdPoCv'); let poPrint = null;
+  const PX0 = 0.1333, PX1 = 0.8667, PY0 = 0.1083, PY1 = 0.7667; // the print's box on the 18 x 24 in sheet (the app's print.js)
+  function startPoster() {
+    if (poPrint) return;
+    poPrint = makePrint(poCv, { pad: (w, h) => ({ x0: w * PX0, x1: w * (1 - PX1), y0: h * PY0, y1: h * (1 - PY1) }), dev: 1, wash: 1, halo: 0 });
+    poPrint.setField(grid(yearOf(chosen), MOON_DAY_H, 192).grid);
+  }
+  function setPoster(id) {
+    const c = coast(id);
+    $('tdPoName').textContent = c.label;
+    $('tdPoKind').textContent = `${c.kind[0].toUpperCase()}${c.kind.slice(1)}. Predicted tides through 2027, printed as a sun print. Pale is high water, deep blue is low.`;
+    poCv.setAttribute('aria-label', `The poster: all of 2027 at ${c.label} as a sun print on its paper, the brushed edge of the coat showing.`);
+    if (poPrint) poPrint.reprint(grid(yearOf(id), MOON_DAY_H, 192).grid, 1400);
   }
   const copy = $('tdCopy');
   copy.addEventListener('click', async () => {
@@ -393,10 +404,11 @@ export function mount() {
     reset();
   });
 
-  // compute each screen's year when it nears the view, not all at load
+  // each screen's year is computed when it nears the view, not all at load
   const near = new IntersectionObserver((es) => {
-    for (const e of es) if (e.isIntersecting) { if (e.target === cut) startCut(); if (e.target === sweep) startSweep(); if (e.target === close) startClose(); near.unobserve(e.target); }
-  }, { rootMargin: '120% 0px' });
-  [cut, sweep, close].forEach((el) => near.observe(el));
-  document.fonts?.ready.then(() => { for (const p of [janPrint, cutPrint, sweepPrint, closePrint]) p?.relayout(); });
+    for (const e of es) if (e.isIntersecting) { if (e.target === cut) startCut(); if (e.target.id === 'tdCoasts-sec') startCoasts(); if (e.target.id === 'tdPoster') startPoster(); near.unobserve(e.target); }
+  }, { rootMargin: '100% 0px' });
+  [cut, $('tdCoasts-sec'), $('tdPoster')].forEach((el) => near.observe(el));
+  fonts.then(() => { for (const p of [janPrint, cutPrint, coPrint, poPrint]) p?.relayout(); paintDay(); });
+  void jan;
 }

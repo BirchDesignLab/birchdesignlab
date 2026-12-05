@@ -8,9 +8,13 @@
  * scripts/scratch/bdl-016/mockups/engine/. Re-run it when the project's engine or data changes, then review the diff:
  * everything under the output folder is overwritten.
  *
- * Copies, unchanged: app/src/{field,data,palette,sunprint,swatch}.js and app/vendor/tide-predictor.js (MIT).
+ * Copies, unchanged: app/src/{field,data,palette,sunprint,swatch}.js and app/vendor/tide-predictor.js (MIT), and the
+ * page's serif, Gelasio (app/vendor/fonts/gelasio, roman and italic, with its OFL licence) into fonts/.
  * Writes, derived:
- *   photogram.js           the print shader from app/src/sunprint.js (its FRAG, unchanged) with one addition, a
+ *   photogram.js           the print shader from app/src/sunprint.js (its FRAG) with two additions. The light: a dose
+ *                          texture (uD) of where the visitor's light has fallen, which darkens the unwashed coat to the
+ *                          grey olive of exposed cyanotype; and uRise, which turns the developing front round so the wash
+ *                          rises from the foot of the sheet like a tide (one line of the FRAG changes for it). And a
  *                          photogram mask: R, objects that shade the coat (it stays unexposed, then washes to paper);
  *                          G, the same shapes blurred, a thin deep keyline round them after the wash; B, a burn cut from
  *                          the small type's own letters, printed deeper right round them so they read over pale water.
@@ -35,9 +39,10 @@ const SEVEN = [
   ['1612340', 'Honolulu, Hawaii'], ['9447130', 'Seattle, Washington'], ['8724580', 'Key West, Florida'], ['9414290', 'San Francisco, California'],
 ];
 
-const FILES = ['app/src/field.js', 'app/src/data.js', 'app/src/palette.js', 'app/src/sunprint.js', 'app/src/swatch.js', 'app/vendor/tide-predictor.js'];
+const FILES = ['app/src/field.js', 'app/src/data.js', 'app/src/palette.js', 'app/src/sunprint.js', 'app/src/swatch.js', 'app/vendor/tide-predictor.js',
+  'app/vendor/fonts/gelasio/gelasio-latin-400.woff2', 'app/vendor/fonts/gelasio/gelasio-latin-400-italic.woff2', 'app/vendor/fonts/gelasio/OFL.txt'];
 for (const f of FILES) {
-  const to = join(OUT, f.replace(/^app\//, ''));
+  const to = join(OUT, f.replace(/^app\//, '').replace(/^vendor\/fonts\/gelasio\//, 'fonts/'));
   await mkdir(dirname(to), { recursive: true });
   await copyFile(join(SRC, f), to);
   console.log('copied', f);
@@ -51,14 +56,23 @@ if (fragAt < 0 || fragEnd < 0) throw new Error('sunprint.js: FRAG not found; the
 let frag = sp.slice(fragAt, fragEnd + 3);
 const UNI = 'uniform float uDev, uMix, uScale;';
 const END = '  gl_FragColor = vec4(col, 1.);';
-if (!frag.includes(UNI) || !frag.includes(END)) throw new Error('sunprint.js: FRAG changed shape; the port needs updating');
+const FY = 'float fy = uv.y + ';
+if (!frag.includes(UNI) || !frag.includes(END) || !frag.includes(FY)) throw new Error('sunprint.js: FRAG changed shape; the port needs updating');
 frag = frag
   .replace('const FRAG = (precision) =>', 'export const FRAG = (precision) =>')
-  .replace(UNI, `${UNI}\nuniform sampler2D uM; uniform float uWash, uHalo, uBurn;`)
+  .replace(UNI, `${UNI}\nuniform sampler2D uM, uD; uniform float uWash, uHalo, uBurn, uRise;`)
+  // uRise 1: the front runs from the foot of the sheet up (the wash coming in like a tide); 0: the project's own, top down
+  .replace(FY, 'float fy = mix(uv.y, 1. - uv.y, uRise) + ')
   .replace(END, `  // ---- BDL-016 photogram (added by scripts/lab/port-tides.mjs) ----
   // R: an object lies here, so the coat never sees the sun; the wash (uWash) rinses that coat to bare paper.
   // G: the same shapes blurred, a thin deep keyline round each after the wash, so pale type holds on pale water.
   // B: a burn, the small type's own letters drawn thick and blurred a few px: the print goes deeper right round them.
+  // D: the visitor's light so far. Where it has fallen on the coat that is not yet washed, the coat darkens to the grey
+  // olive of exposed cyanotype, deepest where the water is low, so the year shows faintly before the wash turns it blue.
+  // Round the small type (the burn channel) it stays clear, so dark words never sit on dark coat before the wash.
+  float dose = texture2D(uD, uv).r * (1. - smoothstep(0., .22, p)) * (1. - clamp(texture2D(uM, gl_FragCoord.xy / uRes).b * 1.6, 0., 1.));
+  vec3 latent = mix(paper, vec3(.34, .37, .29) * (.92 + .1 * grain), k);
+  col = mix(col, latent, dose * (.22 + .72 * (1. - smoothstep(.12, .95, t))));
   vec4 m = texture2D(uM, gl_FragCoord.xy / uRes);
   float shade = m.r * cover;
   col = mix(col, mix(coat, paper, uWash), shade);

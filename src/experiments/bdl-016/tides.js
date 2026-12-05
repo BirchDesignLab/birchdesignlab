@@ -13,12 +13,12 @@ export const stationsOf = (j) => j.stations.map(([id, name, state, lat, lng, tz,
 
 /**
  * One station's year, as the app computes it: hourly values from NOAA's harmonic constants (the engine's computeHourly),
- * from a few days before the year in local standard time to a few days past it, so rows that bleed off a print's edge
- * still have water under them.
+ * from padDays before the year in local standard time to padDays past it, so rows that bleed off a print's edge still
+ * have water under them (the opening sheet runs whole weeks past both ends).
  */
-export function makeYear(station, harmonics, yr = 2027) {
+export function makeYear(station, harmonics, yr = 2027, padDays = 4) {
   const packed = harmonics.stations[station.id];
-  const span = yearSpan(station, yr), t0 = Math.floor(span.start / DAY) * DAY - 4 * DAY, days = span.days + 10;
+  const span = yearSpan(station, yr), t0 = Math.floor(span.start / DAY) * DAY - padDays * DAY, days = span.days + 2 * padDays + 2;
   const s = series(station, t0, computeHourly(harmonics.names, packed, t0, days), harmonics.fetched, 'computed');
   const four = fourOf(harmonics.names, packed);
   return { station, span, s, constituents: (packed.length - 1) / 3, kind: four ? tideKind(formFactor(four)) : '', fetched: harmonics.fetched };
@@ -58,6 +58,31 @@ export function terrace(g, R = 8, edge = 0.2) {
     for (let c = 0; c < cols; c++) { const v = g.f[i * cols + c] * (1 - t) + g.f[(i + 1) * cols + c] * t, k = j * cols + c; f[k] = v; b[k] = Math.round(v * 255); }
   }
   return { cols, rows, f, b };
+}
+
+/**
+ * Rows of whole calendar days (local standard time, the clock days of the project's field.js), row r being day d0 + r
+ * (day 0 is Jan 1; negative days run into the year before), each row running from h0 to h1 hours of its day. h0 may be
+ * below 0 and h1 above 24, so a print can bleed off its canvas while midnight sits exactly where its hour scale says.
+ * Levels are the series' own (the place printed to its own range, as the app prints it) unless norm { lo, hi } is given.
+ */
+export function dayGrid(Y, { d0 = 0, n = 365, h0 = 0, h1 = 24, cols = 192, norm = null } = {}) {
+  const f = new Float32Array(n * cols), b = new Uint8Array(n * cols), k = norm ? 1 / (norm.hi - norm.lo || 1) : 0;
+  for (let r = 0; r < n; r++) {
+    const t0 = Y.span.start + (d0 + r) * DAY;
+    for (let c = 0; c < cols; c++) {
+      const t = t0 + (h0 + ((h1 - h0) * c) / (cols - 1)) * HOUR, raw = norm ? (Y.s.feet(t) - norm.lo) * k : Y.s.level(t);
+      const v = Math.min(1, Math.max(0, raw)), i = r * cols + c; f[i] = v; b[i] = Math.round(v * 255);
+    }
+  }
+  return { cols, rows: n, f, b };
+}
+
+/** The lowest and highest water over a stretch of time (sampled every 10 minutes). */
+export function rangeOf(Y, start, end) {
+  let lo = Infinity, hi = -Infinity;
+  for (let t = start; t <= end; t += 10 * 60e3) { const v = Y.s.feet(t); if (v < lo) lo = v; if (v > hi) hi = v; }
+  return { lo, hi };
 }
 
 /** January, in local standard time: the span the January and cut screens print. */

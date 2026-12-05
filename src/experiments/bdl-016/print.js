@@ -5,11 +5,16 @@
  * nothing drawn unless asked (no loops), a print that is off screen only marks itself dirty, the pixel ratio capped at
  * 1.5, and a lost context rebuilds itself and redraws. Without WebGL each print falls back to the project's own 2D
  * print (engine/src/sunprint.js makeSunPrint), which has no mask: the page then sets its type in plain cream.
+ *
+ * A print may also carry the visitor's light (setDose: a small grid of how much light has fallen where, which the shader
+ * shows as the grey olive of exposed coat), a wash that rises from the foot (rise: 1), and a reprint: a new field that
+ * takes over down the sheet behind the shader's own changeover front (uMix), the old one ahead of it.
  */
 import { VERT, FRAG } from './engine/photogram.js';
 
 const DPR_CAP = 1.5, MAX_PX = 4.6e6;
 const FLAT = { cols: 1, rows: 1, b: new Uint8Array([128]) };
+const DARK = { cols: 1, rows: 1, b: new Uint8Array([0]) };
 const prints = new Set();
 let G = null; // { gl, canvas, prog, U, ok }
 let flat = false;
@@ -36,8 +41,8 @@ function compile(g) {
     gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
     const loc = gl.getAttribLocation(prog, 'p'); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
-    const U = {}; for (const n of ['uRes', 'uGrid', 'uGrid0', 'uBox', 'uDev', 'uMix', 'uScale', 'uWash', 'uHalo', 'uBurn']) U[n] = gl.getUniformLocation(prog, n);
-    gl.uniform1i(gl.getUniformLocation(prog, 'uH'), 0); gl.uniform1i(gl.getUniformLocation(prog, 'uH0'), 1); gl.uniform1i(gl.getUniformLocation(prog, 'uM'), 2);
+    const U = {}; for (const n of ['uRes', 'uGrid', 'uGrid0', 'uBox', 'uDev', 'uMix', 'uScale', 'uWash', 'uHalo', 'uBurn', 'uRise']) U[n] = gl.getUniformLocation(prog, n);
+    gl.uniform1i(gl.getUniformLocation(prog, 'uH'), 0); gl.uniform1i(gl.getUniformLocation(prog, 'uH0'), 1); gl.uniform1i(gl.getUniformLocation(prog, 'uM'), 2); gl.uniform1i(gl.getUniformLocation(prog, 'uD'), 3);
     Object.assign(g, { prog, U, ok: true });
     return true;
   } catch (err) {
@@ -63,9 +68,9 @@ const tex = (gl) => { const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D
  * A print on a visible canvas. pad(w, h): CSS px from the canvas edge to the sheet's box (negative runs the coat off
  * the canvas: full bleed). onLayout({ box, w, h }) after every layout; mask(W, H, dpr) returns the mask canvas (or null).
  */
-export function makePrint(canvas, { pad = () => ({ x: -24, y: -12 }), dev = 0, wash = 0, halo = 1, burn = 1, onLayout, mask } = {}) {
-  const st = { dev, wash, halo, burn, grid: FLAT, box: null, w: 0, h: 0, dpr: 1, W: 0, H: 0, maskCv: null, visible: true, dirty: true, laid: false };
-  let ctx = null, fb = null, tH = null, tM = null;
+export function makePrint(canvas, { pad = () => ({ x: -24, y: -12 }), dev = 0, wash = 0, halo = 1, burn = 1, rise = 0, onLayout, mask } = {}) {
+  const st = { dev, wash, halo, burn, rise, mix: 1, grid: FLAT, grid0: null, dose: DARK, box: null, w: 0, h: 0, dpr: 1, W: 0, H: 0, maskCv: null, visible: true, dirty: true, laid: false };
+  let ctx = null, fb = null, tH = null, tH0 = null, tM = null, tD = null, mixRaf = 0;
 
   function layout() {
     const r = canvas.getBoundingClientRect(), w = Math.max(1, r.width), h = Math.max(1, r.height);
@@ -95,9 +100,14 @@ export function makePrint(canvas, { pad = () => ({ x: -24, y: -12 }), dev = 0, w
     const gl = G.gl; gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, tH);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.LUMINANCE, st.grid.cols, st.grid.rows, 0, gl.LUMINANCE, gl.UNSIGNED_BYTE, st.grid.b);
   }
+  function uploadDose() {
+    if (flat || !G?.ok || !tD) return;
+    const gl = G.gl, d = st.dose; gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, tD);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.LUMINANCE, d.cols, d.rows, 0, gl.LUMINANCE, gl.UNSIGNED_BYTE, d.b);
+  }
   function textures() {
-    const gl = G.gl; tH = tex(gl); tM = tex(gl);
-    uploadField(); uploadMask();
+    const gl = G.gl; tH = tex(gl); tM = tex(gl); tD = tex(gl); tH0 = null; st.grid0 = null; st.mix = 1;
+    uploadField(); uploadMask(); uploadDose();
   }
 
   async function startFlat() {
@@ -118,13 +128,15 @@ export function makePrint(canvas, { pad = () => ({ x: -24, y: -12 }), dev = 0, w
     if (gc.width < W || gc.height < H) { gc.width = Math.max(gc.width, W); gc.height = Math.max(gc.height, H); }
     gl.useProgram(G.prog);
     gl.viewport(0, 0, W, H);
+    const old = tH0 && st.grid0 && st.mix < 1;
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, tH);
-    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, tH);
+    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, old ? tH0 : tH);
     gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, tM);
-    const U = G.U;
-    gl.uniform2f(U.uRes, W, H); gl.uniform2f(U.uGrid, st.grid.cols, st.grid.rows); gl.uniform2f(U.uGrid0, st.grid.cols, st.grid.rows);
-    gl.uniform4f(U.uBox, b.x0 * d, b.y0 * d, b.x1 * d, b.y1 * d); gl.uniform1f(U.uDev, st.dev); gl.uniform1f(U.uMix, 1); gl.uniform1f(U.uScale, 1.5 / d);
-    gl.uniform1f(U.uWash, st.wash); gl.uniform1f(U.uHalo, st.halo); gl.uniform1f(U.uBurn, st.burn);
+    gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, tD);
+    const U = G.U, g0 = old ? st.grid0 : st.grid;
+    gl.uniform2f(U.uRes, W, H); gl.uniform2f(U.uGrid, st.grid.cols, st.grid.rows); gl.uniform2f(U.uGrid0, g0.cols, g0.rows);
+    gl.uniform4f(U.uBox, b.x0 * d, b.y0 * d, b.x1 * d, b.y1 * d); gl.uniform1f(U.uDev, st.dev); gl.uniform1f(U.uMix, old ? st.mix : 1); gl.uniform1f(U.uScale, 1.5 / d);
+    gl.uniform1f(U.uWash, st.wash); gl.uniform1f(U.uHalo, st.halo); gl.uniform1f(U.uBurn, st.burn); gl.uniform1f(U.uRise, st.rise);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     if (!ctx) ctx = canvas.getContext('2d');
     ctx.drawImage(gc, 0, gc.height - H, W, H, 0, 0, W, H);
@@ -136,7 +148,18 @@ export function makePrint(canvas, { pad = () => ({ x: -24, y: -12 }), dev = 0, w
     draw,
     relayout() { st.laid = false; layout(); draw(); },
     remask() { remask(); draw(); },
-    setField(grid) { st.grid = grid || FLAT; uploadField(); draw(); },
+    setField(grid) { cancelAnimationFrame(mixRaf); st.mix = 1; st.grid = grid || FLAT; uploadField(); draw(); },
+    /** A new field taking over down the sheet behind a front, over ms; the old one stays ahead of it. */
+    reprint(grid, ms = 1500) {
+      cancelAnimationFrame(mixRaf);
+      if (flat || !G?.ok || !tH || st.grid === FLAT) { self.setField(grid); return; }
+      tH0 = tH; st.grid0 = st.grid; tH = tex(G.gl); st.grid = grid; uploadField();
+      const t0 = performance.now();
+      const step = (now) => { st.mix = Math.min(1, (now - t0) / ms); draw(); if (st.mix < 1) mixRaf = requestAnimationFrame(step); else { G.gl.deleteTexture(tH0); tH0 = null; st.grid0 = null; } };
+      st.mix = 0; mixRaf = requestAnimationFrame(step);
+    },
+    /** The light so far: { cols, rows, b } bytes 0..255, row 0 at the top of the sheet's box. */
+    setDose(dose) { st.dose = dose || DARK; uploadDose(); draw(); },
     set(o) { Object.assign(st, o); draw(); },
     setVisible(v) { st.visible = v; if (v && st.dirty) draw(); },
     _restore() { textures(); draw(); },

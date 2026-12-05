@@ -5,7 +5,7 @@
  * At rest it is the page's first screen in small: the coat, the title, the strip of moons down the right edge, and the
  * sun low left with its hint beside it.
  *
- * The print is the project's own small print, the picker swatch (engine/src/swatch.js: M2, S2, K1 and O1 at St. Louis Bay,
+ * The print is the project's own small print, the picker swatch (engine/src/swatch.js: M2, S2, K1 and O1 at Eastport,
  * 2027, moon-day rows, its tone ramp and grain), so the tile shows the real year at that place, not a pattern.
  */
 import { clamp } from '../draw';
@@ -22,7 +22,7 @@ export const hint = 'Rest on it to expose';
 const COAT = '#d6db6b', OBJECT = '#1f2631', PAPER = '#ece6d8', DEEP = '#0a1e4a';
 const FACE = '"League Spartan Variable","Arial Black",system-ui,sans-serif', MONO = '"IBM Plex Mono",ui-monospace,Consolas,monospace';
 const SUN = '#ffe7a8';
-const STATION = { id: '8747437', tz: -6 };
+const STATION = { id: '8410140', tz: -5 }; // Eastport, Maine: the page's opening coast (coast.js START)
 let fontAsked: Promise<unknown> | null = null;
 function askFont(): Promise<unknown> {
   if (fontAsked) return fontAsked;
@@ -37,7 +37,7 @@ function askFont(): Promise<unknown> {
 await Promise.race([askFont(), new Promise((r) => setTimeout(r, 1500))]);
 
 /**
- * The St. Louis Bay year from January as the swatch prints it, `rows` moon-day rows by COLS, 0..1: the whole year (353
+ * The Eastport year from January as the swatch prints it, `rows` moon-day rows by COLS, 0..1: the whole year (353
  * rows) on a tall tile, the first weeks on a short one, so a row stays about three pixels tall and never turns to pinstripes.
  */
 const COLS = 96;
