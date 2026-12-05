@@ -74,7 +74,10 @@ function routeLayer(svg, o) {
   el('rect', { x: 0, y: 0, width: W, height: H, fill: '#fff' }, mask);
   const holes = el('g', {}, mask);
   const setMask = (rects = []) => { holes.replaceChildren(); for (const r of rects) el('rect', { x: r.x, y: r.y, width: r.width, height: r.height, rx: 8, fill: '#000' }, holes); };
-  const hiG = el('g', { mask: `url(#${mid})`, stroke: C.hi, 'stroke-width': (o.streetW ?? 1.4) + 1.8, 'stroke-dasharray': '2 6', opacity: 0.9 }, svg);
+    // the dotted street highlight stops at the map's own edges, never running up under the readout or off the stage
+  let clip;
+  if (o.clip) { clip = 'krc' + uid++; el('rect', { x: o.clip.x, y: o.clip.y, width: o.clip.w, height: o.clip.h }, el('clipPath', { id: clip }, defs)); }
+  const hiG = el('g', { mask: `url(#${mid})`, 'clip-path': clip ? `url(#${clip})` : null, stroke: C.hi, 'stroke-width': (o.streetW ?? 1.4) + 1.8, 'stroke-dasharray': '2 6', opacity: 0.9 }, svg);
   const ghost = o.stepper ? el('path', { mask: `url(#${mid})`, d: pd(line.map(P)), fill: 'none', stroke: C.route, 'stroke-width': 2, 'stroke-dasharray': '1 6', 'stroke-linecap': 'round', opacity: 0.5 }, svg) : null;
   const rw = o.routeW ?? 6;
   const legs = M.legs.map((l, i) => {
@@ -82,7 +85,7 @@ function routeLayer(svg, o) {
     const g = el('g', o.interactive ? { class: 'leg', role: 'button', tabindex: i === 0 ? 0 : -1, 'aria-label': `Start the walk at stretch ${i + 1}: along ${l.along} to ${l.to}` } : {}, svg);
     if (o.interactive) el('path', { class: 'halo', d: dd, fill: 'none', stroke: C.text, 'stroke-width': rw + 8, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }, g);
     const p = el('path', { class: 'vis', d: dd, fill: 'none', stroke: C.route, 'stroke-width': rw, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }, g);
-    if (o.interactive) el('path', { class: 'hit', d: dd, 'stroke-width': Math.max(28, rw + 18), 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }, g);
+    if (o.interactive) el('path', { class: 'hit', d: dd, 'stroke-width': Math.max(44, rw + 18), 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }, g);
     const L = p.getTotalLength();
     p.style.strokeDasharray = `${L} ${L + 2}`; p.style.strokeDashoffset = '0';
     return { g, p, L, label: null };
@@ -104,7 +107,7 @@ function routeLayer(svg, o) {
       let ok = w > 0 && w < run.L - 14;
       if (ok) {
         const bb = t.getBBox();
-        ok = bb.x >= 4 && bb.y >= 4 && bb.x + bb.width <= W - 4 && bb.y + bb.height <= H - 4;
+        ok = bb.x >= 16 && bb.y >= 8 && bb.x + bb.width <= W - 16 && bb.y + bb.height <= H - 8;
         if (ok && o.avoid?.length) ok = !o.avoid.some((r) => hit(bb, r));
       }
       if (ok) { legs[i].label = t; break; }
@@ -133,6 +136,23 @@ function routeLayer(svg, o) {
     }
   }
   return { setStep, setMask, legs, start, end, ghost, P };
+}
+
+/**
+ * The open ground inside the route's U, fitted by P: right of Porter Avenue (and its name), left of Lameuse Street,
+ * under Howard Avenue. Returns where a box w wide can sit, { left, top, w }, the U's right edge, and the route's
+ * lowest and highest points over a stretch of x (topOver, edgeOver).
+ */
+const legIx = (name) => M.legs.findIndex((l) => l.along === name);
+function uSeat(P, gap, w) {
+  const xs = (i) => legPts(i).map(P).map((p) => p[0]), pts = line.map(P);
+  const left = Math.max(...xs(legIx('Porter Avenue'))) + gap, right = Math.min(...xs(legIx('Lameuse Street'))) - 18;
+  // the lowest point of the route over a stretch of x: under it is open ground
+  const topOver = (a, b) => { const ys = pts.filter(([x]) => x >= a - 6 && x <= b + 6).map((p) => p[1]); return (ys.length ? Math.max(...ys) : 0) + 22; };
+  const ww = Math.min(w, right - left);
+  // the highest point of the route over a stretch of x: above it is open ground
+  const edgeOver = (a, b) => { const ys = pts.filter(([x]) => x >= a - 6 && x <= b + 6).map((p) => p[1]); return ys.length ? Math.min(...ys) : Infinity; };
+  return { left, right, w: ww, top: topOver(left, left + ww), topOver, edgeOver };
 }
 
 export function mount() {
@@ -179,7 +199,7 @@ export function mount() {
       : n === 2 || n === 5 ? `A very short leg: ${l.miles.toFixed(2)} miles along ${l.along}. The tracer still walks it piece by piece, only on pieces named ${l.along}.`
       : n === 7 ? 'Where a street meets the next one twice, as a divided road does, the tracer takes the shorter walk, which keeps the line on one side of the road.'
       : `The tracer walks only pieces named ${l.along}, by the shortest path over that street's points, to where it meets ${l.to}.`;
-    return { lead: 'Along', street: l.along, to: `to ${l.to}, ${l.miles.toFixed(2)}\u00a0mi`, span: M.spans[n - 1].replace(/^./, (c) => c.toUpperCase()), why, points: l.until - l.from + 1, legMi: l.miles, soFar };
+    return { lead: 'Along', street: l.along, to: `to ${l.to.replace(/ /g, '\u00a0')}, ${l.miles.toFixed(2)}\u00a0mi`, span: M.spans[n - 1].replace(/^./, (c) => c.toUpperCase()), why, points: l.until - l.from + 1, legMi: l.miles, soFar };
   }
   const codeHTML = [...root.querySelectorAll('.code li')].map((li) => { const c = li.querySelector('.ln').cloneNode(true); c.querySelector('.ind')?.remove(); return c.innerHTML; });
   const lineOf = (n) => (n === 0 ? 0 : n + 1);
@@ -225,11 +245,9 @@ export function mount() {
   }
   /** One size for the street name over every step: as big as the stage allows, never breaking a word. */
   const probe = document.createElement('canvas').getContext('2d');
-  function fitStreet(nar) {
+  function fitStreet(room) {
     const st = $('pStreet');
-    st.style.fontSize = ''; top.style.maxWidth = '';
-    const gut = parseFloat(getComputedStyle(top).left);
-    const room = nar ? innerWidth - gut * 2 : Math.min(720, $('code').getBoundingClientRect().left - gut - 28);
+    st.style.fontSize = '';
     top.style.maxWidth = room + 'px';
     const fs0 = parseFloat(getComputedStyle(st).fontSize);
     probe.font = `400 ${fs0}px ${C.font}`;
@@ -237,13 +255,17 @@ export function mount() {
     const widest = Math.max(...words.map((w) => probe.measureText(w).width));
     if (widest > room) st.style.fontSize = Math.max(22, (fs0 * room) / widest - 0.5).toFixed(1) + 'px';
   }
+  /** Where the fixed wall label sits, if it is fixed, so the boxes keep clear of it. */
+  const labelBox = () => { const l = document.querySelector('details.label'); return l && getComputedStyle(l).position === 'fixed' ? l.getBoundingClientRect() : null; };
   function buildParade() {
-    const svg = $('paradeMap'), [W] = sizeSvg(svg), sb = svg.getBoundingClientRect();
-    const nar = narrowWalk();
-    fitStreet(nar);
+    const svg = $('paradeMap'), [W, H] = sizeSvg(svg), sb = svg.getBoundingClientRect();
+    const nar = narrowWalk(), codeEl = $('code');
+    const gut = parseFloat(getComputedStyle(top).left);
     let rect, avoid = [];
     card.classList.remove('c1', 'c2', 'c3', 'c4', 'whyopen'); top.classList.remove('tight');
-    $('whytog').setAttribute('aria-expanded', 'false');
+    card.style.cssText = ''; codeEl.style.cssText = ''; delete sec.dataset.layout;
+    $('whytog').setAttribute('aria-expanded', 'false'); $('whytog').textContent = 'Why';
+    if (nar) fitStreet(innerWidth - gut * 2);
     if (nar) {
       // the map takes the band between the readout and the card; when that band is short, fold the card a step at a time
       let e = extents();
@@ -251,20 +273,60 @@ export function mount() {
       for (const fold of levels) { if (e.cardTop - e.bot >= 124) break; fold(); e = extents(); }
       rect = { x: W * 0.03, y: e.bot - sb.top + 8, w: W * 0.94, h: Math.max(60, e.cardTop - e.bot - 16) };
     } else {
-      const e = extents(), code = $('code').getBoundingClientRect(), ctl = root.querySelector('.ctl').getBoundingClientRect();
-      const t = Math.max(e.bot, code.bottom) - sb.top + 16;
-      const cr = card.getBoundingClientRect();
-      // two candidates: the whole width above the card, or right of the card down to Back and Next; the bigger map wins
-      const a = { x: W * 0.02, y: t, w: W * 0.96, h: e.cardTop - sb.top - 16 - t };
-      const b = { x: cr.right - sb.left + 24, y: t, w: W - (cr.right - sb.left) - 24 - W * 0.02, h: ctl.top - sb.top - 16 - t };
-      const sA = fit(ROUTE_BOX, a, 0.03).s, sB = b.w > 100 && b.h > 100 ? fit(ROUTE_BOX, b, 0.03).s : 0;
-      rect = sB > sA ? b : a;
-      let u = null;
-      for (let n = 0; n <= N; n++) { fillTop(n); const r = top.getBoundingClientRect(); u = u ? { l: Math.min(u.l, r.left), t: Math.min(u.t, r.top), r: Math.max(u.r, r.right), b: Math.max(u.b, r.bottom) } : { l: r.left, t: r.top, r: r.right, b: r.bottom }; }
-      avoid = [{ x: u.l - sb.left - 10, y: u.t - sb.top - 10, width: u.r - u.l + 20, height: u.b - u.t + 20 }, ...[$('code'), card, root.querySelector('.ctl')].map((x) => rectIn(x, svg))];
+      // Wide: the readout at the top left, the route across the whole stage under it, down to Back and Next. The
+      // definition sits in the open ground inside the route's U, under Howard Avenue; the card sits beside it there,
+      // or under it, or else at the top right beside the readout. Where none of that fits, they stack in a left column
+      // (readout, definition, card) and the map takes everything to its right.
+      const strip = parseFloat(getComputedStyle(root).getPropertyValue('--strip')) || 56;
+      const ctlTop = root.querySelector('.ctl').getBoundingClientRect().top - sb.top;
+      const lab = labelBox();
+      const floorAt = (l, r) => (lab && l < lab.right + 12 && r > lab.left - 12 ? lab.top - 14 : H - strip - 14);
+      const T = Math.max(76, H * 0.09), colW = codeEl.offsetWidth, gap = 8 / 2 + 19 * 1.25 + 14;
+      const setBox = (x, y, w, e) => Object.assign(e.style, { left: x + 'px', top: y + 'px', width: w + 'px', right: 'auto', bottom: 'auto' });
+      const fitsDown = (y, floor) => { if (y + extents().cardH > floor) card.classList.add('c1'); return y + extents().cardH <= floor; };
+      const reset = () => { card.classList.remove('c1'); card.style.cssText = ''; codeEl.style.cssText = ''; };
+      const inU = (where) => {
+        reset();
+        const cw = Math.min(440, Math.round(W * 0.34));
+        fitStreet(where === 'top' ? W - gut * 2 - cw - 32 : Math.min(1000, W - gut * 2));
+        const y0 = extents().bot - sb.top + 16, R = { x: gut, y: y0, w: W - gut * 2, h: ctlTop - 16 - y0 };
+        if (R.h < 220) return null;
+        const u = uSeat(fit(ROUTE_BOX, R, 0.03).P, gap, colW);
+        if (u.w < colW) return null;
+        setBox(u.left, u.top, colW, codeEl);
+        const codeB = u.top + codeEl.offsetHeight;
+        if (codeB > floorAt(u.left, u.left + colW)) return null;
+        if (where === 'beside') {
+          const bx = u.left + colW + 18, bw = Math.min(520, u.right - bx);
+          if (bw < 300) return null;
+          const by = u.topOver(bx, bx + bw);
+          setBox(bx, by, bw, card);
+          return fitsDown(by, floorAt(bx, bx + bw)) ? R : null;
+        }
+        if (where === 'under') { setBox(u.left, codeB + 12, colW, card); return fitsDown(codeB + 12, floorAt(u.left, u.left + colW)) ? R : null; }
+        const cx = W - gut - cw;
+        setBox(cx, T, cw, card);
+        return fitsDown(T, u.edgeOver(cx, cx + cw) - 20) ? R : null;
+      };
+      rect = inU('beside') || inU('under') || inU('top');
+      if (!rect) {
+        reset();
+        fitStreet(colW);
+        const e = extents();
+        setBox(gut, e.bot - sb.top + 14, colW, codeEl);
+        card.style.width = colW + 'px'; // the card keeps its corner, clear of the wall label
+        if (e.bot - sb.top + 14 + codeEl.offsetHeight + 12 > e.cardTop - sb.top) card.classList.add('c1');
+        const colR = Math.max(gut + colW, card.getBoundingClientRect().right - sb.left);
+        rect = { x: colR + 28, y: T, w: W - gut - colR - 28, h: ctlTop - 16 - T };
+      }
+      sec.dataset.layout = card.style.top ? 'u' : 'column';
+      extents();
+      let u2 = null;
+      for (let n = 0; n <= N; n++) { fillTop(n); const r = top.getBoundingClientRect(); u2 = u2 ? { l: Math.min(u2.l, r.left), t: Math.min(u2.t, r.top), r: Math.max(u2.r, r.right), b: Math.max(u2.b, r.bottom) } : { l: r.left, t: r.top, r: r.right, b: r.bottom }; }
+      avoid = [{ x: u2.l - sb.left - 10, y: u2.t - sb.top - 10, width: u2.r - u2.l + 20, height: u2.b - u2.t + 20 }, ...[codeEl, card, root.querySelector('.ctl')].map((x) => rectIn(x, svg))];
     }
     fillTop(Math.max(0, step)); fillCard(Math.max(0, step));
-    layer = routeLayer(svg, { f: fit(ROUTE_BOX, rect, 0.03), avoid, routeW: nar ? 5 : 8, labelSize: nar ? 11 : 19, start: true, dot: 9, stepper: true });
+    layer = routeLayer(svg, { f: fit(ROUTE_BOX, rect, 0.03), clip: rect, avoid, routeW: nar ? 5 : 8, labelSize: nar ? 11 : 19, start: true, dot: 9, stepper: true });
     maskOverlay();
     layer.setStep(Math.max(0, step), false);
     secTop = sec.getBoundingClientRect().top + scrollY;
@@ -323,14 +385,31 @@ export function mount() {
   /* ---------- the hero: the route draws itself once; a street starts the walk there ---------- */
   let heroDrawn = false;
   function hero() {
-    const svg = $('heroMap'), [W, H] = sizeSvg(svg);
+    const svg = $('heroMap'), [W, H] = sizeSvg(svg), sb = svg.getBoundingClientRect();
     svg.classList.remove('ready');
-    const h = rectIn(root.querySelector('.h-hero'), svg), cp = rectIn(root.querySelector('.hero .copy'), svg), tp = rectIn(root.querySelector('.hero .top'), svg);
+    const cpEl = root.querySelector('.hero .copy');
+    cpEl.style.cssText = '';
+    const h = rectIn(root.querySelector('.h-hero'), svg), tp = rectIn(root.querySelector('.hero .top'), svg);
+    let cp = rectIn(cpEl, svg);
     const strip = parseFloat(getComputedStyle(root).getPropertyValue('--strip')) || 56;
     const nar = innerWidth < 900;
     let rect;
-    if (nar) { const t = h.y + h.height + 4; rect = { x: W * 0.02, y: t, w: W * 0.96, h: Math.max(90, cp.y - 4 - t) }; }
-    else { const x = cp.x + cp.width + 20, t = h.y + h.height + 10; rect = { x, y: t, w: W * 0.985 - x, h: H - strip - 24 - t }; }
+    if (nar) { const t = h.y + h.height + 4; rect = { x: W * 0.02, y: t, w: W * 0.96, h: Math.max(56, cp.y - 4 - t) }; }
+    else {
+      // the route across the whole width under the headline, the copy seated inside its U under Howard Avenue;
+      // where the copy will not fit there (a short screen, the open wall label), the route keeps right of the copy
+      const gut = parseFloat(getComputedStyle(root.querySelector('.hero .top')).paddingLeft) || 40;
+      const t = h.y + h.height + 10, R = { x: gut, y: t, w: W - gut * 2, h: H - strip - 24 - t };
+      const seat = uSeat(fit(ROUTE_BOX, R, 0.04).P, 11 / 2 + 24 * 1.25 + 14, cpEl.offsetWidth);
+      const lab = labelBox(), cw = cpEl.offsetWidth, ch = cpEl.offsetHeight;
+      const labTop = lab ? lab.top - (sb.top + scrollY) : H; // the hero is seen from the top of the page
+      const floor = lab && seat.left < lab.right - sb.left + 12 ? labTop - 14 : H - strip - 14;
+      if (seat.w >= cw && seat.top + ch <= floor) {
+        cpEl.style.left = seat.left + 'px'; cpEl.style.top = seat.top + 'px'; cpEl.style.bottom = 'auto';
+        cp = rectIn(cpEl, svg);
+        rect = R;
+      } else { const x = cp.x + cp.width + 20; rect = { x, y: t, w: W - gut - x, h: H - strip - 24 - t }; }
+    }
     const L = routeLayer(svg, { f: fit(ROUTE_BOX, rect, 0.04), avoid: [h, cp, tp], routeW: nar ? 6 : 11, labelSize: nar ? 12 : 24, start: true, end: true, dot: nar ? 8 : 12, interactive: true, streetW: 1.3 });
     const gs = L.legs.map((lg) => lg.g);
     gs.forEach((g, i) => {
@@ -432,7 +511,7 @@ export function mount() {
   /* ---------- the signal: the build's own save sequence, replayed ---------- */
   const O = M.offline, scr = [...root.querySelectorAll('.scr')];
   const btn = { visit: $('oVisit'), off: $('oOff'), walk: $('oWalk'), reset: $('oReset') };
-  const mapTotal = O.extra.reduce((a, e) => a + e.bytes, 0) / 1048576;
+  const mapTotal = O.extra.reduce((a, e) => a + e.bytes, 0) / 1e6;
   const M1 = $('m1').textContent, M2 = $('m2').textContent;
   let state = 'fresh', timers = [], mapDone = 0;
   const later = (ms, f) => timers.push(setTimeout(f, ms));
@@ -461,9 +540,9 @@ export function mount() {
     $('f1').textContent = `${O.coreFiles} files: ${O.coreNames.filter((p) => ['index.html', 'app.mjs', 'lib/views.mjs', 'data/parades.json', 'data/routes.json'].includes(p)).join(', ')} and ${O.coreFiles - 5} more`;
     scrState('saved', () => 'Saved');
     O.extra.forEach((e, i) => later(700 + i * 280, () => {
-      mapDone += e.bytes / 1048576;
+      mapDone += e.bytes / 1e6;
       $('b2').style.transform = `scaleX(${Math.min(1, mapDone / mapTotal)})`;
-      $('m2').textContent = `The map, its fonts and the code that draws it: ${mapDone.toFixed(2)} of ${mapTotal.toFixed(2)} MB, one file at a time.`;
+      $('m2').textContent = `The map, its fonts and the code that draws it: ${mapDone.toFixed(2)} of ${mapTotal.toFixed(2)} MB uncompressed, one file at a time.`;
       $('f2').textContent = `${e.p}  sha256 ${e.h}… checked`;
     }));
     later(700 + O.extra.length * 280 + 200, () => set('saved'));
