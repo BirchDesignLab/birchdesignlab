@@ -24,7 +24,7 @@ function recorder(): { c: CanvasRenderingContext2D; calls: Call[] } {
   return { c, calls };
 }
 const still: Pointer = { x: 0.5, y: 0.5, tx: 0.5, ty: 0.5, a: 0 };
-const env: MiniEnv = { img: () => null };
+const env: MiniEnv = { img: () => null, pic: () => null };
 
 describe('a tile goes straight to its piece: no card opens over the wall (LabWall.astro, lab-wall.css, wall.ts)', () => {
   const page = read('src', 'components', 'LabWall.astro');

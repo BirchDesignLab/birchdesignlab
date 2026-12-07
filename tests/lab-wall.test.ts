@@ -4,7 +4,8 @@ import { join } from 'node:path';
 import {
   VIEW_KEY, inFilter, linkFromHash, pieceLinks, readFilter, readView, redirectInline, writeView,
 } from '../src/lib/lab-wall/model';
-import { bestLines, fit, per } from '../src/lib/lab-wall/minis/shared';
+import { SCHOOLS, SCHOOL_DIR, bestLines, coverRect, drawSchool, fit, per, wideShare } from '../src/lib/lab-wall/minis/shared';
+import { existsSync } from 'node:fs';
 import { revealSteps } from '../src/lib/lab-wall/layout';
 import { MINI_IDS } from '../src/lib/lab-wall/minis';
 import { POSTER_IDS, posterSrc } from '../src/lib/lab-wall/reserve';
@@ -215,5 +216,41 @@ describe('the wall has no lamp (lab-wall.css)', () => {
   });
   it('still defines --lw-glow, the colour of the List lit Portal card', () => {
     expect(css).toMatch(/:root \{ --lw-glow: 255 222 160; \}/);
+  });
+});
+
+describe('the six styles as pictures of their real pages', () => {
+  it('has a wide and a tall picture on disk for every style', () => {
+    expect(SCHOOLS).toHaveLength(6);
+    for (const s of SCHOOLS) for (const kind of ['wide', 'tall']) expect(existsSync('public' + SCHOOL_DIR + s.slug + '-' + kind + '.webp'), s.slug + '-' + kind).toBe(true);
+  });
+  it('crops a picture to cover the box, on the focus, never past an edge', () => {
+    // a 2:1 box from a 960x540 picture: full width, 480 tall, centred on the focus
+    expect(coverRect(960, 540, 200, 100, { x: 0.5, y: 0.5 })).toEqual([0, 30, 960, 480]);
+    // a focus near the top is held at the edge
+    expect(coverRect(960, 540, 200, 100, { x: 0.5, y: 0 })).toEqual([0, 0, 960, 480]);
+    // a narrow box: full height, a strip of the width
+    const [sx, sy, sw, sh] = coverRect(520, 967, 50, 967, { x: 1, y: 0.5 });
+    expect([sy, sh]).toEqual([0, 967]);
+    expect(sx + sw).toBeCloseTo(520, 5);
+  });
+  it('shows the tall picture in a tall or square box, the wide one in a wide box, and crosses between', () => {
+    expect(wideShare(100, 200)).toBe(0);
+    expect(wideShare(100, 100)).toBe(0);
+    expect(wideShare(270, 100)).toBe(1);
+    const mid = wideShare(140, 100);
+    expect(mid).toBeGreaterThan(0);
+    expect(mid).toBeLessThan(1);
+  });
+  it('draws the ground until the picture is here, then the picture the box calls for', () => {
+    const calls: string[] = [];
+    const c = { fillStyle: '', globalAlpha: 1, fillRect: () => calls.push('ground'), drawImage: () => calls.push('picture') } as unknown as CanvasRenderingContext2D;
+    const asked: string[] = [];
+    drawSchool({ img: () => null, pic: (src) => { asked.push(src); return null; } }, 0, c, 300, 100);
+    expect(calls).toEqual(['ground']);
+    expect(asked).toEqual([SCHOOL_DIR + 'bauhaus-wide.webp']);
+    const im = { naturalWidth: 520, naturalHeight: 967 } as HTMLImageElement;
+    drawSchool({ img: () => null, pic: () => im }, 0, c, 100, 300);
+    expect(calls).toEqual(['ground', 'ground', 'picture']);
   });
 });

@@ -1,11 +1,11 @@
-/** BDL-011 Field Guide: six schools as slices. Ported from the mockup's spec-c.js. */
+/** BDL-011 Field Guide: the six styles as slices of their real home pages (shared.ts, drawSchool). */
 import { T, clamp, lerp, rr } from '../draw';
 import type { Mini, MiniFactory } from '../types';
-import { SCHOOLS } from './shared';
+import { SCHOOLS, drawSchool } from './shared';
 
 const clipTo = (c: CanvasRenderingContext2D, x: number, y: number, w: number, h: number) => { c.save(); c.beginPath(); c.rect(x, y, w, h); c.clip(); c.translate(x, y); };
 
-const factory: MiniFactory = (): Mini => {
+const factory: MiniFactory = (env): Mini => {
   let W = 0, H = 0;
   const ws = [1, 1, 1, 1, 1, 1];
   const widthAt = (i: number, fc: number) => 1 + 3.4 * Math.exp(-Math.pow((i - fc) / 0.85, 2));
@@ -24,11 +24,11 @@ const factory: MiniFactory = (): Mini => {
       let sum = 0;
       for (let i = 0; i < 6; i++) { const tw = widthAt(i, fc); ws[i]! += (tw - ws[i]!) * k; sum += ws[i]!; }
       const gap = 3, avail = W - gap * 5;
-      let x = 0; const VW = H * 1.6;
+      let x = 0;
       for (let i = 0; i < 6; i++) {
         const sw = (ws[i]! / sum) * avail;
         clipTo(c, x, 0, sw, H);
-        c.save(); c.translate(sw / 2 - VW / 2, 0); SCHOOLS[i]!.d(c, VW, H, t); c.restore();
+        drawSchool(env, i, c, sw, H);
         c.restore();
         // name tag
         const fs = clamp(H * 0.034, 10, 13); c.font = `${fs}px Marcellus, serif`;

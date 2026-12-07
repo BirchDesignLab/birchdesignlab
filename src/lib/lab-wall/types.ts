@@ -16,6 +16,8 @@ export interface Pointer {
 /** What a miniature may ask of the page. Images are the entry's own picture, if it has loaded. */
 export interface MiniEnv {
   img(id: string): HTMLImageElement | null;
+  /** A picture the wall serves, by its address, once it has loaded (the tiles draw again when it lands). */
+  pic(src: string): HTMLImageElement | null;
 }
 
 /** The box a miniature rests in: a tile on the desktop, tablet or phone wall. */

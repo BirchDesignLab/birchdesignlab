@@ -146,6 +146,18 @@ export function mountWall(): WallHandle {
       }
       return im.complete && im.naturalWidth ? im : null;
     },
+    pic(src) {
+      let im = images.get(src);
+      if (!im) {
+        im = new Image();
+        im.decoding = 'async';
+        // whichever tiles draw it are at rest or awake: each draws again once it is here
+        im.addEventListener('load', () => { for (const t of tiles) t.need = true; wake(); });
+        im.src = src;
+        images.set(src, im);
+      }
+      return im.complete && im.naturalWidth ? im : null;
+    },
   };
 
   // ---- tiles ----

@@ -1,7 +1,7 @@
-/** BDL-010 The Portal: the frame crosses between schools. Ported from the mockup's spec-c.js. */
+/** BDL-010 The Portal: the frame crosses between the six styles, each its real home page (shared.ts, drawSchool). */
 import { TAU, clamp, easeOut, rr } from '../draw';
 import type { Mini, MiniFactory } from '../types';
-import { SCHOOLS } from './shared';
+import { SCHOOLS, drawSchool } from './shared';
 
 type Portal = { to: number; t0: number; x: number; y: number };
 
@@ -9,24 +9,24 @@ type Portal = { to: number; t0: number; x: number; y: number };
     before stepping to the next (#346: the wall's own wander once crossed a style about every 1.3s on phones). */
 const AUTO_STEP = 7;
 
-const factory: MiniFactory = (): Mini => {
+const factory: MiniFactory = (env): Mini => {
   let W = 0, H = 0, cur = 0, portal: Portal | null = null, nextAuto = AUTO_STEP;
   const go = (to: number, t: number, x: number, y: number) => { if (portal) cur = portal.to; portal = { to, t0: t, x, y }; };
   return {
     t0: 0,
     resize(w, h) { W = w; H = h; },
-    // rest: one complete design style card (Bauhaus, which composes for wide and tall boxes alike), no crossing under way, at every size
+    // rest: one whole style (Bauhaus), no crossing under way, at every size
     rest() { return 0; },
     draw(c, t, _dt, p) {
       const want = Math.min(5, Math.floor(p.x * 6));
       // the pointer chooses the style only when it is a real one: the wall's wander on an undriven tile is not a choice
       if (p.driven && p.a > 0.5) { const tgt = portal ? (portal as Portal).to : cur; if (want !== tgt) { go(want, t, p.x * W, p.y * H); nextAuto = t + AUTO_STEP; } }
       else if (t > nextAuto && !portal) { go((cur + 1) % 6, t, W * 0.5, H * 0.55); nextAuto = t + AUTO_STEP; }
-      SCHOOLS[cur]!.d(c, W, H, t);
+      drawSchool(env, cur, c, W, H);
       const pt = portal as Portal | null;
       if (pt) {
         const u = clamp((t - pt.t0) / 1.0), r = easeOut(u) * Math.hypot(W, H);
-        c.save(); c.beginPath(); c.arc(pt.x, pt.y, r, 0, TAU); c.clip(); SCHOOLS[pt.to]!.d(c, W, H, t); c.restore();
+        c.save(); c.beginPath(); c.arc(pt.x, pt.y, r, 0, TAU); c.clip(); drawSchool(env, pt.to, c, W, H); c.restore();
         c.strokeStyle = `rgba(255,255,255,${0.9 * (1 - u)})`; c.lineWidth = 3; c.beginPath(); c.arc(pt.x, pt.y, r, 0, TAU); c.stroke();
         if (u >= 1) { cur = pt.to; portal = null; }
       }
