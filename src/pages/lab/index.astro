@@ -4,27 +4,35 @@ import BaseLayout from '../../layouts/BaseLayout.astro';
 import SpecimenCatalog from '../../components/SpecimenCatalog.astro';
 import LabWall from '../../components/LabWall.astro';
 import LabContact from '../../components/LabContact.astro';
+import { specimenLink } from '../../lib/copy';
+import { pieceLinks, redirectInline } from '../../lib/lab-wall/model';
 
 // Noindexed entries are instruments: reachable by direct URL, never listed.
 const entries = (await getCollection('lab', ({ data }) => !data.noindex)).sort((a, b) =>
   b.data.designation.localeCompare(a.data.designation),
 );
+// Where an old link to a piece (/lab/#bdl-007) goes: the piece's own page, the same link its tile on the wall is (LabWall.astro).
+const redirect = redirectInline(pieceLinks(entries.map((entry) => ({
+  id: entry.id,
+  href: entry.data.status === 'live' ? specimenLink(entry).href : null,
+}))));
 ---
 <BaseLayout
   title="The Lab · Birch Design Lab"
   description="Live, playable work from a web studio on the Mississippi Gulf Coast: client projects, demonstration sites and experiments you can open and try."
   zone="lab"
 >
+  {/* An old link to a piece (/lab/#bdl-007) goes straight to the piece's own page, before first paint, and leaves no entry
+      for the wall in the history (src/lib/lab-wall/model.ts, redirectInline). A hash that names no listed piece is left alone. */}
+  <script slot="head" is:inline set:html={redirect}></script>
   {/* Which view this visitor gets, decided before first paint so the page never
       flashes the other one. It repeats readView in src/lib/lab-wall/model.ts
-      (an inline script cannot import): the remembered 'lab-view', else the wall; and the wall for a link to
-      a piece (/lab/#bdl-007) whatever was remembered, so the list never flashes first (boot.ts settles it).
+      (an inline script cannot import): the remembered 'lab-view', else the wall.
       Without script the attribute never exists and the page is the catalog list. */}
   <script slot="head" is:inline>
     (function () {
       var view = 'wall';
       try { if (localStorage.getItem('lab-view') === 'list') view = 'list'; } catch (e) { /* storage blocked */ }
-      if (/^#bdl-/i.test(location.hash)) view = 'wall';
       document.documentElement.setAttribute('data-lab-view', view);
     })();
   </script>

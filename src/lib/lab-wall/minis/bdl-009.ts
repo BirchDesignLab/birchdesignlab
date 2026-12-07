@@ -1,9 +1,7 @@
 /** BDL-009 Bayou Kitchen: a page that reads itself. Ported from the mockup's spec-b.js. */
 import { TAU, clamp, rr } from '../draw';
-import { bar, framed, heading, pageMini, per, withCapture } from './shared';
+import { bar, heading, pageMini, per } from './shared';
 import type { Detail } from './shared';
-
-export const hint = 'Move to scroll';
 
 const ROWS: [string, string, string][] = [['Shrimp and Grits', '$18', 'GF'], ['Blackened Redfish', 'Market Price', 'GF'], ['Seafood Gumbo', '$14', ''], ['Red Beans and Rice', '$12', 'V'], ['Crawfish Etouffee', 'Market Price', ''], ['Bread Pudding', '$9', 'V']];
 
@@ -55,8 +53,7 @@ export const detail: Detail = {
   },
 };
 
-// open, the site's own captured page scrolls in the room the controls leave it (withCapture, #143); the drawn page below stands in until it lands
-export default withCapture('bdl-009', framed(pageMini('bdl-009', (c, img) => {
+export default pageMini('bdl-009', (c, img) => {
   c.fillStyle = '#faf6ee'; c.fillRect(0, 0, 1200, 1900);
   c.drawImage(img, 0, 0, 1200, 750);
   heading(c, 'The Menu', 80, 860, 62, '#1f1b15');
@@ -71,4 +68,4 @@ export default withCapture('bdl-009', framed(pageMini('bdl-009', (c, img) => {
   c.fillStyle = '#2a2420'; c.fillRect(0, 1690, 1200, 210);
   heading(c, 'Book a table', 80, 1790, 54, '#f5f1e8');
   rr(c, 80, 1815, 200, 56, 8); c.fillStyle = '#f5f1e8'; c.fill(); heading(c, 'RESERVE', 112, 1852, 24, '#2a2420');
-}, 1900, detail)));
+}, 1900, detail);

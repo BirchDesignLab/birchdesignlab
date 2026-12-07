@@ -7,7 +7,7 @@ const recordLabels = (ctx) => ctx.addInitScript(() => {
   window.__portal = [];
   const orig = CanvasRenderingContext2D.prototype.fillText;
   CanvasRenderingContext2D.prototype.fillText = function (text, ...rest) {
-    if (/^\d \/ 6 /.test(String(text)) && this.canvas?.closest?.('.lw-tile')?.getAttribute('aria-label') === 'Open The Portal') {
+    if (/^\d \/ 6 /.test(String(text)) && this.canvas?.closest?.('.lw-tile')?.getAttribute('data-lw-id') === 'bdl-010') {
       const log = window.__portal;
       if (log[log.length - 1] !== text) log.push(text);
     }
@@ -24,12 +24,12 @@ for (const [w, h] of [[390, 844], [360, 780]]) {
   await untilLive(page);
   // the Portal at the middle of the window, so it is the awake tile
   await page.evaluate(() => {
-    const t = document.querySelector('.lw-tile[aria-label="Open The Portal"]');
+    const t = document.querySelector('.lw-tile[data-lw-id="bdl-010"]');
     const r = t.getBoundingClientRect();
     window.scrollTo(0, Math.max(0, scrollY + r.top + r.height / 2 - innerHeight / 2));
   });
   await wait(page, 800);
-  const awake = await page.evaluate(() => document.querySelector('.lw-tile[aria-label="Open The Portal"]').classList.contains('lw-hot'));
+  const awake = await page.evaluate(() => document.querySelector('.lw-tile[data-lw-id="bdl-010"]').classList.contains('lw-hot'));
   await page.evaluate(() => { window.__portal = window.__portal.slice(-1); });
   await wait(page, 10000);
   const seen = await page.evaluate(() => window.__portal);

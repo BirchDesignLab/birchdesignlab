@@ -6,7 +6,7 @@ import type { WallBox, WallKind, WallMaps } from '../src/lib/lab-wall/layout';
 import type { Rect } from '../src/lib/lab-wall/layout';
 import { hangMaps } from '../src/lib/lab-wall/hang';
 import { MINI_IDS } from '../src/lib/lab-wall/minis';
-import { EARLY_ATTR, HANG_SELECTOR, PAGE_MIN_VAR, RESERVE_INLINE, SM_BELOW, TILE_ATTR, TILE_CAP, XS_BELOW, holdBox, isWallMaps, posterSrc, sizeClass } from '../src/lib/lab-wall/reserve';
+import { HANG_SELECTOR, PAGE_MIN_VAR, RESERVE_INLINE, SM_BELOW, TILE_ATTR, TILE_CAP, XS_BELOW, holdBox, isWallMaps, posterSrc, sizeClass } from '../src/lib/lab-wall/reserve';
 import { HANGS, IDS, MAPS, ONE_WINDOW, REAL, SCROLLS } from './helpers/lab-hang';
 import type { Hang } from './helpers/lab-hang';
 
@@ -511,7 +511,9 @@ describe('the framed tiles held before the engine arrives', () => {
     return f;
   };
   const KINDS: Record<string, string> = { experiment: 'Experiment', study: 'Study' };
-  const rowsFor = (ids: string[]) => ids.map((id, i) => ({ id, designation: 'BDL-' + String(i + 1).padStart(3, '0'), title: 'Piece ' + id, kindLabel: KINDS[i % 2 ? 'study' : 'experiment'] }));
+  // every piece live, with its own page, except the third (a piece not live has no link: its href is null, as LabWall.astro writes it)
+  const hrefOf = (id: string, i: number): string | null => (i === 2 ? null : id === 'bdl-010' ? '/t/quiet/' : '/lab/' + id);
+  const rowsFor = (ids: string[]) => ids.map((id, i) => ({ id, designation: 'BDL-' + String(i + 1).padStart(3, '0'), title: 'Piece ' + id, kindLabel: KINDS[i % 2 ? 'study' : 'experiment'], href: hrefOf(id, i) }));
 
   type Listener = (ev: unknown) => void;
   type FakeWall = Fake & {
@@ -564,9 +566,13 @@ describe('the framed tiles held before the engine arrives', () => {
         expect(px(face!.style.height)).toBeCloseTo(Math.max(1, r.h - TILE_CAP), 1);
         expect(t.className.includes('lw-xs'), `xs ${id} ${ww}`).toBe(r.w < XS_BELOW);
         expect(t.className.includes('lw-sm'), `sm ${id} ${ww}`).toBe(r.w < SM_BELOW);
-        // keyboard-reachable and named as the engine will name it, before the engine is there
-        expect(t.attrs.role, `role ${id}`).toBe('button');
-        expect(t.attrs.tabindex, `tabindex ${id}`).toBe('0');
+        // a link straight to the piece, named as the engine names it, before the engine is there; a piece not live is a plain box
+        const href = hrefOf(id, h.ids.indexOf(id));
+        expect(t.tag, `tag ${id}`).toBe(href ? 'a' : 'div');
+        expect(t.attrs.href, `href ${id}`).toBe(href ?? undefined);
+        expect(t.attrs['aria-label'], `name ${id}`).toBe(href ? 'Open Piece ' + id : undefined);
+        expect(t.attrs.role, `role ${id}`).toBeUndefined();
+        expect(t.attrs.tabindex, `tabindex ${id}`).toBeUndefined();
         const [d, title, kind] = cap!.children;
         expect(d!.textContent).toMatch(/^BDL-[0-9]{3}$/);
         expect(title!.textContent).toBe('Piece ' + id);
@@ -613,42 +619,20 @@ describe('the framed tiles held before the engine arrives', () => {
     }
   });
 
-  it('remembers the last click, Enter or Space on a framed tile until the engine is live, then stands down', () => {
+  it('takes no click and no key itself: a tile is a plain link, before the engine and after', () => {
     const { wall, tiles } = hang(IDS, 1440, 900, 220, 1440);
-    const [a, b] = [tiles[0]!, tiles[1]!];
-    for (const t of tiles) (t as Fake & { closest(s: string): Fake | null }).closest = (s) => (s === `[${TILE_ATTR}]` ? t : null);
-    const ev = (target: Fake, key?: string) => {
-      const e = { target, key, prevented: false, preventDefault() { e.prevented = true; } };
-      return e;
-    };
-    const fire = (type: string, e: ReturnType<typeof ev>) => (wall.listeners[type] ?? []).forEach((fn) => fn(e));
-    expect(wall.attrs[EARLY_ATTR]).toBeUndefined();
-    fire('click', ev(a));
-    expect(wall.attrs[EARLY_ATTR]).toBe(a.attrs[TILE_ATTR]);
-    // the last one wins
-    const enter = ev(b, 'Enter');
-    fire('keydown', enter);
-    expect(wall.attrs[EARLY_ATTR]).toBe(b.attrs[TILE_ATTR]);
-    expect(enter.prevented).toBe(true);
-    const space = ev(a, ' ');
-    fire('keydown', space);
-    expect(wall.attrs[EARLY_ATTR]).toBe(a.attrs[TILE_ATTR]);
-    expect(space.prevented).toBe(true);
-    // other keys and clicks off a tile are not clicks
-    const tab = ev(b, 'Tab');
-    fire('keydown', tab);
-    expect(wall.attrs[EARLY_ATTR]).toBe(a.attrs[TILE_ATTR]);
-    expect(tab.prevented).toBe(false);
-    fire('click', ev(wall));
-    expect(wall.attrs[EARLY_ATTR]).toBe(a.attrs[TILE_ATTR]);
-    // once the engine is live it has its own handlers: nothing is remembered, nothing doubled
-    delete wall.attrs[EARLY_ATTR];
-    wall.attrs['data-lw-live'] = '';
-    fire('click', ev(b));
-    const live = ev(b, 'Enter');
-    fire('keydown', live);
-    expect(wall.attrs[EARLY_ATTR]).toBeUndefined();
-    expect(live.prevented).toBe(false);
+    expect(Object.keys(wall.listeners)).toEqual([]);
+    expect(wall.attrs['data-lw-early']).toBeUndefined();
+    const links = tiles.filter((t) => t.tag === 'a');
+    expect(links.length).toBe(IDS.length - 1);
+    expect(links.find((t) => t.attrs[TILE_ATTR] === 'bdl-010')?.attrs.href).toBe('/t/quiet/');
+    // the engine makes the same tile (wall.ts, makeTile), and takes no click, key or history of its own
+    const engine = readFileSync(fileURLToPath(new URL('../src/lib/lab-wall/wall.ts', import.meta.url)), 'utf8');
+    expect(engine).toContain("document.createElement(e.href ? 'a' : 'div')");
+    expect(engine).toContain("el.setAttribute('href', e.href)");
+    expect(engine).toContain("el.setAttribute('aria-label', 'Open ' + e.title)");
+    expect(engine).not.toMatch(/addEventListener\('(click|keydown)'/);
+    expect(engine).not.toMatch(/pushState|replaceState|popstate|hashchange/);
   });
 
   it('gives each tile the same caption size classes the engine gives it, at every width, and the engine reads them from the same place', () => {

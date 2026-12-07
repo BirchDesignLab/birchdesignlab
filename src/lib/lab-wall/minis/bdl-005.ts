@@ -1,14 +1,9 @@
 /** BDL-005 Cheer and Chatter. Ported from the mockup's spec-a.js. */
 import { TAU, clamp, ease, easeOut, mulberry32, rr } from '../draw';
-import { NO_INSET } from '../types';
-import type { Inset, Mini, MiniEnv, MiniFactory } from '../types';
-import { withCapture } from './shared';
-
-// the chip shows only on the open piece, which is the site's captured page (withCapture, #143)
-export const hint = 'Move to scroll';
+import type { Mini, MiniEnv, MiniFactory } from '../types';
 
 const factory: MiniFactory = (env: MiniEnv): Mini => {
-  let W = 0, H = 0, I: Inset = NO_INSET, tc = -6.5;
+  let W = 0, H = 0, tc = -6.5;
   const qr = mulberry32(5), cells = Array.from({ length: 81 }, () => qr() > 0.5);
   for (const [r, k] of [[0, 0], [0, 6], [6, 0]] as const) for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) cells[(r + i) * 9 + k + j] = true;
   const coral = '#e58f7b', ink = '#3a2a26';
@@ -16,7 +11,7 @@ const factory: MiniFactory = (env: MiniEnv): Mini => {
   const arrive = (cyc: number, d: number) => { const a = easeOut(clamp((cyc - d) / 0.8)); const o = 1 - ease(clamp((cyc - 11.6) / 0.9)); return { a: a * o, y: (1 - a) * 26 }; };
   return {
     t0: 0,
-    resize(w, h, _dpr, inset = NO_INSET) { W = w; H = h; I = inset; },
+    resize(w, h) { W = w; H = h; },
     // rest: mid-cycle, every card that fits the box has arrived and none has left (t 0 is 6.5s into the 13s cycle), at every size
     rest() { return 0; },
     // a touch replays: from a frame where every card is up (the rest frame among them) the cards leave through their own fade first,
@@ -36,9 +31,8 @@ const factory: MiniFactory = (env: MiniEnv): Mini => {
       const cyc = (t - tc) % 13;
       // One type unit for the box (9px at the least) sizes every card, so what shows is readable and nothing is wider than the box:
       // the ticket card hangs bottom right, the score toast top left, and the venue TV tile takes the bottom left only where there is room for all three.
-      // Open, the cards keep to the room the controls leave (the inset): the ticket card clears the arrow beside it, the toast hangs under Back and the counter.
       const u = clamp(Math.min(H * 0.07, W * 0.045), 9, 30), m = Math.max(8, Math.min(W, H) * 0.05);
-      const mL = Math.max(m, I.left), mR = Math.max(m, I.right), mT = Math.max(m, I.top), mB = Math.max(m, I.bottom);
+      const mL = m, mR = m, mT = m, mB = m;
       const roomy = W >= u * 27 + mL + mR + m && H >= u * 16 + mT + mB;
       // the card and the toast, at rest: the toast shows only where it clears the card (to its left or above it), as the TV tile does with roomy
       const cardW = Math.min(u * 16.5, W - mL - mR), cardH = u * 9.2, cardX = W - cardW - mR, cardY = H - cardH - mB;
@@ -89,5 +83,4 @@ const factory: MiniFactory = (env: MiniEnv): Mini => {
   };
 };
 
-// on the wall, the cards and the ticket as they were; open, the site's own captured page (#143)
-export default withCapture('bdl-005', factory);
+export default factory;

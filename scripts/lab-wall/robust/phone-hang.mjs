@@ -3,14 +3,11 @@
 import { URL, ok, wait, watch, context, data, ALL_JS, untilLive, finish } from './lib.mjs';
 // ---------- the phone (task 144) ----------
 // The phone map hangs the featured pieces, and the large and medium ones, full width and the small ones two to a row (the hang, #152),
-// and the first paint (the inline script, reserve.ts) hangs the same boxes the engine does. The open piece's Back, counter and arrows are
-// one thumb bar at the foot of the window with a peek of the next piece under them: every target 44px, inside the window, under the
-// words' card and so under the piece room and the chip; the peek names the next piece and a tap on it steps there. The site header on
-// /lab/ is one line under 480px and every other page's is as it was.
+// and the first paint (the inline script, reserve.ts) hangs the same boxes the engine does.
 
 const LEADS = ['bdl-010', 'bdl-014', 'bdl-005']; // the featured row (12-03-26, #152): full width on the phone
 
-const tileBoxes = (page, sel) => page.evaluate((sel) => Object.fromEntries([...document.querySelectorAll(sel)].map((t) => [t.getAttribute('data-lw-id') || t.getAttribute('aria-label'), [t.offsetLeft, t.offsetTop, t.offsetWidth, t.offsetHeight]])), sel);
+const tileBoxes = (page, sel) => page.evaluate((sel) => Object.fromEntries([...document.querySelectorAll(sel)].map((t) => [t.getAttribute('data-lw-id'), [t.offsetLeft, t.offsetTop, t.offsetWidth, t.offsetHeight]])), sel);
 
 for (const [w, h] of [[390, 844], [360, 780]]) {
   { // the first paint equals the mounted wall, and the hang is the lead pieces full width with the rest two-up
@@ -32,11 +29,9 @@ for (const [w, h] of [[390, 844], [360, 780]]) {
     const mounted = await tileBoxes(page, '.lw-tile');
     const wallH1 = await page.evaluate(() => document.querySelector('[data-lw=wall]').offsetHeight);
     const rows = await data(page);
-    // both are keyed differently (the first by id, the engine's by caption), so match through the data
-    const titleOf = Object.fromEntries(rows.map((e) => [e.id, 'Open ' + e.title]));
     let worst = 0;
     for (const e of rows) {
-      const a = reserved[e.id], b = mounted[e.id] || mounted[titleOf[e.id]];
+      const a = reserved[e.id], b = mounted[e.id];
       if (!a || !b) { worst = Infinity; continue; }
       for (let i = 0; i < 4; i++) worst = Math.max(worst, Math.abs(a[i] - b[i]));
     }
@@ -47,7 +42,7 @@ for (const [w, h] of [[390, 844], [360, 780]]) {
     const phoneMap = await page.evaluate(() => JSON.parse(document.querySelector('[data-lw=hang]').textContent).phone);
     const why = [];
     for (const e of rows) {
-      const b = mounted[e.id] || mounted[titleOf[e.id]];
+      const b = mounted[e.id];
       const full = Math.abs(b[2] - (wallW - 12)) <= 1;
       const wide = phoneMap.cells[e.id] && phoneMap.cells[e.id][2] === phoneMap.cols;
       if (wide && !full) why.push(`${e.id} (full width in the hang) is ${b[2]}px of ${wallW}`);

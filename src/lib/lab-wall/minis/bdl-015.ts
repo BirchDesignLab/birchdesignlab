@@ -5,10 +5,7 @@
  */
 import { clamp } from '../draw';
 import type { Mini, MiniFactory } from '../types';
-import { framed } from './shared';
 import { makeField, type Col } from '../../../experiments/bdl-015/heat';
-
-export const hint = 'Tap to pour';
 
 const GROUND = '#0b0912', INK = '#f3eef8', SOFT = '#c6bdd4', LINE_INK = '#ff4d6d';
 const PX = 'VT323,Consolas,"Cascadia Mono",monospace';
@@ -71,5 +68,4 @@ const factory: MiniFactory = (): Mini => {
   };
 };
 
-// open, the camera sits in the room the controls leave it (framed)
-export default framed(factory);
+export default factory;

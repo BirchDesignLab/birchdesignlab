@@ -1,6 +1,6 @@
 // rest: the wall at rest draws nothing; nothing darkens; a hovered tile wakes with no jump
 // One suite of the Lab wall's careless-hand check (scripts/lab-wall/robust.mjs runs it; alone: BASE=... node scripts/lab-wall/robust/rest.mjs).
-import { ok, wait, watch, context, data, labelOf, center, settle, countRepaints, repaints, busy, finish } from './lib.mjs';
+import { ok, wait, watch, context, data, center, settle, countRepaints, repaints, busy, finish } from './lib.mjs';
 for (const scheme of ['dark', 'light']) {
   const ctx = await context({ scheme });
   await countRepaints(ctx);
@@ -12,7 +12,7 @@ for (const scheme of ['dark', 'light']) {
   ok(busy(still).length === 0, `${scheme}: at rest, no tile repaints in 3s${busy(still).length ? ': ' + busy(still).join(' ') : ''}`);
   const rows = await data(page);
   const lit = rows.find((e) => e.id === 'bdl-012') || rows[0];
-  const c = await center(page, labelOf(lit));
+  const c = await center(page, lit.id);
   await page.mouse.move(c.x, c.y, { steps: 8 });
   await wait(page, 300);
   const woke = await repaints(page, 1000);
@@ -77,7 +77,7 @@ for (const scheme of ['dark', 'light']) {
       if (KEEPS.includes(e.id)) jumps.push(`${e.id} (no canvas)`);
       continue;
     }
-    const c = await center(page, labelOf(e));
+    const c = await center(page, e.id);
     await page.mouse.move(1, 1);
     await wait(page, 1300);
     const quiet = await repaints(page, 300);

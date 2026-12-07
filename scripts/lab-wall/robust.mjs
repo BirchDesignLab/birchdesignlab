@@ -1,7 +1,7 @@
 // The careless-hand check for the Lab wall on /lab/. Run it after any change to the wall.
 //
-//   BASE=http://localhost:4400 node scripts/lab-wall/robust.mjs           the quick run: the wall's core, about 70 seconds
-//   BASE=http://localhost:4400 node scripts/lab-wall/robust.mjs --full    every check (or FULL=1), about 2.5 minutes; before a PR that touches the wall
+//   BASE=http://localhost:4400 node scripts/lab-wall/robust.mjs           the quick run: the wall's core
+//   BASE=http://localhost:4400 node scripts/lab-wall/robust.mjs --full    every check (or FULL=1); before a PR that touches the wall
 //   SUITES=desktop,late ...   only these suites (names below; --list prints them with what each covers)
 //   JOBS=<n> ...              suites run side by side in this many browsers (default: the cores less four, at most 12); the timing-sensitive ones run alone first
 //   LATE_RUNS=<n> ...         runs per late-font case (16 in the full run, 3 in the quick one)
@@ -9,9 +9,11 @@
 //
 // BASE is a built (npm run build, then npm run preview or any static server on dist/) or dev site; default
 // http://localhost:4400. It drives real GPU Chromium (--use-angle=d3d11 --enable-gpu) the way a careless hand
-// would: opening and closing pieces by the button, Esc and Back, a second click while the first is still
-// opening, spamming the arrows, resizing and switching the scheme with a piece open, Wall/List/Wall at speed,
-// links to a piece, a finger on a phone, a hidden tab, a slow connection, an engine that will not load.
+// would. Every tile is a real link (a div where a piece has no page), so a click, Enter, a middle click or a tap goes to
+// the piece, before the engine arrives as after it, and a finger's drag does not follow a link. An old /lab/#bdl-012 link is
+// sent on to the piece before the first paint (a hash naming no piece is left alone), and nothing of the old overlay is left
+// in the page. Around that: Wall/List/Wall at speed, the filter, hover and the awake tile, every tile drawn, the first paint's
+// framed tiles and the held box, a web font that lands late, a slow connection, an engine that will not load, a phone.
 // One line per check, "ok" or "FAIL"; the browsers' console errors are printed at the end; exit code 1 on any FAIL.
 // Each suite is its own file under robust/ (helpers in robust/lib.mjs) and runs in its own node process and browser,
 // so suites share nothing; one can be run alone: BASE=... node scripts/lab-wall/robust/<suite>.mjs.
@@ -24,39 +26,26 @@ import { availableParallelism } from 'node:os';
 const HERE = join(dirname(fileURLToPath(import.meta.url)), 'robust');
 
 // In the order the checks print. `quick`: in the default run. `alone`: timing-sensitive, so it runs with no other suite beside it.
-// `env`: what the quick run changes for that suite. `weight`: seconds it took alone in the one-file script (12-03-26), longest started first.
+// `env`: what the quick run changes for that suite. `weight`: about how many seconds it takes alone, longest started first (measured
+// 12-03-26 in the one-file script; the suites edited when the wall's overlay was removed carry estimates, so they only order the queue).
 const SUITES = [
   { name: 'drawn-desk', weight: 24, quick: true, what: "every tile drawn at 1440, dark and light" },
   { name: 'drawn-phone', weight: 25, quick: true, what: "every tile drawn at 390, dark and light" },
-  { name: 'desktop', weight: 64, quick: true, what: "open and close by the button, Esc and Back, double clicks, stepping, the scheme and resizes with a piece open, the keyboard" },
-  { name: 'desktop-b', weight: 68, what: "Wall/List/Wall at speed, the filter in both views, hover, whole titles, the loop, no lamp" },
+  { name: 'desktop', weight: 40, quick: true, what: "every tile a link to its piece (a div where there is none), no overlay left, click, Enter and middle click go to the piece, the scheme, resizes, Tab and the focus ring" },
+  { name: 'desktop-b', weight: 62, what: "Wall/List/Wall at speed, the entrance playing once, the filter in both views, hover, whole titles, the loop, no lamp" },
   { name: 'header-phone', weight: 16, what: "the phone header has no bulb; a tap on the edge of Contact goes to Contact" },
-  { name: 'links', weight: 29, what: "links to a piece: open, Back, capitals, unknown ids, List remembered, the filter" },
-  { name: 'no-engine', weight: 12, what: "an engine that will not load, and a reload onto a piece with no engine" },
-  { name: 'reload', weight: 98, what: "a piece open across a reload: Back is never a dead press" },
-  { name: 'early', weight: 38, quick: true, what: "a click, key or tap before the engine arrives is not lost" },
+  { name: 'links', weight: 30, quick: true, what: "old /lab/#bdl-0xx links go to the piece (capitals, every piece, List remembered); a hash naming no piece is left alone" },
+  { name: 'no-engine', weight: 6, what: "an engine that will not load: the page falls back to the List" },
+  { name: 'early', weight: 25, quick: true, what: "a click, key or tap on a framed tile before the engine arrives goes to the piece; a middle click leaves nothing remembered" },
   { name: 'slow', weight: 5, quick: true, alone: true, what: "a slow connection: the first paint holds framed tiles and the box never moves" },
   { name: 'late', weight: 72, quick: true, env: { LATE_RUNS: '3' }, what: "a web font that lands after the wall was measured (LATE_RUNS runs per case)" },
   { name: 'held-box', weight: 63, quick: true, env: { LATE_RUNS: '3' }, what: "the held box on every path into the wall view (LATE_RUNS / 2 runs per path)" },
-  { name: 'phone', weight: 15, quick: true, what: "a finger on a phone: drag, tap, swipe on the card, close" },
+  { name: 'phone', weight: 15, quick: true, what: "a finger on a phone: a drag scrolls and follows no link, a tap on the awake tile goes to its piece, the List" },
   { name: 'portal-phone', weight: 24, quick: true, what: "on a phone the Portal tile waits for the visitor: ten seconds with no input, at most one slow step (#346)" },
   { name: 'rest', weight: 69, what: "the wall at rest draws nothing; nothing darkens; a hovered tile wakes with no jump" },
-  { name: 'pace', weight: 15, alone: true, what: "the flight keeps its pace at 4x CPU throttle" },
-  { name: 'motion-tablet', weight: 36, what: "reduced motion, a tablet with a mouse, the capped wall edges at 1920" },
-  { name: 'try-still', weight: 88, what: "try me: every piece, opened and stepped to, holds still five seconds with its chip up" },
-  { name: 'try-input', weight: 43, what: "try me: the first input plays a piece and takes the chip; chip life; a tap on a touch screen" },
-  { name: 'try-chip-a', weight: 76, what: "try me: the chip and the insets on every piece at 1440, 1024 and 820" },
-  { name: 'try-chip-b', weight: 76, what: "try me: the chip and the insets on every piece at 900 and 390" },
-  { name: 'try-click-a', weight: 100, what: "try me: every piece opened by a click on its tile, at 1440 and 900 dark" },
-  { name: 'try-click-b', weight: 100, what: "try me: every piece opened by a click (a tap) on its tile, at 900 light and 390" },
-  { name: 'try-click-c', weight: 50, what: "try me: every piece opened by a click on its tile, at 820 by 1180" },
-  { name: 'try-end', weight: 10, what: "try me: reduced motion keeps the chip still; the entrance plays once, not again from the List" },
-  { name: 'talk', weight: 98, what: "\"Talk to us\" in the open bar, and the hash kept for a linked piece" },
-  { name: 'head', weight: 73, what: "the head and controls (task 142): headline, switch, caps, meta line, one head in both views" },
-  { name: 'arrival', weight: 15, what: "arriving from a link: no ring on Back until a key, a phone visitor back at the top" },
+  { name: 'motion-tablet', weight: 30, what: "reduced motion, a tablet with a mouse, the capped wall edges at 1920" },
+  { name: 'head', weight: 50, what: "the head and controls (task 142): headline, switch, caps, one head in both views" },
   { name: 'phone-hang', weight: 10, quick: true, what: "the phone (task 144): the first paint hangs the boxes the engine does; the lead pieces full width, the rest half a row" },
-  { name: 'phone-thumb', weight: 53, what: "the phone (task 144): the thumb bar and the peek on every piece, at 390 and 360" },
-  { name: 'phone-short', weight: 91, what: "the phone (task 144): short windows and a phone on its side" },
   { name: 'phone-header', weight: 12, what: "the phone (task 144): the /lab/ header under 480px, and every other page as it was" },
 ];
 

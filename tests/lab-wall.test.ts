@@ -2,9 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
-  VIEW_KEY, counterLabel, hashFor, idFromHash, inFilter, readFilter, readView, stepTarget, tryLine, writeView,
+  VIEW_KEY, inFilter, linkFromHash, pieceLinks, readFilter, readView, redirectInline, writeView,
 } from '../src/lib/lab-wall/model';
-import { bestLines, fit, per } from '../src/lib/lab-wall/minis/shared';
+import { SCHOOLS, SCHOOL_DIR, bestLines, coverRect, drawSchool, fit, per, wideShare } from '../src/lib/lab-wall/minis/shared';
+import { existsSync } from 'node:fs';
 import { revealSteps } from '../src/lib/lab-wall/layout';
 import { MINI_IDS } from '../src/lib/lab-wall/minis';
 import { POSTER_IDS, posterSrc } from '../src/lib/lab-wall/reserve';
@@ -57,67 +58,45 @@ describe('the filter', () => {
   });
 });
 
-describe('the "Try it" line', () => {
-  it('says move and touch the way the device does them', () => {
-    expect(tryLine('Move to turn it', false)).toBe('Try it: move to turn it');
-    expect(tryLine('Move to turn it', true)).toBe('Try it: drag to turn it');
-    expect(tryLine('Touch a node', false)).toBe('Try it: click a node');
-    expect(tryLine('Touch a node', true)).toBe('Try it: touch a node');
+describe('an old link to a piece (/lab/#bdl-007)', () => {
+  const links = pieceLinks([
+    { id: 'bdl-012', href: '/lab/bdl-012' },
+    { id: 'bdl-010', href: '/t/quiet/' },
+    { id: 'bdl-003', href: null },
+  ]);
+  it('maps each piece with somewhere to go, by its id in lower case; a piece with no link is left out', () => {
+    expect(links).toEqual({ 'bdl-012': '/lab/bdl-012', 'bdl-010': '/t/quiet/' });
+    expect(pieceLinks([{ id: 'BDL-007', href: '/lab/bdl-007' }])).toEqual({ 'bdl-007': '/lab/bdl-007' });
   });
-  it('leaves other hints as written, lower-cased at the front', () => {
-    expect(tryLine('Scroll the page', false)).toBe('Try it: scroll the page');
+  it('goes to the piece its hash names, whatever the case, and through an escaped character', () => {
+    expect(linkFromHash('#bdl-012', links)).toBe('/lab/bdl-012');
+    expect(linkFromHash('#BDL-012', links)).toBe('/lab/bdl-012');
+    expect(linkFromHash('#bdl-010', links)).toBe('/t/quiet/');
+    expect(linkFromHash('#bdl%2D012', links)).toBe('/lab/bdl-012');
   });
-  it('is nothing for a piece with no miniature', () => {
-    expect(tryLine(null, false)).toBeNull();
-    expect(tryLine(undefined, true)).toBeNull();
-    expect(tryLine('', false)).toBeNull();
+  it('leaves the page alone for no hash, a hash for nothing here, a piece with no link, or a broken escape', () => {
+    for (const h of ['', '#', '#nonsense', '#bdl-003', '#bdl-004', '#bdl-012/extra', '#%E0%A4%A', 'bdl-012', '#constructor', '#__proto__', '#toString']) {
+      expect(linkFromHash(h, links), h).toBeNull();
+    }
   });
-});
-
-describe('stepping between pieces', () => {
-  const pool = ['a', 'b', 'c'];
-  it('moves one way or the other and wraps at the ends', () => {
-    expect(stepTarget(pool, 'a', 1)).toBe('b');
-    expect(stepTarget(pool, 'c', 1)).toBe('a');
-    expect(stepTarget(pool, 'a', -1)).toBe('c');
-    expect(stepTarget(pool, 'b', -1)).toBe('a');
+  /** Runs the head script's text with a stand-in location; returns where it went, if anywhere. */
+  const run = (hash: string): string | null => {
+    let went: string | null = null;
+    const location = { hash, replace: (u: string) => { went = u; } };
+    new Function('location', redirectInline(links))(location);
+    return went;
+  };
+  it('runs, as the head script, exactly what linkFromHash says, with location.replace', () => {
+    for (const h of ['#bdl-012', '#BDL-012', '#Bdl-010', '#bdl%2D012', '', '#', '#nonsense', '#bdl-003', '#%E0%A4%A', '#constructor', '#__proto__']) {
+      expect(run(h), h).toBe(linkFromHash(h, links));
+    }
   });
-  it('goes nowhere with one piece, none, or a current that is not in the pool', () => {
-    expect(stepTarget(['a'], 'a', 1)).toBeNull();
-    expect(stepTarget([], 'a', 1)).toBeNull();
-    expect(stepTarget(pool, 'z', 1)).toBeNull();
-  });
-});
-
-describe('the words around an open piece', () => {
-  it('reads "<position> of <count>"', () => {
-    expect(counterLabel(1, 11)).toBe('1 of 11');
-    expect(counterLabel(4, 4)).toBe('4 of 4');
-  });
-  it('puts the piece in the address bar as a hash', () => {
-    expect(hashFor('bdl-007')).toBe('#bdl-007');
-  });
-});
-
-describe('a link to a piece', () => {
-  const ids = ['bdl-012', 'bdl-007', 'bdl-001'];
-  it('names a listed piece by its hash', () => {
-    expect(idFromHash('#bdl-007', ids)).toBe('bdl-007');
-    expect(idFromHash(hashFor('bdl-012'), ids)).toBe('bdl-012');
-  });
-  it('does not mind case or an escaped character', () => {
-    expect(idFromHash('#BDL-007', ids)).toBe('bdl-007');
-    expect(idFromHash('#bdl%2D001', ids)).toBe('bdl-001');
-  });
-  it('is nothing for no hash, a hash for nothing here, an id that is not listed, or a broken escape', () => {
-    expect(idFromHash('', ids)).toBeNull();
-    expect(idFromHash('#', ids)).toBeNull();
-    expect(idFromHash('#nope', ids)).toBeNull();
-    expect(idFromHash('#bdl-004', ids)).toBeNull();
-    expect(idFromHash('#bdl-007/extra', ids)).toBeNull();
-    expect(idFromHash('#%E0%A4%A', ids)).toBeNull();
-    expect(idFromHash('bdl-007', ids)).toBeNull();
-    expect(idFromHash('#bdl-007', [])).toBeNull();
+  it('writes the links so no "<" can end the script block early', () => {
+    const text = redirectInline({ 'bdl-x': '/lab/</script><b>' });
+    expect(text).not.toContain('<');
+    let went: string | null = null;
+    new Function('location', text)({ hash: '#bdl-x', replace: (u: string) => { went = u; } });
+    expect(went).toBe('/lab/</script><b>');
   });
 });
 
@@ -237,5 +216,41 @@ describe('the wall has no lamp (lab-wall.css)', () => {
   });
   it('still defines --lw-glow, the colour of the List lit Portal card', () => {
     expect(css).toMatch(/:root \{ --lw-glow: 255 222 160; \}/);
+  });
+});
+
+describe('the six styles as pictures of their real pages', () => {
+  it('has a wide and a tall picture on disk for every style', () => {
+    expect(SCHOOLS).toHaveLength(6);
+    for (const s of SCHOOLS) for (const kind of ['wide', 'tall']) expect(existsSync('public' + SCHOOL_DIR + s.slug + '-' + kind + '.webp'), s.slug + '-' + kind).toBe(true);
+  });
+  it('crops a picture to cover the box, on the focus, never past an edge', () => {
+    // a 2:1 box from a 960x540 picture: full width, 480 tall, centred on the focus
+    expect(coverRect(960, 540, 200, 100, { x: 0.5, y: 0.5 })).toEqual([0, 30, 960, 480]);
+    // a focus near the top is held at the edge
+    expect(coverRect(960, 540, 200, 100, { x: 0.5, y: 0 })).toEqual([0, 0, 960, 480]);
+    // a narrow box: full height, a strip of the width
+    const [sx, sy, sw, sh] = coverRect(520, 967, 50, 967, { x: 1, y: 0.5 });
+    expect([sy, sh]).toEqual([0, 967]);
+    expect(sx + sw).toBeCloseTo(520, 5);
+  });
+  it('shows the tall picture in a tall or square box, the wide one in a wide box, and crosses between', () => {
+    expect(wideShare(100, 200)).toBe(0);
+    expect(wideShare(100, 100)).toBe(0);
+    expect(wideShare(270, 100)).toBe(1);
+    const mid = wideShare(140, 100);
+    expect(mid).toBeGreaterThan(0);
+    expect(mid).toBeLessThan(1);
+  });
+  it('draws the ground until the picture is here, then the picture the box calls for', () => {
+    const calls: string[] = [];
+    const c = { fillStyle: '', globalAlpha: 1, fillRect: () => calls.push('ground'), drawImage: () => calls.push('picture') } as unknown as CanvasRenderingContext2D;
+    const asked: string[] = [];
+    drawSchool({ img: () => null, pic: (src) => { asked.push(src); return null; } }, 0, c, 300, 100);
+    expect(calls).toEqual(['ground']);
+    expect(asked).toEqual([SCHOOL_DIR + 'bauhaus-wide.webp']);
+    const im = { naturalWidth: 520, naturalHeight: 967 } as HTMLImageElement;
+    drawSchool({ img: () => null, pic: () => im }, 0, c, 100, 300);
+    expect(calls).toEqual(['ground', 'ground', 'picture']);
   });
 });

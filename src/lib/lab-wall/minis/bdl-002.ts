@@ -1,10 +1,7 @@
 /** BDL-002 The Styleguide. Ported from the mockup's spec-a.js. */
 import { T, TAU, clamp, ease, mix, rr } from '../draw';
-import { NO_INSET } from '../types';
-import type { Inset, Mini, MiniFactory } from '../types';
+import type { Mini, MiniFactory } from '../types';
 import { bestLines } from './shared';
-
-export const hint = 'Move to restyle';
 
 interface Pal { n: string; bg: string; ink: string; ac: string; sw: string[] }
 interface Face { n: string; f: string; caps: number; tr: number; st: string }
@@ -24,12 +21,12 @@ const FACES: Face[] = [
 type Chip = { n: string; x: number; y: number; w: number };
 
 const factory: MiniFactory = (): Mini => {
-  let W = 0, H = 0, I: Inset = NO_INSET;
+  let W = 0, H = 0;
   let from: Sel = { p: 0, f: 0 }, to: Sel = { p: 0, f: 0 }, m = 1, k = 0, nextAuto = 4.5;
   const set = (p: number, f: number) => { if (p === to.p && f === to.f) return; from = { ...to }; to = { p, f }; m = 0; };
   return {
     t0: 0,
-    resize(w, h, _dpr, inset = NO_INSET) { W = w; H = h; I = inset; },
+    resize(w, h) { W = w; H = h; },
     // rest: the house palette and Marcellus, chips and swatches all showing, at every size
     rest() { return 0; },
     enter(_p, t) { set((to.p + 1) % 3, (to.f + 1) % 3); nextAuto = t + 6; },
@@ -43,8 +40,7 @@ const factory: MiniFactory = (): Mini => {
 
       // The composition for the box: the two chip rows stack, a row breaks onto a second line when it will not fit, the specimen
       // takes what is left, and in a box too short for that the small labels go. Type is never under 9px.
-      // Open, the room the controls leave it (the inset) comes first: the rows start under Back, clear of the arrows, and the swatches sit above the foot.
-      const pad = Math.max(8, W * 0.06), padL = Math.max(pad, I.left), maxW = W - padL - Math.max(pad, I.right), foot = Math.max(pad * 0.5, I.bottom);
+      const pad = Math.max(8, W * 0.06), padL = pad, maxW = W - 2 * pad, foot = pad * 0.5;
       const pf = clamp(Math.min(H * 0.034, W * 0.052), 9, 26), lf = Math.max(9, pf * 0.9), ph = pf * 1.9, cg = pf * 0.5, rg = pf * 0.45;
       const chipFont = (i: number, fam?: string[]) => `${pf}px ${fam ? fam[i] : 'Marcellus, serif'}`;
       const flow = (names: string[], fam?: string[]): { chips: Chip[]; rows: number } => {
@@ -60,8 +56,8 @@ const factory: MiniFactory = (): Mini => {
       const pals = flow(PAL.map((q) => q.n)), faces = flow(FACES.map((q) => q.n), FACES.map((q) => q.f));
       const sr = clamp(Math.min(H * 0.033, maxW / 14), 5, 18), swH = sr * 2 + foot;
       const secH = (rows: number, labels: boolean) => (labels ? lf * 1.7 : 0) + rows * ph + (rows - 1) * rg;
-      // the top keeps the first row clear of the open piece's Back button and counter (a tile is short, and gets the least)
-      const top = Math.max(pad * 0.7, Math.min(H * 0.1, 54), I.top);
+      // the first row sits a little way down (a tile is short, and gets the least)
+      const top = Math.max(pad * 0.7, Math.min(H * 0.1, 54));
       const sec = (labels: boolean) => top + secH(pals.rows, labels) + pad * 0.6 + secH(faces.rows, labels) + pad * 0.7;
       let labels = true;
       if (H - sec(true) - swH - pad * 0.5 < Math.max(44, H * 0.2)) labels = false;

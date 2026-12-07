@@ -2,8 +2,6 @@
 import { T, clamp, ease, lerp, mulberry32 } from '../draw';
 import type { Mini, MiniFactory } from '../types';
 
-export const hint = 'Move to scratch';
-
 type Pt = { x: number; y: number };
 type Stroke = { pts: Pt[]; len: number };
 type PlanItem = { g: string; l: number; col: number; jit: number; sc: number };

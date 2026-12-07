@@ -1,7 +1,7 @@
 // motion-tablet: reduced motion, a tablet with a mouse, the capped wall edges at 1920
 // One suite of the Lab wall's careless-hand check (scripts/lab-wall/robust.mjs runs it; alone: BASE=... node scripts/lab-wall/robust/motion-tablet.mjs).
-import { browser, ok, wait, watch, context, data, labelOf, state, center, settle, drawnNow, countRepaints, repaints, busy, finish } from './lib.mjs';
-{ // prefers-reduced-motion: the wall works as it always has (drawn, woken by the mouse, opened and closed)
+import { browser, ok, wait, watch, context, data, bare, center, settle, drawnNow, countRepaints, repaints, busy, finish } from './lib.mjs';
+{ // prefers-reduced-motion: the wall works as it always has (drawn, woken by the mouse, a click goes to the piece)
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
   await ctx.addInitScript(() => { try { localStorage.setItem('scheme', 'dark'); } catch (e) { /* storage blocked */ } });
   await countRepaints(ctx);
@@ -10,22 +10,17 @@ import { browser, ok, wait, watch, context, data, labelOf, state, center, settle
   await settle(page);
   const rows = await data(page);
   let bad = [];
-  for (const e of rows) { const st = await drawnNow(page, labelOf(e)); if (!st.up) bad.push(e.id); }
+  for (const e of rows) { const st = await drawnNow(page, e.id); if (!st.up) bad.push(e.id); }
   ok(bad.length === 0, `reduced motion: every tile drawn${bad.length ? ': ' + bad.join(' ') : ''}`);
-  const e = rows.find((x) => x.id === 'bdl-010') || rows[0];
-  const c = await center(page, labelOf(e));
+  const e = rows.find((x) => x.id === 'bdl-010' && x.href) || rows.find((x) => x.href);
+  const c = await center(page, e.id);
   await page.mouse.move(c.x, c.y, { steps: 6 });
   await wait(page, 300);
   const woke = await repaints(page, 1000);
   ok(woke[e.id] >= 20, `reduced motion: a hovered tile wakes (${woke[e.id]} frames in 1s)`);
+  const there = page.waitForURL((u) => bare(u.pathname) === bare(e.href), { waitUntil: 'commit', timeout: 15000 }).then(() => true, () => false);
   await page.mouse.click(c.x, c.y);
-  await wait(page, 1300);
-  const st = await state(page);
-  ok(st.cur === labelOf(e) && st.door, `reduced motion: a click opens the piece (${st.cur})`);
-  await page.keyboard.press('Escape');
-  await wait(page, 1300);
-  const st2 = await state(page);
-  ok(st2.cur === null && !st2.door, 'reduced motion: Esc closes it');
+  ok(await there, `reduced motion: a click goes to the piece (${e.href}; ${page.url()})`);
   await ctx.close();
 }
 
