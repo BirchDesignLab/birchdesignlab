@@ -1,16 +1,15 @@
-// head: the head and controls (task 142): headline, switch, caps, meta line, one head in both views
+// head: the head and controls (task 142): headline, switch, caps, one head in both views
 // One suite of the Lab wall's careless-hand check (scripts/lab-wall/robust.mjs runs it; alone: BASE=... node scripts/lab-wall/robust/head.mjs).
-import { ok, wait, shot, watch, context, data, labelOf, center, settle, finish } from './lib.mjs';
+import { ok, wait, shot, watch, context, settle, finish } from './lib.mjs';
 // ---------- head and controls (task 142) ----------
 // The wall has a visible headline ("The Lab") and its sentence, one quiet text row for Wall / List beside the hint, no filter on the
-// wall, and no tracked capitals in the wall's words or the open piece's. The open piece's meta line ends with the BDL number.
+// wall, and no tracked capitals in the wall's words.
 {
   const words = (page) => page.evaluate(() => {
     const cs = (el) => (el ? getComputedStyle(el) : null);
     const sty = (sel, found) => { const el = found || document.querySelector(sel); if (!el) return null; const s = cs(el); return { sel, tt: s.textTransform, ls: s.letterSpacing, ff: s.fontFamily.split(',')[0].replace(/['"]/g, '').trim(), fs: parseFloat(s.fontSize) }; };
     return [
-      sty('.lw-tile .lw-k'), sty('.lw-tile .lw-d'), sty('.lw-tile .lw-o'), sty('.lw-meta'), sty('.lw-count'), sty('.lw-back'), sty('.lw-chip'),
-      sty('.lw-visit'), sty('.lw-talk'), ...[...document.querySelectorAll('.lw-toggle button')].map((b) => sty('.lw-toggle button ' + b.textContent.trim(), b)),
+      sty('.lw-tile .lw-k'), sty('.lw-tile .lw-d'), sty('.lw-tile .lw-o'), ...[...document.querySelectorAll('.lw-toggle button')].map((b) => sty('.lw-toggle button ' + b.textContent.trim(), b)),
     ].filter(Boolean);
   });
   const tracked = (rows) => rows.filter((r) => r.tt === 'uppercase' || r.tt === 'capitalize' || !(r.ls === 'normal' || parseFloat(r.ls) === 0) || !/^Spectral/.test(r.ff)).map((r) => `${r.sel} ${r.tt} ${r.ls} ${r.ff}`);
@@ -65,28 +64,6 @@ import { ok, wait, shot, watch, context, data, labelOf, center, settle, finish }
     const cap = tracked((await words(page)).filter((r) => /lw-(k|d|o)\b|toggle/.test(r.sel)));
     ok(cap.length === 0, `caps ${w} ${scheme}: tile captions and the view row are sentence case in Spectral, untracked${cap.length ? ': ' + cap.join('; ') : ''}`);
 
-    // the open piece: the bar, the count pill, Back, the chip, Visit and Talk
-    const rows = await data(page);
-    const live = rows.find((r) => r.id === 'bdl-010' && r.live) ?? rows.find((r) => r.live);
-    const c = await center(page, labelOf(live));
-    if (touch) await page.touchscreen.tap(c.x, c.y);
-    else { await page.mouse.move(c.x, c.y, { steps: 5 }); await page.mouse.click(c.x, c.y); }
-    await wait(page, 2400);
-    const dws = await words(page);
-    const bad = tracked(dws.filter((r) => /^\.lw-(meta|count|back|chip|visit|talk)$/.test(r.sel)));
-    ok(bad.length === 0 && dws.filter((r) => /^\.lw-(meta|count|back|chip|visit|talk)$/.test(r.sel)).length === 6, `caps ${w} ${scheme}: the open bar's meta line, the count pill, Back, the chip, Visit and Talk are sentence case in Spectral, untracked${bad.length ? ': ' + bad.join('; ') : ''}`);
-    const meta = await page.evaluate(() => {
-      const m = document.querySelector('[data-lw=meta]'), id = m.querySelector('.lw-id'), hint = document.querySelector('[data-lw=hint]');
-      return { text: m.textContent, last: m.lastElementChild === id && m.lastChild === id, id: id ? id.textContent : null, color: getComputedStyle(m).color, idColor: id ? getComputedStyle(id).color : null, keys: getComputedStyle(document.querySelector('.lw-keys')).color, hintColor: getComputedStyle(hint).color };
-    });
-    // on a phone the piece's place leads the line ("1 of 12 · "); off a phone nothing does
-    const lead = /^\d+ of \d+ · /.test(meta.text);
-    ok(meta.text.endsWith(live.designation) && meta.id === live.designation && meta.last && lead === touch && meta.text.replace(/^\d+ of \d+ · /, '').startsWith(live.kindLabel + ' · ' + live.month),
-      `meta ${w} ${scheme}: the BDL number ends the line, after the kind and the month${touch ? ', and the place leads it' : ''}: ${meta.text}`);
-    ok(meta.color === meta.idColor && meta.color === meta.hintColor, `meta ${w} ${scheme}: the whole line, the number included, is in the muted colour (${meta.color} / ${meta.idColor} / ${meta.hintColor})`);
-    if (w === 1440 && scheme === 'dark') await shot(page, 'caps-open-1440');
-    await page.keyboard.press('Escape');
-    await wait(page, 1300);
     await ctx.close();
   }
 

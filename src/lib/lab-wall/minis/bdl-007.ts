@@ -1,16 +1,13 @@
 /** BDL-007 The Shining Tree (2.5D points and lines). Ported from the mockup's spec-b.js. */
 import { T, TAU, mulberry32 } from '../draw';
-import { NO_INSET } from '../types';
-import type { Inset, Mini, MiniFactory } from '../types';
-
-export const hint = 'Move to turn it';
+import type { Mini, MiniFactory } from '../types';
 
 type V3 = [number, number, number];
 type Leaf = { p: V3; c: string; s: number; ph: number };
 type Seg = { a: V3; b: V3; w: number };
 
 const factory: MiniFactory = (): Mini => {
-  let W = 0, H = 0, I: Inset = NO_INSET, spin = 0.55;
+  let W = 0, H = 0, spin = 0.55;
   const r = mulberry32(707);
   const R = (y: number) => 0.034 * (1 - 0.55 * y) + (y < 0.07 ? 0.02 * (1 - y / 0.07) : 0);
   const CX = (y: number) => 0.012 * Math.sin(y * 5.5);
@@ -43,15 +40,14 @@ const factory: MiniFactory = (): Mini => {
   for (let i = 0; i < 90; i++) { const a = r() * TAU, rad = Math.sqrt(r()) * 0.09; leaves.push({ p: [Math.cos(a) * rad, 0.93 + r() * 0.1, Math.sin(a) * rad], c: LEAF[Math.floor(r() * LEAF.length)]!, s: 1.6 + r() * 1.6, ph: r() * TAU }); }
   return {
     t0: 0,
-    resize(w, h, _dpr, inset = NO_INSET) { W = w; H = h; I = inset; },
+    resize(w, h) { W = w; H = h; },
     // rest: the tree turned a little off square, so its branches read in depth, at every size
     rest() { return 0; },
     draw(c, t, dt, p) {
       spin += dt * 0.16 * (1 - p.a);
       const yaw = spin + (p.x - 0.5) * 5.2 * p.a;
       const cs = Math.cos(yaw), sn = Math.sin(yaw);
-      // open, the tree stands in the room the controls leave it (the inset); the glow and the dark behind it run full bleed
-      const rh = H - I.top - I.bottom, S = rh * 0.72 * (1 + 0.012 * Math.sin(t * 0.9)), baseY = I.top + rh * 0.85, cx0 = I.left + (W - I.left - I.right) / 2;
+      const S = H * 0.72 * (1 + 0.012 * Math.sin(t * 0.9)), baseY = H * 0.85, cx0 = W / 2;
       const dark = T.dark;
       c.fillStyle = T.field; c.fillRect(0, 0, W, H);
       const gl = c.createRadialGradient(cx0, H * 0.45, 10, cx0, H * 0.45, W * 0.5);

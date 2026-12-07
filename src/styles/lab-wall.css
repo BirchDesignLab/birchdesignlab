@@ -1,6 +1,8 @@
 /*
  * The Lab wall (src/components/LabWall.astro, src/lib/lab-wall/wall.ts).
  *
+ * Each tile is a link straight to its piece; the wall opens nothing of its own.
+ *
  * Everything here waits on html[data-lab-view], which the inline line in
  * src/pages/lab/index.astro sets before first paint. Without script the
  * attribute never exists, so the page is the catalog list and nothing else.
@@ -13,15 +15,12 @@
  */
 
 /* ---------- hidden until script says so ---------- */
-.lw-hint, .lw-toggle, .lw-wall, .lw-scrim, .lw-door { display: none; }
+.lw-hint, .lw-toggle, .lw-wall { display: none; }
 html[data-lab-view] .lw-toggle { display: inline-flex; }
 html[data-lab-view='wall'] .lw-hint,
 html[data-lab-view='wall'] .lw-wall { display: block; }
-html[data-lab-view] .lw-scrim, html[data-lab-view] .lw-door { display: block; }
 
-/* While a piece is open the page does not scroll. */
-html.lw-locked { overflow: hidden; }
-/* Hiding the overflow while a piece is open would take an always-visible scrollbar away and widen the page under the scrim. */
+/* The scrollbar's room is kept whether the page scrolls or not, so the wall's width never changes with the page's height. */
 html[data-lab-view] { scrollbar-gutter: stable; }
 
 /* ---------- the page: the head, the filter, the wall ---------- */
@@ -107,7 +106,6 @@ html[data-lab-view='wall'] .lab-page > .lw-hint { align-self: center; padding-bo
   .lw-hint-fine { display: none; }
   .lw-hint-touch { display: inline; }
 }
-.lw-hint.lw-gone { opacity: 0; }
 
 /* ---------- the wall ---------- */
 .lw-wall {
@@ -121,7 +119,7 @@ html[data-lab-view='wall'] .lab-page > .lw-hint { align-self: center; padding-bo
   min-height: max(540px, calc(100svh - 16rem));
   /* The wall's colour is its ::before (below), not its own background, so that it can fade into the page at the edges of the
      capped wall. */
-  /* a tile that swells at the edge never makes the page scroll sideways; the open piece may still leave the wall vertically */
+  /* a tile that swells at the edge never makes the page scroll sideways */
   overflow-x: clip;
 }
 :root[data-scheme='light'] .lw-wall { --lw-wall: #d9d1be; --lw-cap: #f5f1e8; }
@@ -142,8 +140,9 @@ html[data-lab-view='wall'] .lab-page > .lw-hint { align-self: center; padding-bo
   }
 }
 
+/* A tile is a link to its piece (or, for a piece not live, a plain box): it keeps the wall's own colours, never the link's. */
 .lw-tile {
-  position: absolute; left: 0; top: 0;
+  position: absolute; left: 0; top: 0; display: block; color: inherit; text-decoration: none;
   border-radius: var(--r, 10px); background: var(--lw-cap);
   cursor: pointer; outline: none; touch-action: pan-y; -webkit-tap-highlight-color: transparent;
   user-select: none; will-change: transform;
@@ -166,20 +165,10 @@ html[data-lab-view='wall'] .lab-page > .lw-hint { align-self: center; padding-bo
 /* A picture fades in over the frame and caption that are already there: the miniature when its first frame is down, a still when it has arrived. */
 .lw-face canvas { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: block; opacity: 0; transition: opacity 0.7s var(--ease-weighted); }
 .lw-face canvas.lw-drawn { opacity: 1; }
-/* The frozen frame a landed piece fades out of (wall.ts, settle): on top of the new canvas, already drawn. */
-.lw-face canvas.lw-shot { opacity: 1; transition: none; transform-origin: 0 0; pointer-events: none; }
 /* A miniature's rest frame as a picture, under its canvas, from the first paint until the canvas has drawn (no tile is ever blank). */
 .lw-poster { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: center; display: block; pointer-events: none; }
 .lw-still { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: top center; display: block; opacity: 0; transition: opacity 0.7s var(--ease-weighted); }
 .lw-still.lw-drawn { opacity: 1; }
-/* An open still sits whole in the room the controls leave it (--lw-in-* are measured and written on the open tile: wall.ts, measureBar); the
-   foot of the room is the chip's strip, so nothing it draws is under Back, the counter, an arrow or the chip. In flight it is laid out
-   the same way and moved by transform (wall.ts, planFlight's room), so the rule below this one (object-fit: fill) still applies there. */
-.lw-tile.lw-open .lw-still {
-  left: var(--lw-in-left, 0px); top: var(--lw-in-top, 0px);
-  width: calc(100% - var(--lw-in-left, 0px) - var(--lw-in-right, 0px)); height: calc(100% - var(--lw-in-top, 0px) - var(--lw-in-bottom, 0px));
-  object-fit: contain; object-position: center;
-}
 .lw-plain { position: absolute; inset: 0; display: grid; place-items: center; padding: 12px; text-align: center; color: var(--mark); font-family: var(--font-display); font-size: var(--text-lg); line-height: 1.2; }
 .lw-veil { position: absolute; inset: 0; background: var(--lw-wall); opacity: 0; pointer-events: none; }
 
@@ -198,7 +187,7 @@ html[data-lab-view='wall'] .lab-page > .lw-hint { align-self: center; padding-bo
 .lw-tile.lw-hot .lw-k, .lw-tile:focus-visible .lw-k { display: none; }
 /* the one hover signal: the swell (wall.ts), the ring below, and the Open cue in the caption in place of the kind; the number stays off the tile */
 .lw-tile.lw-hot .lw-o, .lw-tile:focus-visible .lw-o { display: inline-flex; }
-.lw-tile.lw-hot:not(.lw-open)::after, .lw-tile:focus-visible:not(.lw-open)::after { opacity: 1; }
+.lw-tile.lw-hot::after, .lw-tile:focus-visible::after { opacity: 1; }
 /* keyboard focus is the same single ring: the global base.css outline is off so it is not a second one */
 .lw-tile:focus-visible { outline: none; }
 .lw-tile.lw-xs .lw-k, .lw-tile.lw-sm .lw-k { display: none; }
@@ -206,17 +195,13 @@ html[data-lab-view='wall'] .lab-page > .lw-hint { align-self: center; padding-bo
 .lw-tile.lw-xs .lw-cap { padding: 0 7px; }
 .lw-tile.lw-xs .lw-t { font-size: 11.5px; }
 .lw-tile.lw-xs .lw-o { display: none !important; }
-.lw-tile.lw-open { cursor: default; touch-action: none; }
+/* the site's pressed link dims (base.css); a tile pressed on its way to the piece stays as it is */
+a.lw-tile:active { opacity: 1; }
+/* a piece that is not live has nothing to go to */
+div.lw-tile { cursor: default; }
 /* a piece the filter has let go: it stays where it hangs, sunk into the wall */
 .lw-tile.lw-out { cursor: default; pointer-events: none; box-shadow: none; }
 .lw-hot { z-index: 10; }
-.lw-flying { z-index: 38; }
-/* In flight (wall.ts, fly): the tile, its face and each picture in it move by transforms from their top left corners; a
-   picture is stretched to the box its transform gives it (which keeps its own aspect), and the ring is not drawn. */
-.lw-tile.lw-fly, .lw-tile.lw-fly .lw-face > * { transform-origin: 0 0; }
-.lw-tile.lw-fly .lw-poster, .lw-tile.lw-fly .lw-still { object-fit: fill; }
-.lw-wall .lw-tile.lw-fly::after { opacity: 0; transition: none; }
-.lw-open { z-index: 40; }
 
 /* The entrance plays once: after the List has shown (LabWall.astro), the wall's tiles are there as the wall comes back. */
 .lw-wall.lw-seen .lw-tile { animation: none; }
@@ -226,133 +211,7 @@ html[data-lab-view='wall'] .lab-page > .lw-hint { align-self: center; padding-bo
   .lw-wall { min-height: calc(1.95 * (100vw - 49px) + 189px); }
 }
 
-/* ---------- the open piece: one piece filling the window, a bar under it ---------- */
-.lw-scrim {
-  --lw-scrim: rgb(6 5 4 / 0.97);
-  position: fixed; inset: 0; z-index: 30; background: var(--lw-scrim);
-  opacity: 0; pointer-events: none; transition: opacity 0.5s;
-}
-:root[data-scheme='light'] .lw-scrim { --lw-scrim: rgb(217 209 190 / 0.97); }
-.lw-scrim.lw-on { opacity: 1; pointer-events: auto; }
-@media (prefers-reduced-motion: reduce) { .lw-scrim { transition-duration: 0.15s; } }
-.lw-door {
-  position: fixed; inset: 0; z-index: 50; pointer-events: none; touch-action: none;
-  /* its chrome comes in and goes out on its own (wall.ts, chromeIn and chromeOut); the door stays up long enough for it to go */
-  visibility: hidden; transition: visibility 0s 0.25s;
-  font-family: var(--font-body); line-height: 1.4;
-}
-.lw-door.lw-on { visibility: visible; transition: none; }
-.lw-door > *, .lw-thumb > * { pointer-events: auto; }
-/* Back, the counter, the arrows and the peek: above 719px the wrapper takes no box of its own and each of them sits on the door as it always did;
-   on a phone it is the thumb bar (the phone block below). The peek is the phone's alone. */
-.lw-thumb { display: contents; }
-.lw-peek { display: none; }
-.lw-door button, .lw-door a { -webkit-tap-highlight-color: transparent; }
-.lw-door :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-/* A piece opened from a shared link or a pointer shows no ring on Back until the visitor presses a key (wall.ts, quiet); one opened from the keyboard keeps it. */
-.lw-door.lw-quiet :focus-visible { outline: none; }
-
-.lw-back {
-  position: absolute; top: 16px; left: 16px; display: inline-flex; gap: 10px; align-items: center;
-  height: 44px; padding: 0 20px 0 14px; border-radius: 22px; border: 0;
-  background: var(--accent); color: var(--on-accent);
-  font: inherit; font-family: var(--font-body); letter-spacing: 0; font-size: 15px;
-  cursor: pointer; box-shadow: 0 8px 24px -10px rgb(0 0 0 / 0.5);
-}
-.lw-back svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-.lw-back:hover { filter: brightness(1.1); }
-.lw-count {
-  position: absolute; top: 16px; left: 50%; transform: translateX(-50%);
-  height: 44px; display: inline-flex; align-items: center; gap: 14px; padding: 0 18px; border-radius: 22px;
-  background: color-mix(in srgb, var(--field) 88%, transparent); border: 1px solid var(--line); backdrop-filter: blur(10px);
-  font-family: var(--font-body); font-size: 14px; letter-spacing: 0; white-space: nowrap; color: var(--mark);
-}
-.lw-keys { color: var(--mark-muted); font-family: var(--font-body); letter-spacing: 0; font-size: 14px; }
-/* numbers that cannot be read as letters: lining figures in a sans face, so "11" is never "II" */
-.lw-count b, .lw-num {
-  font-family: ui-sans-serif, system-ui, 'Segoe UI', sans-serif;
-  font-variant-numeric: lining-nums tabular-nums; font-weight: 600; letter-spacing: 0.02em; text-transform: none;
-}
-.lw-arrow {
-  position: absolute; top: calc(50% - 74px); width: 56px; height: 56px; border-radius: 50%; border: 0;
-  background: var(--accent); color: var(--on-accent); display: grid; place-items: center; cursor: pointer;
-  box-shadow: 0 10px 28px -10px rgb(0 0 0 / 0.55); transition: transform 0.25s var(--ease-weighted);
-}
-.lw-arrow svg { width: 26px; height: 26px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
-.lw-prev { left: 18px; }
-.lw-next { right: 18px; }
-.lw-prev:hover { transform: translateX(-3px); }
-.lw-next:hover { transform: translateX(3px); }
-/* Back and the arrows keep a hit area of at least 44 by 44 whatever they draw at (the phone's are 40): an invisible square around the drawn one. */
-.lw-back::before, .lw-arrow::before {
-  content: ''; position: absolute; left: 50%; top: 50%; width: max(100%, 44px); height: max(100%, 44px); transform: translate(-50%, -50%);
-}
-
-/* The open piece's "try it" chip (wall.ts, placeChip and fillChip): a small pill inside the piece, where the piece says it goes, in the
-   room its controls leave. It comes in once the chrome is in and goes when the visitor plays the piece. The piece under it takes every
-   touch and click. A still piece (nothing to play) keeps its chip, and the pulse stops with the first input. */
-.lw-chip {
-  position: absolute; left: 0; top: 0; z-index: 2; transform: translate(-50%, -50%);
-  display: inline-flex; align-items: center; gap: 10px; height: 40px; padding: 0 20px 0 15px; border-radius: 20px;
-  font-family: var(--font-body); font-size: 16px; letter-spacing: 0; line-height: 1; white-space: nowrap; color: var(--mark);
-  background: color-mix(in srgb, var(--field) 94%, transparent); border: 1px solid color-mix(in srgb, var(--accent) 60%, var(--line));
-  box-shadow: 0 10px 28px -12px rgb(0 0 0 / 0.55); backdrop-filter: blur(10px);
-  opacity: 0; transition: opacity 0.14s;
-}
-.lw-door > .lw-chip { pointer-events: none; }
-.lw-chip.lw-chip-show { opacity: 1; transition: opacity 0.3s ease-out var(--chip-delay, 0.65s); }
-.lw-chip-dot { position: relative; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
-.lw-chip-dot::after { content: ''; position: absolute; inset: -4px; border-radius: 50%; border: 1.5px solid var(--accent); opacity: 0; }
-@media (prefers-reduced-motion: no-preference) {
-  .lw-door:not(.lw-played) .lw-chip.lw-chip-show:not(.lw-chip-still) .lw-chip-dot::after { animation: lw-chip-pulse 1.8s ease-out infinite; }
-}
-@keyframes lw-chip-pulse { 0% { opacity: 0.9; transform: scale(0.5); } 100% { opacity: 0; transform: scale(1.6); } }
-
-/* desktop: the bar is a strip under the piece, never on top of it */
-.lw-bar {
-  position: absolute; left: 0; right: 0; bottom: 0; padding: 14px 24px 16px;
-  background: var(--field); border-top: 1px solid var(--line); color: var(--mark);
-  display: grid; grid-template-columns: max-content minmax(0, 1fr) max-content;
-  grid-template-areas: 'meta sum acts' 'title sum acts'; column-gap: 36px; align-items: center;
-}
-.lw-meta { grid-area: meta; align-self: end; margin: 0; font-family: var(--font-body); font-size: var(--text-sm); line-height: 1.4; letter-spacing: 0; text-transform: none; color: var(--mark-muted); }
-/* the BDL number closes the line, muted like the rest; lining figures so a number is never read as letters */
-.lw-meta .lw-id { font-variant-numeric: lining-nums tabular-nums; }
-.lw-title { grid-area: title; margin: 2px 0 0; font-size: clamp(24px, 2.4vw, 32px); align-self: start; white-space: nowrap; }
-.lw-sum { grid-area: sum; max-width: 62ch; font-size: 16px; line-height: 1.45; margin: 0; }
-.lw-acts { grid-area: acts; display: flex; flex-wrap: nowrap; gap: 10px 18px; align-items: center; margin: 0; }
-.lw-visit {
-  appearance: none; border: 0; background: var(--accent); color: var(--on-accent); text-decoration: none;
-  height: 46px; padding: 0 22px; border-radius: 23px; display: inline-flex; align-items: center; gap: 10px;
-  font-family: var(--font-body); letter-spacing: 0; font-size: 15px; cursor: pointer; white-space: nowrap;
-}
-.lw-visit[hidden] { display: none; }
-.lw-visit svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; transition: transform 0.3s var(--ease-weighted); }
-a.lw-visit:hover { filter: brightness(1.1); color: var(--on-accent); }
-a.lw-visit:hover svg { transform: translate(2px, -2px); }
-.lw-soon { opacity: 0.55; cursor: default; }
-/* "Talk to us": a text link beside Visit, quieter than it: the site's secondary link (base.css, .more-link): the link colour, underlined at
-   rest, 1px with a 0.2em offset. A hit height of 44px or more at every width. */
-.lw-talk {
-  color: var(--link); text-decoration: underline; display: inline-flex; align-items: center; height: 46px; padding: 0 4px;
-  font-family: var(--font-body); letter-spacing: 0; font-size: 15px; white-space: nowrap;
-  text-underline-offset: 0.2em; text-decoration-thickness: 1px;
-}
-@media (hover: hover) and (pointer: fine) { .lw-talk:hover { color: var(--mark); } }
-/* A narrow desktop window: a long title's Visit and "Talk to us" side by side would squeeze the summary to a sliver, so Talk drops under Visit. */
-@media (min-width: 1101px) and (max-width: 1279px) {
-  .lw-acts { flex-wrap: wrap; max-width: 340px; justify-content: flex-end; }
-  .lw-talk { height: 44px; }
-}
-/* Tablets and landscape phones: three columns leave the summary a sliver and the piece no room, so the bar is two rows,
-   the title wrapping beside the actions and the summary full width under them. */
-@media (min-width: 720px) and (max-width: 1100px) {
-  .lw-bar { grid-template-columns: minmax(0, 1fr) max-content; grid-template-areas: 'meta acts' 'title acts' 'sum sum'; column-gap: 22px; row-gap: 6px; }
-  .lw-title { white-space: normal; }
-  .lw-sum { max-width: none; font-size: 15px; }
-}
-
-/* ---------- phone: the words in a card under the piece, the thumb bar at the foot of the window ---------- */
+/* ---------- phone ---------- */
 @media (max-width: 719px) {
   .lw-wall { min-height: calc(6.525 * (100vw - 18px) + 180px); }
   .lw-tile .lw-cap { height: 24px; padding: 0 8px; }
@@ -360,73 +219,6 @@ a.lw-visit:hover svg { transform: translate(2px, -2px); }
   /* the narrowest phones (360): Cheer and Chatter Social Club is a one-column tile there, so its caption is a little tighter to stay whole */
   @media (max-width: 379px) { .lw-tile .lw-cap { padding: 0 6px; } .lw-t { font-size: 10.5px; } }
   .lw-k, .lw-o { display: none !important; }
-  /* The thumb bar: one row at the foot of the window, inside the safe area: Back, the previous arrow, and the next piece's peek, which is the
-     Next button (a tap on it steps forward, as the next arrow did, and the next arrow is gone). The counter is in the card's meta line, not
-     here. The words' card floats above the bar, and the piece above that (wall.ts, measureBar: cardReserve reads the card's top). Every
-     target in it is 44px each way; its height is fixed (a row of 44, 8 above and below, a line) so the card knows where to sit. */
-  .lw-door { --lw-thumb-h: calc(60px + env(safe-area-inset-bottom, 0px)); }
-  .lw-thumb {
-    display: grid; position: absolute; left: 0; right: 0; bottom: 0; box-sizing: border-box; height: var(--lw-thumb-h); z-index: 1;
-    padding: 8px 8px calc(8px + env(safe-area-inset-bottom, 0px));
-    grid-template-columns: auto 44px minmax(0, 1fr); column-gap: 6px; align-items: center;
-    background: var(--field); border-top: 1px solid var(--line);
-  }
-  /* "Back to the wall" never wraps: its words stay, and the padding tightens under 360 */
-  .lw-back { position: relative; top: auto; left: auto; grid-area: 1 / 1; height: 44px; gap: 8px; padding: 0 14px 0 11px; font-size: 15px; white-space: nowrap; box-shadow: none; }
-  @media (max-width: 359px) { .lw-back { gap: 6px; padding: 0 11px 0 9px; font-size: 14px; } .lw-back svg { width: 14px; height: 14px; } }
-  .lw-count, .lw-next { display: none; }
-  .lw-arrow { position: relative; top: auto; left: auto; right: auto; width: 44px; height: 44px; opacity: 1; box-shadow: none; }
-  .lw-arrow svg { width: 22px; height: 22px; }
-  .lw-prev { grid-area: 1 / 2; }
-  .lw-prev:hover { transform: none; }
-  .lw-peek {
-    grid-area: 1 / 3; display: grid; grid-template-columns: 40px minmax(0, 1fr) 16px; align-items: center; column-gap: 8px;
-    box-sizing: border-box; height: 44px; margin: 0; padding: 3px 10px 3px 3px; text-align: left; cursor: pointer;
-    color: var(--mark); background: var(--field-raised); border: 1px solid var(--line); border-radius: 22px; font: inherit;
-    -webkit-tap-highlight-color: transparent;
-  }
-  .lw-peek[hidden] { display: none; }
-  .lw-peek-pic { display: block; width: 40px; height: 36px; border-radius: 18px; overflow: hidden; background: var(--field); }
-  .lw-peek-pic img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: top center; }
-  .lw-peek-pic img:not([src]) { visibility: hidden; }
-  .lw-peek-t { min-width: 0; font-family: var(--font-display); font-size: 14px; line-height: 1.15; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow-wrap: anywhere; }
-  .lw-peek svg { width: 16px; height: 16px; fill: none; stroke: var(--accent); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
-  /* under 340 the peek is its still and its chevron (its title is still its name to a screen reader) */
-  @media (max-width: 339px) {
-    .lw-peek { grid-template-columns: 40px 16px; justify-content: space-between; }
-    .lw-peek-t { display: none; }
-  }
-  .lw-bar {
-    left: 10px; right: 10px; bottom: calc(var(--lw-thumb-h) + 10px); display: block; padding: 14px 16px 16px;
-    border: 1px solid var(--line); border-radius: 14px;
-    background: color-mix(in srgb, var(--field) 90%, transparent); backdrop-filter: blur(14px);
-    box-shadow: 0 24px 50px -24px rgb(0 0 0 / 0.5);
-  }
-  .lw-title { margin: 6px 0 8px; font-size: 24px; white-space: normal; }
-  .lw-sum { font-size: 15px; }
-  .lw-acts { margin-top: 12px; flex-wrap: wrap; }
-  .lw-visit { height: 44px; padding: 0 18px; font-size: 14.5px; }
-  .lw-talk { height: 44px; font-size: 14.5px; }
-  /* A phone on its side: no bar under the card. The meta line and the title sit beside Visit and Talk to us, the summary has the card's whole
-     width under them, and Back and the two arrows (the peek is gone: the next arrow is back) are a last row at the card's right, under Visit
-     (the card reserves it: its ::after is as wide and as tall as the controls). The summary never gives width to the controls, so the
-     longest summary wraps no more than it would on a tablet. */
-  @media (max-height: 520px) and (min-width: 560px) {
-    .lw-door { --lw-thumb-h: env(safe-area-inset-bottom, 0px); --lw-ctl-w: 268px; }
-    .lw-bar { display: grid; grid-template-columns: minmax(0, 1fr) max-content; grid-template-areas: 'meta acts' 'title acts' 'sum sum' 'ctl ctl'; column-gap: 16px; row-gap: 2px; padding: 10px 16px 12px; }
-    .lw-bar::after { content: ''; grid-area: ctl; justify-self: end; width: var(--lw-ctl-w); height: 44px; }
-    .lw-title { margin: 0; font-size: 22px; }
-    .lw-sum { font-size: 14px; line-height: 1.35; max-width: none; }
-    .lw-acts { margin: 0; flex-wrap: nowrap; }
-    .lw-thumb {
-      left: auto; right: 26px; width: var(--lw-ctl-w); height: 44px; bottom: calc(var(--lw-thumb-h) + 22px); padding: 0;
-      grid-template-columns: minmax(0, 1fr) 44px 44px; background: none; border: 0;
-    }
-    .lw-next { display: grid; grid-area: 1 / 3; }
-    .lw-next:hover { transform: none; }
-    .lw-peek { display: none; }
-  }
-
   html[data-lab-view='wall'] .lab-page > .lw-wall { margin-top: var(--space-2); }
   /* the head on a phone: the headline is the phone's size, and the head's own padding is a step tighter, in both views */
   html[data-lab-view] .lab-page { --lw-h1: var(--text-2xl); --lw-head-top: var(--space-3); }
@@ -455,12 +247,4 @@ a.lw-visit:hover svg { transform: translate(2px, -2px); }
 html.lw-fading[data-lab-view='wall'] .lw-wall,
 html.lw-fading[data-lab-view='list'] .lab-page > .count,
 html.lw-fading[data-lab-view='list'] .lab-page > .catalog { animation: lw-fade 0.4s var(--ease-weighted) both; }
-/* The wall's fade makes the wall a stacking context while it runs, and a piece opened in that window would sit under the
-   scrim (the scrim is outside the wall, at z-index 30). Opening a piece ends the fade: the open tile is above the scrim from the first frame. */
-html.lw-fading.lw-locked[data-lab-view='wall'] .lw-wall { animation: none; }
-
 :root { --lw-glow: 255 222 160; } /* the Portal card's glow on the List (lab-list.css .card.lit reads it) */
-
-/* ---------- the flight's shared words: the caption and the title, copied over everything while one becomes the other (wall.ts, morph) ---------- */
-.lw-ghosts { position: fixed; inset: 0; z-index: 55; pointer-events: none; overflow: hidden; }
-.lw-ghost { position: absolute; margin: 0; padding: 0; overflow: hidden; transform-origin: 0 0; pointer-events: none; will-change: transform, opacity; }

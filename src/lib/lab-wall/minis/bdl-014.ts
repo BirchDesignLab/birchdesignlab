@@ -6,9 +6,6 @@
  */
 import { clamp, lerp, mulberry32 } from '../draw';
 import type { Mini, MiniFactory } from '../types';
-import { framed } from './shared';
-
-export const hint = 'Move to pull focus';
 
 const WARM = '#f5b041', COOL = '#5cc8f2', VOID = '#04080e', TEXT = '#e9eff6';
 const ZMIN = 2.2, ZMAX = 10, ZC = (ZMIN + ZMAX) / 2;
@@ -195,5 +192,4 @@ const factory: MiniFactory = (): Mini => {
   };
 };
 
-// open, the field sits in the room the controls leave it (framed)
-export default framed(factory);
+export default factory;

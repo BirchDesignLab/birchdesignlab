@@ -1,9 +1,6 @@
 /** BDL-013 The Drawing Set. Ported from the mockup's spec-b.js. */
 import { T, TAU, alpha, clamp, ease, rr } from '../draw';
 import type { Mini, MiniFactory } from '../types';
-import { framed } from './shared';
-
-export const hint = 'Touch a line';
 
 type Geo = {
   /** code card: left edge and width; page sheet: left edge and width */
@@ -131,5 +128,4 @@ const factory: MiniFactory = (): Mini => {
   };
 };
 
-// open, the sheet sits in the room the controls leave it (framed)
-export default framed(factory);
+export default factory;

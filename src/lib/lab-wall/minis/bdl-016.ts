@@ -10,14 +10,14 @@
  */
 import { clamp } from '../draw';
 import type { Mini, MiniFactory } from '../types';
-import { framed } from './shared';
 import { fourOf, skyAt, swatchField, toneOf, paintSwatch, ROW_MS } from '../../../experiments/bdl-016/engine/src/swatch.js';
 import { yearSpan } from '../../../experiments/bdl-016/engine/src/field.js';
 import { palette } from '../../../experiments/bdl-016/engine/src/palette.js';
 import harmonics from '../../../experiments/bdl-016/engine/data/harmonics-7.json';
 import spartan from '@fontsource-variable/league-spartan/files/league-spartan-latin-wght-normal.woff2?url';
 
-export const hint = 'Rest on it to expose';
+/** The words beside the sun while the sheet is bare (sunMark). */
+const hint = 'Rest on it to expose';
 
 const COAT = '#d6db6b', OBJECT = '#1f2631', PAPER = '#ece6d8', DEEP = '#0a1e4a';
 const FACE = '"League Spartan Variable","Arial Black",system-ui,sans-serif', MONO = '"IBM Plex Mono",ui-monospace,Consolas,monospace';
@@ -159,4 +159,4 @@ const factory: MiniFactory = (): Mini => {
   };
 };
 
-export default framed(factory);
+export default factory;

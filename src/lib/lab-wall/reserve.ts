@@ -25,8 +25,6 @@ export const ARROW_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M
 export const TILE_ATTR = 'data-lw-id';
 /** The attribute the engine puts on the wall once it is live: from then on the engine keeps the box, not the inline script. */
 export const LIVE_ATTR = 'data-lw-live';
-/** The attribute the inline script keeps on the wall while the engine is not here: the id of the framed tile clicked last (boot.ts hands it to the engine). */
-export const EARLY_ATTR = 'data-lw-early';
 
 /**
  * A miniature's rest frame as a picture, shown in its tile from the first paint until the engine draws the real one over
@@ -163,10 +161,12 @@ export const RESERVE_INLINE = `(function () {
       var row = rows[i];
       if (!row || typeof row.id !== 'string' || own.call(placed, row.id)) continue;
       placed[row.id] = 1;
-      var t = mk('div', 'lw-tile');
+      // A live piece's tile is a link straight to it (a click, a middle click, Enter and a new tab all work before any module
+      // has arrived, and after); a piece that is not live is a plain box, not focusable. wall.ts, makeTile, makes the same.
+      var href = typeof row.href === 'string' && row.href ? row.href : null;
+      var t = mk(href ? 'a' : 'div', 'lw-tile');
       t.setAttribute('${TILE_ATTR}', row.id);
-      t.setAttribute('role', 'button');
-      t.setAttribute('tabindex', '0');
+      if (href) { t.setAttribute('href', href); t.setAttribute('aria-label', 'Open ' + row.title); t.setAttribute('draggable', 'false'); }
       t.style.setProperty('--i', String(i));
       var face = mk('div', 'lw-face');
       hung.push({ id: row.id, el: t, face: face, cx: 0, cy: 0, row: 1e9, col: i });
@@ -203,20 +203,6 @@ export const RESERVE_INLINE = `(function () {
   var reading = hung.slice();
   try { reading.sort(function (a, b) { return a.row - b.row || a.col - b.col; }); } catch (e) { reading = hung; }
   for (i = 0; i < reading.length; i++) w.appendChild(reading[i].el);
-  // A click, tap, Enter or Space on a framed tile before the engine is here is remembered on the wall, the last one
-  // winning; boot.ts hands it to the engine, which opens that piece as a click after mount would. The engine puts its
-  // own handlers on every tile, so once it is live these two stand down and nothing is done twice.
-  var remember = function (ev, key) {
-    if (w.hasAttribute('${LIVE_ATTR}')) return;
-    var el = ev.target && ev.target.closest ? ev.target.closest('[${TILE_ATTR}]') : null;
-    if (!el || (key && ev.target !== el)) return;
-    if (key) ev.preventDefault();
-    w.setAttribute('${EARLY_ATTR}', el.getAttribute('${TILE_ATTR}'));
-  };
-  try {
-    w.addEventListener('click', function (ev) { remember(ev, false); });
-    w.addEventListener('keydown', function (ev) { if (ev.key === 'Enter' || ev.key === ' ') remember(ev, true); });
-  } catch (e) { /* the tiles stay plain until the engine adopts them */ }
   // What sits above the wall can change height before the engine arrives, and on desktop the wall's top moves with it.
   // The usual cause: the measure above ran with the fallback face, and the intro's sentence takes two lines in it where
   // the web font takes one, so when the font lands the top rises 24px. The wall's box needs no measuring for that: the
@@ -363,8 +349,7 @@ export function holdBox(wallEl: HTMLElement, refit: () => void): () => void {
   };
 }
 
-/** The engine will not come: take down the frames the page hung for it, so no dead tile is left on a wall nobody sees, and drop the click remembered on one. */
+/** The engine will not come: take down the frames the page hung for it, so no dead tile is left on a wall nobody sees. */
 export function clearFramedTiles(wallEl: HTMLElement): void {
-  wallEl.removeAttribute(EARLY_ATTR);
   for (const el of Array.from(wallEl.children)) if (el instanceof HTMLElement && el.hasAttribute(TILE_ATTR)) el.remove();
 }

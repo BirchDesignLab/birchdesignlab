@@ -8,10 +8,7 @@
 import dela from '@fontsource/dela-gothic-one/files/dela-gothic-one-latin-400-normal.woff2?url';
 import { clamp, easeOut } from '../draw';
 import type { Mini, MiniFactory } from '../types';
-import { framed } from './shared';
 import { LEGS, LINE, STREETS } from './bdl-017-route';
-
-export const hint = 'Move to walk the route';
 
 const GROUND = '#241038', STREET = '#46296d', GOLD = '#f5c842', GREEN = '#5ccf8a', LAV = '#a77ae6', DIM = '#b3a2d0';
 const DISP = '"Dela Gothic One", Impact, "Arial Black", sans-serif';
@@ -142,5 +139,4 @@ const factory: MiniFactory = (): Mini => {
   };
 };
 
-// open, the walk sits in the room the controls leave it (framed)
-export default framed(factory);
+export default factory;

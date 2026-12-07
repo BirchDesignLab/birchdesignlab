@@ -4,8 +4,6 @@ import { generateBark } from '../../bark/pattern';
 import type { Dash } from '../../bark/pattern';
 import type { Mini, MiniFactory } from '../types';
 
-export const hint = 'Touch to regrow';
-
 type Grown = Dash & { born: number };
 interface Layer {
   ds: Grown[];

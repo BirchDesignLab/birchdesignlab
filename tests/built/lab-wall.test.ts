@@ -109,23 +109,15 @@ describe('the words the wall adds', () => {
   const words = [
     d.querySelector('[data-lw="hint"]')?.text ?? '',
     d.querySelector('.lw-toggle')?.text ?? '',
-    d.querySelector('[data-lw="door"]')?.text ?? '',
   ].join(' ');
 
   it('exist', () => {
     expect(words).toContain('Move across it. Click one to open it.');
     expect(words).toContain('Scroll the wall. Tap one to open it.');
-    expect(words).toContain('Back to the wall');
   });
 
-  it('give the open piece\'s bar one quiet link to /contact/, "Talk to us", beside Visit', () => {
-    const acts = d.querySelector('[data-lw="door"] [data-lw="bar"] .lw-acts');
-    expect(acts, 'the bar actions').not.toBeNull();
-    const talk = acts!.querySelectorAll('a').filter((a) => a.getAttribute('data-lw') === 'talk');
-    expect(talk.map((a) => a.getAttribute('href'))).toEqual(['/contact/']);
-    expect(talk[0].text.trim()).toBe('Talk to us');
-    expect(talk[0].getAttribute('class')).not.toContain('lw-visit');
-    expect(acts!.querySelectorAll('a').map((a) => a.getAttribute('data-lw'))).toEqual(['visit', 'talk']);
+  it('open no card of their own: a tile goes straight to its piece', () => {
+    for (const hook of ['door', 'scrim', 'chip', 'bar', 'back', 'visit', 'talk']) expect(d.querySelector(`[data-lw="${hook}"]`), hook).toBeNull();
   });
 
   it('keep to the copy rules: no em dash, no birch, bark or specimen, and no count of pieces', () => {
@@ -198,26 +190,9 @@ describe('the head and controls of the wall', () => {
     expect(t?.querySelectorAll('button').map((b) => [b.text.trim(), b.getAttribute('aria-pressed')])).toEqual([['Wall', 'true'], ['List', 'false']]);
   });
 
-  it('sets the wall and the open piece in sentence case: no capitals, no tracking above a hair', () => {
+  it('sets the wall in sentence case: no capitals, no tracking above a hair', () => {
     const offenders = wallRules.filter((r) => /text-transform:\s*uppercase|letter-spacing:\s*(var\(--tracking|0\.0[3-9]|0\.[1-9])/.test(r));
     expect(offenders.map((r) => r.split('{')[0]!.trim())).toEqual([]);
-  });
-
-  it('writes the open bar\'s meta line in the body face, muted, without the small-caps class', () => {
-    const meta = doc(readPage('/lab/')).querySelector('[data-lw="meta"]');
-    expect(meta?.getAttribute('class')).toBe('lw-meta');
-    const rule = wallRules.find((r) => /^\.lw-meta\s*\{/.test(r)) ?? '';
-    expect(body(rule)).toMatch(/var\(--font-body\)/);
-    expect(body(rule)).toMatch(/color:\s*var\(--mark-muted\)/);
-  });
-
-  it('ends the meta line with the BDL number, after the kind and the month', () => {
-    const src = readFileSync(join(REPO, 'src', 'lib', 'lab-wall', 'wall.ts'), 'utf8');
-    const at = src.indexOf('function writeMeta');
-    const fn = src.slice(at, src.indexOf('function fillDoor', at));
-    expect(fn.indexOf('s.e.kindLabel')).toBeGreaterThan(-1);
-    expect(fn.indexOf('s.e.month')).toBeGreaterThan(fn.indexOf('s.e.kindLabel'));
-    expect(fn.indexOf('s.e.designation')).toBeGreaterThan(fn.indexOf('s.e.month'));
   });
 
   it('hides the filter in the wall view and shows it in the List', () => {
@@ -242,9 +217,22 @@ describe('the category pages carry no wall', () => {
 describe('the first paint of /lab', () => {
   const html = readPage('/lab/');
 
-  it('shows the wall for a link to a piece, whatever view was remembered', () => {
+  it('sends an old link to a piece (/lab/#bdl-007) to the piece itself, before the view is chosen, with every live piece\'s link', () => {
+    const redirect = /<script[^>]*>([^<]*location\.replace[^<]*)<\/script>/.exec(html);
+    expect(redirect, 'the redirect script').not.toBeNull();
+    const links = JSON.parse(/var LINKS = (\{[^}]*\})/.exec(redirect![1]!)![1]!) as Record<string, string>;
+    expect(links).toEqual(Object.fromEntries(LISTED.filter((e) => e.href).map((e) => [e.slug.toLowerCase(), e.href!])));
+    expect(redirect!.index).toBeLessThan(html.indexOf("setAttribute('data-lab-view'"));
+    // the view line has no case of its own for a link to a piece any more
     const inline = /<script[^>]*>([^<]*data-lab-view[^<]*)<\/script>/.exec(html)?.[1] ?? '';
-    expect(inline).toMatch(/\^#bdl-/);
+    expect(inline).not.toMatch(/#bdl-/);
+  });
+
+  it('hangs each live piece\'s tile as a link straight to it, in the first-paint script', () => {
+    const reserve = /<script>(\(function \(\) \{\s*var doc = document[\s\S]*?)<\/script>/.exec(html)?.[1] ?? '';
+    expect(reserve).toContain("mk(href ? 'a' : 'div', 'lw-tile')");
+    expect(reserve).toContain("t.setAttribute('href', href)");
+    expect(reserve).not.toMatch(/role|tabindex|data-lw-early/);
   });
 
   it('hangs the framed, captioned tiles in the HTML itself: the data, the wall, then the script that frames them', () => {

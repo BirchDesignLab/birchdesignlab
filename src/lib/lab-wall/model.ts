@@ -1,6 +1,6 @@
 /**
- * The wall's small pure rules: which view a visitor gets, the words of the
- * open piece's bar, who the arrows step to, what the filter lets through.
+ * The wall's small pure rules: which view a visitor gets, what the filter
+ * lets through, and where an old link to a piece goes.
  * No DOM, so the tests can reach every one of them.
  */
 import type { CatalogSet } from '../lab-sets';
@@ -39,46 +39,45 @@ export function inFilter(kind: CatalogSet, filter: Filter): boolean {
   return filter === 'all' || kind === filter;
 }
 
-/**
- * The "Try it" line for a miniature's hint ("Move to turn it"). A touch
- * screen drags where a mouse moves, and clicks where a finger touches.
- * An entry with no miniature has no hint and no line.
- */
-export function tryLine(hint: string | null | undefined, touch: boolean): string | null {
-  if (!hint) return null;
-  const said = hint.replace(/^Move\b/, touch ? 'Drag' : 'Move').replace(/^Touch\b/, touch ? 'Touch' : 'Click');
-  return 'Try it: ' + said.charAt(0).toLowerCase() + said.slice(1);
-}
+// ---- old links to a piece ----
+// A link to /lab/#bdl-007 once opened that piece in a card over the wall. The card is gone and a tile goes straight to its
+// piece, so a link like that now goes there too: the page's head script replaces /lab/ with the piece's own page before
+// the first paint (src/pages/lab/index.astro), and the wall is never left behind in the history.
 
-/** "3 of 7": the piece's place among the pieces the filter lets through. */
-export function counterLabel(position: number, total: number): string {
-  return `${position} of ${total}`;
-}
-
-/** The piece `dir` steps from `current` within `pool`, wrapping at the ends; null when there is nowhere to go. */
-export function stepTarget<T>(pool: readonly T[], current: T, dir: 1 | -1): T | null {
-  const i = pool.indexOf(current);
-  if (i < 0 || pool.length < 2) return null;
-  return pool[(i + dir + pool.length) % pool.length] ?? null;
-}
-
-/** The hash an open piece shows in the address bar. */
-export function hashFor(id: string): string {
-  return '#' + id;
+/** Each listed piece that has somewhere to go, its id in lower case to its link. A piece with no link (not live) is left out. */
+export function pieceLinks(rows: ReadonlyArray<{ id: string; href: string | null }>): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const r of rows) if (r.href) out[r.id.toLowerCase()] = r.href;
+  return out;
 }
 
 /**
- * The piece a link names: the hash of /lab/#bdl-007, if it is one of `ids` (the listed pieces). Anything else
- * (no hash, a hash for nothing here, an id that is not listed, a broken escape) is null. Case does not matter.
+ * Where a link's hash goes: the link of the piece it names (case does not matter), or null for anything else (no hash, a
+ * hash for nothing here, a piece with no link, a broken escape), which leaves the page as it is.
  */
-export function idFromHash(hash: string, ids: readonly string[]): string | null {
-  if (!hash.startsWith('#')) return null;
-  let raw = hash.slice(1);
+export function linkFromHash(hash: string, links: Readonly<Record<string, string>>): string | null {
+  if (hash.charAt(0) !== '#') return null;
+  let id: string;
   try {
-    raw = decodeURIComponent(raw);
+    id = decodeURIComponent(hash.slice(1)).toLowerCase();
   } catch {
     return null;
   }
-  const want = raw.toLowerCase();
-  return ids.find((id) => id.toLowerCase() === want) ?? null;
+  return Object.prototype.hasOwnProperty.call(links, id) ? links[id]! : null;
+}
+
+/**
+ * linkFromHash as a script for the page's head (an inline script cannot import), with the links written into it at build:
+ * it replaces the page with the piece's own (location.replace, so the wall takes no entry in the history) and does nothing
+ * else. tests/lab-wall.test.ts runs this text against linkFromHash so the two cannot drift apart.
+ */
+export function redirectInline(links: Readonly<Record<string, string>>): string {
+  // Inside a <script> block a "<" could end the block early; JSON reads the escape back as the same character.
+  const json = JSON.stringify(links).replace(/</g, '\\u003c');
+  return `(function () {
+  var LINKS = ${json}, h = location.hash, id;
+  if (h.charAt(0) !== '#') return;
+  try { id = decodeURIComponent(h.slice(1)).toLowerCase(); } catch (e) { return; }
+  if (Object.prototype.hasOwnProperty.call(LINKS, id)) location.replace(LINKS[id]);
+})();`;
 }

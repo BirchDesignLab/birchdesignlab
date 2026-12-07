@@ -1,7 +1,10 @@
-// links: links to a piece: open, Back, capitals, unknown ids, List remembered, the filter
+// links: old /lab/#bdl-0xx links go to the piece (capitals too, every piece, List remembered); a hash naming no piece is left alone
 // One suite of the Lab wall's careless-hand check (scripts/lab-wall/robust.mjs runs it; alone: BASE=... node scripts/lab-wall/robust/links.mjs).
-import { BASE, URL, ok, wait, shot, watch, context, data, labelOf, state, openRect, finish } from './lib.mjs';
-// ---------- links to a piece ----------
+import { BASE, URL, ok, wait, shot, watch, context, data, bare, finish } from './lib.mjs';
+// ---------- old links to a piece ----------
+// /lab/#bdl-012 was the address of an open piece. A script in the head now sends it on to the piece's own page with
+// location.replace, before the first paint, so the wall is not left as a history entry: one Back leaves for wherever the visitor came from.
+// A hash that names no listed piece is left alone: the wall shows and the hash stays in the bar.
 {
   const ctx = await context();
   const page = await ctx.newPage();
@@ -9,100 +12,76 @@ import { BASE, URL, ok, wait, shot, watch, context, data, labelOf, state, openRe
   await page.goto(URL);
   await wait(page, 2000);
   const rows = await data(page);
-  const id = rows.find((e) => e.id === 'bdl-007') ? 'bdl-007' : rows[0].id;
-  const e = rows.find((x) => x.id === id);
+  const live = rows.filter((e) => e.href);
+  const e = live.find((x) => x.id === 'bdl-012') ?? live[0];
   const away = BASE + '/about/';
-  const here = () => page.evaluate(() => ({ path: location.pathname, hash: location.hash, cur: document.querySelector('.lw-tile.lw-open')?.getAttribute('aria-label') ?? null, view: document.documentElement.dataset.labView, hist: history.length, locked: document.documentElement.classList.contains('lw-locked') }));
+  const here = () => page.evaluate(() => ({ path: location.pathname, hash: location.hash, view: document.documentElement.dataset.labView, tiles: document.querySelectorAll('.lw-tile').length, hist: history.length }));
+  const reached = (p, x) => p.waitForURL((u) => bare(u.pathname) === bare(x.href), { waitUntil: 'commit', timeout: 15000 }).then(() => true, () => false);
+  /** From /about/, follow `/lab/#hash`: where it ended, and the history length before and after. Each follow first leaves the
+      page on a fresh entry with nothing ahead of it (a Back before would leave entries ahead, and a new entry drops them, so the
+      count would not tell a push from a replace). */
+  const follow = async (hash, to) => {
+    await page.goto(BASE + '/');
+    await page.goto(away);
+    await wait(page, 400);
+    const h0 = (await here()).hist;
+    await page.goto(`${URL}#${hash}`, { waitUntil: 'commit' });
+    const landed = to ? await reached(page, to) : false;
+    await page.waitForLoadState('domcontentloaded');
+    return { landed, h0, h1: (await here()).hist, url: page.url() };
+  };
 
-  await page.goto(away);
-  await wait(page, 600);
-  await page.goto(`${URL}#${id}`);
-  await wait(page, 2600);
-  let s = await here();
-  ok(s.cur === labelOf(e) && s.path === '/lab/' && s.hash === '#' + id && s.locked, `a link to ${id} opens that piece, its hash kept in the bar ` + JSON.stringify(s));
-  await shot(page, 'hash-open');
-  const r = await openRect(page);
-  ok(r && Math.abs(r.w - r.vw) < 2 && Math.abs(r.h - r.vh) < 2, 'the linked piece fills the window');
+  let r = await follow(e.id, e);
+  ok(r.landed && r.h1 === r.h0 + 1, `/lab/#${e.id} ends on ${e.href}, one entry added (not the wall and then the piece): ${r.url}, history ${r.h0} to ${r.h1}`);
+  await shot(page, 'old-link');
   await page.goBack();
   await wait(page, 900);
-  ok(page.url() === away, `Back from a linked piece leaves /lab/ the way the visitor came (${page.url()})`);
+  ok(page.url() === away, `Back from a linked piece leaves for where the visitor came from, not for the wall (${page.url()})`);
 
-  await page.goto(`${URL}#${id.toUpperCase()}`);
-  await wait(page, 2600);
-  s = await here();
-  ok(s.cur === labelOf(e) && s.hash === '#' + id, 'the id in capitals opens it too, the hash in the bar as the piece names it ' + JSON.stringify(s));
+  r = await follow(e.id.toUpperCase(), e);
+  ok(r.landed && r.h1 === r.h0 + 1, `/lab/#${e.id.toUpperCase()} (capitals) ends on ${e.href} too: ${r.url}, history ${r.h0} to ${r.h1}`);
 
-  await page.goto(away);
-  await wait(page, 600);
-  await page.goto(`${URL}#${id}`);
-  await wait(page, 2600);
-  await page.keyboard.press('Escape');
-  await wait(page, 1300);
-  s = await here();
-  ok(s.cur === null && !s.locked && s.hash === '' && s.path === '/lab/', `Esc closes a linked piece and clears the hash, on plain /lab/ ` + JSON.stringify(s));
-  await page.goBack();
-  await wait(page, 900);
-  ok(page.url() === away, 'Back after closing it leaves /lab/ too');
+  { // every listed piece: its old link ends on its own page
+    const wrong = [];
+    for (const x of live) {
+      await page.goto(`${URL}#${x.id}`, { waitUntil: 'commit' });
+      if (!(await reached(page, x))) wrong.push(`${x.id} -> ${page.url()} (wanted ${x.href})`);
+    }
+    ok(wrong.length === 0, `every listed piece's old link goes to its page (${live.length} links)${wrong.length ? ': ' + wrong.join('; ') : ''}`);
+  }
 
-  await page.goto(`${URL}#nope`);
-  await wait(page, 2600);
-  s = await here();
-  const st = await state(page);
-  ok(s.cur === null && s.hash === '' && st.view === 'wall' && !st.locked, 'an unknown id: the wall, nothing open, the hash gone ' + JSON.stringify(s));
-  await page.goto(away);
-  await wait(page, 500);
-  await page.goto(`${URL}#nope`);
-  await wait(page, 2400);
-  await page.goBack();
-  await wait(page, 900);
-  ok(page.url() === away, 'Back after an unknown id leaves /lab/ in one press');
+  { // a hash naming no piece: the wall, the hash left in the bar, one Back leaves
+    await page.goto(away);
+    await wait(page, 400);
+    await page.goto(`${URL}#nonsense`);
+    await wait(page, 2400);
+    const s = await here();
+    const wall = await page.evaluate(() => getComputedStyle(document.querySelector('[data-lw=wall]')).display !== 'none');
+    ok(s.path === '/lab/' && s.hash === '#nonsense' && s.view === 'wall' && wall && s.tiles === rows.length, `/lab/#nonsense is left alone: the wall shows with every tile, the hash stays ` + JSON.stringify({ ...s, wall }));
+    await page.goBack();
+    await wait(page, 900);
+    ok(page.url() === away, 'Back after an unknown hash leaves /lab/ in one press');
+  }
 
-  // with List remembered, a link still opens the piece, over the wall, for that visit only
+  // with List remembered, an old link still goes to the piece and leaves the choice alone; a plain /lab/ is the List again
   await page.goto(away);
   await page.evaluate(() => localStorage.setItem('lab-view', 'list'));
-  const listed = rows.find((x) => x.id === 'bdl-012') ?? rows[1];
-  await page.goto(`${URL}#${listed.id}`);
-  await wait(page, 2600);
-  s = await here();
+  const listed = live.find((x) => x.id === 'bdl-007') ?? live[1] ?? live[0];
+  r = await follow(listed.id, listed);
   const stored = await page.evaluate(() => localStorage.getItem('lab-view'));
-  ok(s.cur === labelOf(listed) && s.view === 'wall' && stored === 'list', `with List remembered, a link opens ${listed.id} over the wall and leaves the choice alone ` + JSON.stringify({ ...s, stored }));
-  const pressed = await page.evaluate(() => [...document.querySelectorAll('[data-lw-view]')].map((b) => b.dataset.lwView + ':' + b.getAttribute('aria-pressed')).join(' '));
-  ok(pressed === 'wall:true list:false', 'the toggle shows Wall for that visit: ' + pressed);
-  await page.keyboard.press('Escape');
-  await wait(page, 1300);
+  ok(r.landed && stored === 'list', `with List remembered, /lab/#${listed.id} still goes to ${listed.href} and leaves the choice alone (${r.url}, stored ${stored})`);
   await page.goto(URL);
   await wait(page, 1500);
-  s = await here();
+  let s = await here();
   ok(s.view === 'list', 'a plain /lab/ after it is the List again');
   await page.goto(away);
-  await wait(page, 500);
-  await page.goto(`${URL}#nope`);
+  await wait(page, 400);
+  await page.goto(`${URL}#nonsense`);
   await wait(page, 1500);
   s = await here();
-  ok(s.view === 'list' && s.hash === '', 'an unknown id with List remembered stays on the List, the hash gone');
+  ok(s.view === 'list' && s.hash === '#nonsense', `an unknown hash with List remembered stays on the List, the hash left in the bar (${s.view} ${s.hash})`);
   await page.evaluate(() => localStorage.removeItem('lab-view'));
   await ctx.close();
-
-  // a link to a piece the filter would hide opens it, with the filter set to All
-  const ctx2 = await context();
-  await ctx2.addInitScript(() => {
-    const mo = new MutationObserver((m, o) => {
-      const c = document.querySelector('.catalog');
-      if (c) { c.dataset.filter = 'study'; o.disconnect(); }
-    });
-    mo.observe(document, { childList: true, subtree: true });
-  });
-  const p2 = await ctx2.newPage();
-  watch(p2, 'links filter');
-  const exp = rows.find((x) => x.kind === 'experiment');
-  const hasStudy = rows.some((x) => x.kind === 'study');
-  if (exp && hasStudy) {
-    await p2.goto(`${URL}#${exp.id}`);
-    await wait(p2, 2600);
-    const f = await p2.evaluate(() => ({ filter: document.querySelector('.catalog').dataset.filter, cur: document.querySelector('.lw-tile.lw-open')?.getAttribute('aria-label') ?? null, current: document.querySelector('.filter a[aria-current]')?.dataset.set, out: document.querySelectorAll('.lw-tile.lw-out').length }));
-    ok(f.cur === labelOf(exp) && f.filter === 'all' && f.current === 'all' && f.out === 0, `a link to a piece outside the filter opens it with the filter set to All ` + JSON.stringify(f));
-  }
-  await ctx2.close();
 }
 
 await finish();

@@ -3,57 +3,10 @@
  * (008, 009), its text and bar helpers, and the six school title cards
  * (010, 011).
  */
-import { T, TAU, clamp, mulberry32, rr } from '../draw';
-import { NO_INSET } from '../types';
-import type { CaptureView, Inset, Mini, MiniEnv, MiniFactory, Pointer } from '../types';
+import { TAU, clamp, mulberry32, rr } from '../draw';
+import type { Mini, MiniEnv, MiniFactory } from '../types';
 
 type Ctx = CanvasRenderingContext2D;
-
-/* ---------------- a composition that keeps inside the room the controls leave it ---------------- */
-
-/**
- * A miniature whose whole picture is its content (a page, a diagram, a row of cards) opens inside the room its controls leave it
- * (Back and the counter above, the arrows beside): the inner miniature is sized to that room and drawn clipped to it, on the
- * face's own colour. On the wall, with no inset, it is the inner miniature as it was. The pointer reaches the inner one as a
- * share of the room, so a piece still answers where it is touched.
- */
-export function framed(make: MiniFactory): MiniFactory {
-  return (env: MiniEnv): Mini => {
-    const inner = make(env);
-    let W = 0, H = 0, I: Inset = NO_INSET, w = 0, h = 0;
-    const q: Pointer = { x: 0, y: 0, tx: 0, ty: 0, a: 0 };
-    const held = (): boolean => I.top + I.right + I.bottom + I.left > 0;
-    const into = (p: Pointer): Pointer => {
-      if (!held()) return p;
-      q.x = clamp((p.x * W - I.left) / w); q.y = clamp((p.y * H - I.top) / h);
-      q.tx = clamp((p.tx * W - I.left) / w); q.ty = clamp((p.ty * H - I.top) / h);
-      q.a = p.a;
-      return q;
-    };
-    const out: Mini = {
-      resize(bw, bh, dpr, inset = NO_INSET) {
-        W = bw; H = bh; I = inset;
-        w = held() ? Math.max(1, bw - I.left - I.right) : bw;
-        h = held() ? Math.max(1, bh - I.top - I.bottom) : bh;
-        inner.resize(w, h, dpr);
-      },
-      draw(c, t, dt, p) {
-        if (!held()) { inner.draw(c, t, dt, p); return; }
-        c.fillStyle = T.raised; c.fillRect(0, 0, W, H);
-        c.save();
-        c.beginPath(); c.roundRect(I.left, I.top, w, h, 10); c.clip();
-        c.translate(I.left, I.top);
-        inner.draw(c, t, dt, into(p));
-        c.restore();
-      },
-    };
-    if (inner.t0 !== undefined) out.t0 = inner.t0;
-    const { rest, enter } = inner;
-    if (rest) out.rest = (size) => rest.call(inner, size);
-    if (enter) out.enter = (p, t) => enter.call(inner, into(p), t);
-    return out;
-  };
-}
 
 /* ---------------- a page that reads itself (008, 009) ---------------- */
 
@@ -71,7 +24,7 @@ export interface Detail {
   rest?(c: Ctx, W: number, H: number): number;
 }
 
-/** A box smaller than this (width x height, CSS px) gets the detail, not the page: the biggest wall tile is about 45,000, the smallest open piece about 180,000. */
+/** A box smaller than this (width x height, CSS px) gets the detail, not the page: the biggest wall tile is about 45,000. */
 const SMALL_AREA = 90000;
 
 export function pageMini(id: string, build: (c: Ctx, img: HTMLImageElement) => void, PH: number, detail?: Detail): MiniFactory {
@@ -134,101 +87,6 @@ export function pageMini(id: string, build: (c: Ctx, img: HTMLImageElement) => v
         if (p.a > 0.4) { c.fillStyle = 'rgba(30,25,18,.55)'; c.beginPath(); c.arc(W - 7, clamp(p.y * H, 8, H - 8), 7, 0, TAU); c.fill(); c.strokeStyle = '#fff'; c.lineWidth = 1.5; c.stroke(); }
       },
     };
-  };
-}
-
-/* ---------------- a real page, captured (005, 008, 009 open) ---------------- */
-
-/**
- * The site itself, top to bottom (env.capture, captures.ts): it reads like the drawn page does, crawling on its own and
- * following the pointer up and down, with the same scroll bar. Only the chunks in view are drawn, and the one under them
- * is asked for before it is needed. `ready` says the top chunk is here.
- */
-function capturePage(id: string, env: MiniEnv): Mini & { ready(): boolean } {
-  let W = 0, H = 0, y = 0, dir = 1, pause = 2.2;
-  let last: CaptureView | null = null;
-  const view = () => env.capture?.(id) ?? null;
-  return {
-    t0: 0,
-    ready() { return !!view()?.img(0); },
-    resize(w, h) { W = w; H = h; },
-    rest() { y = 0; dir = 1; pause = 2.2; return 0; },
-    draw(c, _t, dt, p) {
-      c.fillStyle = '#f5f1e8'; c.fillRect(0, 0, W, H);
-      const v = view();
-      if (!v) return;
-      // another page (the window crossed the phone width, or the piece was let go and opened again) starts at its top
-      if (v !== last) { last = v; y = 0; dir = 1; pause = 2.2; }
-      const k = W / v.w, maxS = Math.max(0, v.h * k - H);
-      if (p.a > 0.4) { y += (p.y * maxS - y) * (1 - Math.exp(-dt * 5)); pause = 1.2; dir = p.y > 0.5 ? 1 : -1; }
-      else if (pause > 0) pause -= dt;
-      else {
-        y += dir * (dir > 0 ? 36 : 110) * Math.min(dt, 0.1);
-        if (y >= maxS) { y = maxS; dir = -1; pause = 2.4; } else if (y <= 0) { y = 0; dir = 1; pause = 3; }
-      }
-      y = clamp(y, 0, maxS);
-      let top = 0;
-      v.chunks.forEach((ch0, n) => {
-        const ch = ch0 * k;
-        // in view: drawn on whole px, edge to edge, so no seam shows between chunks; within a screen below or above: loading
-        if (top < y + H && top + ch > y) {
-          const im = v.img(n), y0 = Math.floor(top - y), y1 = Math.ceil(top + ch - y);
-          if (im) c.drawImage(im, 0, y0, W, y1 - y0);
-        }
-        else if (top < y + 2 * H && top + ch > y - H) v.img(n);
-        top += ch;
-      });
-      if (maxS <= 0) return;
-      // scroll bar: shows it is a page being read
-      const th = Math.max(26, (H * H) / (v.h * k)), ty = (H - th - 12) * (y / maxS) + 6;
-      c.fillStyle = 'rgba(30,25,18,.12)'; rr(c, W - 9, 6, 4, H - 12, 2); c.fill();
-      c.fillStyle = 'rgba(30,25,18,.5)'; rr(c, W - 9, ty, 4, th, 2); c.fill();
-      if (p.a > 0.4) { c.fillStyle = 'rgba(30,25,18,.55)'; c.beginPath(); c.arc(W - 7, clamp(p.y * H, 8, H - 8), 7, 0, TAU); c.fill(); c.strokeStyle = '#fff'; c.lineWidth = 1.5; c.stroke(); }
-    },
-  };
-}
-
-/** How long the drawn page takes to give way to the captured one when the capture lands while the piece plays, s. */
-const CAPTURE_IN = 0.35;
-
-/**
- * A site piece: on the wall, its own miniature as it was; open, the site's captured page in the room the controls leave it
- * (#143). Until the top of the capture is here the open piece shows its own miniature at the open size, then the page comes
- * in over it. An open piece is the one with an inset (wall.ts, measureInset): a tile never has one.
- */
-export function withCapture(id: string, make: MiniFactory): MiniFactory {
-  return (env: MiniEnv): Mini => {
-    const own = make(env);
-    let cap: ReturnType<typeof capturePage> | null = null;
-    const page = framed((e) => (cap = capturePage(id, e)))(env);
-    let open = false, mix = 0;
-    const ready = (): boolean => !!cap && cap.ready();
-    const out: Mini = {
-      resize(w, h, dpr, inset = NO_INSET) {
-        open = inset.top + inset.right + inset.bottom + inset.left > 0;
-        own.resize(w, h, dpr, inset);
-        page.resize(w, h, dpr, inset);
-        if (!open) mix = 0;
-      },
-      rest(size) {
-        const t = own.rest ? own.rest(size) : own.t0 || 0;
-        page.rest?.(size);
-        mix = open && ready() ? 1 : 0;
-        return t;
-      },
-      draw(c, t, dt, p) {
-        if (!open) { own.draw(c, t, dt, p); return; }
-        // a frame drawn at rest (dt 0) shows the page whole the moment it is here; a playing piece crossfades to it; a page not
-        // here (or gone: the window crossed the phone width) gives the box back to the piece's own miniature
-        if (!ready()) mix = 0;
-        else mix = dt > 0 ? Math.min(1, mix + dt / CAPTURE_IN) : 1;
-        if (mix < 1) own.draw(c, t, dt, p);
-        if (mix > 0) { c.save(); c.globalAlpha *= mix; page.draw(c, t, dt, p); c.restore(); }
-      },
-    };
-    if (own.t0 !== undefined) out.t0 = own.t0;
-    if (own.enter) out.enter = (p, t) => own.enter?.(p, t);
-    return out;
   };
 }
 

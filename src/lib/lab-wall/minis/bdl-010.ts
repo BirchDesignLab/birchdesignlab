@@ -1,16 +1,7 @@
 /** BDL-010 The Portal: the frame crosses between schools. Ported from the mockup's spec-c.js. */
 import { TAU, clamp, easeOut, rr } from '../draw';
-import { NO_INSET } from '../types';
-import type { HintAt, Inset, Mini, MiniFactory } from '../types';
+import type { Mini, MiniFactory } from '../types';
 import { SCHOOLS } from './shared';
-
-export const hint = 'Move to cross styles';
-
-/** A face shorter than this (px, open) sets its own wordmark where the chip's strip at the foot is: the chip goes to the top right, which holds only shapes. */
-export const SHORT_FACE = 260;
-export function hintAt(_w: number, h: number): HintAt | null {
-  return h < SHORT_FACE ? { x: 1, y: 0 } : null;
-}
 
 type Portal = { to: number; t0: number; x: number; y: number };
 
@@ -19,11 +10,11 @@ type Portal = { to: number; t0: number; x: number; y: number };
 const AUTO_STEP = 7;
 
 const factory: MiniFactory = (): Mini => {
-  let W = 0, H = 0, I: Inset = NO_INSET, cur = 0, portal: Portal | null = null, nextAuto = AUTO_STEP;
+  let W = 0, H = 0, cur = 0, portal: Portal | null = null, nextAuto = AUTO_STEP;
   const go = (to: number, t: number, x: number, y: number) => { if (portal) cur = portal.to; portal = { to, t0: t, x, y }; };
   return {
     t0: 0,
-    resize(w, h, _dpr, inset = NO_INSET) { W = w; H = h; I = inset; },
+    resize(w, h) { W = w; H = h; },
     // rest: one complete design style card (Bauhaus, which composes for wide and tall boxes alike), no crossing under way, at every size
     rest() { return 0; },
     draw(c, t, _dt, p) {
@@ -44,11 +35,10 @@ const factory: MiniFactory = (): Mini => {
       const shown = now ? now.to : cur, fs = clamp(H * 0.036, 10, 14);
       c.font = `${fs}px Marcellus, serif`; const label = `${shown + 1} / 6  ${SCHOOLS[shown]!.n}`;
       const lw = c.measureText(label).width + 22;
-      // open, the caption hangs under Back and the counter, clear of them (the inset); the style card behind it runs full bleed
-      const lx = Math.max(14, I.left), ly = Math.max(14, I.top);
+      const lx = 14, ly = 14;
       rr(c, lx, ly, lw, fs * 2.1, fs * 1.05); c.fillStyle = 'rgba(15,12,10,.62)'; c.fill();
       c.fillStyle = '#fff'; c.textBaseline = 'middle'; c.fillText(label, lx + 11, ly + fs * 1.05 + 1);
-      const ty = H - Math.max(12, I.bottom);
+      const ty = H - 12;
       for (let i = 0; i < 6; i++) { const zx = (i + 0.5) * (W / 6), on = i === shown; c.fillStyle = on ? 'rgba(255,255,255,.95)' : 'rgba(255,255,255,.45)'; rr(c, zx - (on ? 14 : 7), ty, on ? 28 : 14, 3, 1.5); c.fill(); c.fillStyle = 'rgba(0,0,0,.25)'; }
     },
   };

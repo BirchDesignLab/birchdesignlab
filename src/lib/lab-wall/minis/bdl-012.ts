@@ -1,9 +1,7 @@
 /** BDL-012 The Data Map: pulses travel the links. Ported from the mockup's spec-c.js. */
 import { T, TAU, alpha, clamp, mix, mulberry32, rr } from '../draw';
 import type { Mini, MiniFactory } from '../types';
-import { framed, per } from './shared';
-
-export const hint = 'Touch a node';
+import { per } from './shared';
 
 type Node = { id: string; col: number; y: number; l: string; s: string; glow: number; hot: number };
 type Link = { a: Node; b: Node; hot: number };
@@ -109,5 +107,4 @@ const factory: MiniFactory = (): Mini => {
   };
 };
 
-// open, the map sits in the room the controls leave it (framed)
-export default framed(factory);
+export default factory;
