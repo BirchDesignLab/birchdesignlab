@@ -54,8 +54,10 @@ describe('the hang: the rule', () => {
     expect(orderPieces([p('bdl-008', '2026-09-05'), p('bdl-009', '2026-09-05')]).map((x) => x.id)).toEqual(['bdl-009', 'bdl-008']);
   });
 
-  it('hangs today\'s wall as the founder called it: the Portal, Parallax and Cheer and Chatter lead, then newest first', () => {
-    expect(IDS.slice(0, 3)).toEqual(['bdl-010', 'bdl-014', 'bdl-005']);
+  it('hangs today\'s wall as the founder called it: the Portal, Parallax and the Data Map lead, then newest first', () => {
+    expect(IDS.slice(0, 3)).toEqual(['bdl-010', 'bdl-014', 'bdl-012']);
+    // Cheer and Chatter is pinned (wall.hangDate) to the slot the Data Map left: after the Drawing Set, ahead of the September pieces
+    expect(IDS.slice(IDS.indexOf('bdl-013'), IDS.indexOf('bdl-013') + 3)).toEqual(['bdl-013', 'bdl-005', 'bdl-009']);
     const rest = PIECES.filter((p) => p.featured === undefined);
     const dates = IDS.slice(3).map((id) => rest.find((p) => p.id === id)!.date);
     expect(dates).toEqual([...dates].sort().reverse());
@@ -162,7 +164,7 @@ describe('the hang: the rule', () => {
       expect(maps[kind].cells['bdl-099']![1], kind).toBe(featuredBottom);
     }
     const promoted = hangMaps([...PIECES.map((p) => (p.featured === 3 ? { ...p, featured: 4 } : p)), { ...fresh, featured: 3 }]);
-    expect(reading(promoted.desk).slice(0, 4)).toEqual(['bdl-010', 'bdl-014', 'bdl-099', 'bdl-005']);
+    expect(reading(promoted.desk).slice(0, 4)).toEqual(['bdl-010', 'bdl-014', 'bdl-099', 'bdl-012']);
   });
 
   it('tiles every map exactly, with every piece and no hole, at any count', () => {

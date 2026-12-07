@@ -33,7 +33,7 @@ const KIND_LABEL = { experiment: 'Experiment', study: 'Study' } as const;
 // and the counter) keeps the catalog's order, the same as the list.
 const pieces: HangPiece[] = entries.map((entry) => ({
   id: entry.id,
-  date: entry.data.date.toISOString().slice(0, 10),
+  date: (entry.data.wall.hangDate ?? entry.data.date).toISOString().slice(0, 10),
   size: entry.data.wall.size,
   ...(entry.data.wall.featured !== undefined ? { featured: entry.data.wall.featured } : {}),
 }));

@@ -36,11 +36,14 @@ export function makeLabSchema<Img extends z.ZodType>(image: () => Img) {
     thumb: z.object({ src: image(), alt: z.string().min(1) }).optional(),
     /** Where the piece hangs on the Lab wall (src/lib/lab-wall/hang.ts). `size` is declared when the entry is made:
         the tile's size, which steps down as newer pieces push it toward the foot. `featured` puts it in the featured
-        row at that spot (1 leads); without it the piece hangs in date order, newest first. */
+        row at that spot (1 leads); without it the piece hangs in date order, newest first. `hangDate` is the day the
+        wall orders an unfeatured piece by, in place of its own date: a pin for a piece the founder wants in a slot its
+        date would not give it. The entry's date, and everything that shows it, is untouched. */
     wall: z
       .object({
         size: z.enum(['small', 'medium', 'large']),
         featured: z.number().int().positive().optional(),
+        hangDate: z.coerce.date().optional(),
       })
       .strict(),
   };

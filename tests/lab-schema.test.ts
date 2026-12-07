@@ -43,6 +43,11 @@ describe('the wall fields', () => {
     for (const featured of [0, -1, 1.5, '1']) expect(() => labSchema.parse({ ...experiment, wall: { size: 'small', featured } })).toThrow();
     expect(() => labSchema.parse({ ...experiment, wall: { size: 'small', order: 2 } })).toThrow();
   });
+  it('take a hang date as a pin: a day the wall orders the piece by, in place of its own', () => {
+    expect(labSchema.parse({ ...study, wall: { size: 'large', hangDate: '2026-11-16' } }).wall.hangDate?.toISOString().slice(0, 10)).toBe('2026-11-16');
+    expect(labSchema.parse(experiment).wall.hangDate).toBeUndefined();
+    expect(() => labSchema.parse({ ...experiment, wall: { size: 'small', hangDate: 'soon' } })).toThrow();
+  });
 });
 
 describe('shared base', () => {
