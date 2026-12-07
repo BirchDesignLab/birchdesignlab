@@ -14,9 +14,10 @@ export function realPieces(): HangPiece[] {
     .filter((f) => f.endsWith('.md'))
     .flatMap((f) => {
       const raw = readFileSync(DIR + f, 'utf8').replace(/\r\n/g, '\n');
-      const fm = parse(raw.slice(4, raw.indexOf('\n---\n', 4))) as { date: string | Date; noindex?: boolean; wall: { size: HangPiece['size']; featured?: number } };
+      const fm = parse(raw.slice(4, raw.indexOf('\n---\n', 4))) as { date: string | Date; noindex?: boolean; wall: { size: HangPiece['size']; featured?: number; hangDate?: string | Date } };
       if (fm.noindex) return [];
-      const date = fm.date instanceof Date ? fm.date.toISOString().slice(0, 10) : String(fm.date);
+      const day = fm.wall.hangDate ?? fm.date; // the wall orders by the pin where an entry has one (lab-schema.ts)
+      const date = day instanceof Date ? day.toISOString().slice(0, 10) : String(day);
       return [{ id: f.slice(0, -3), date, size: fm.wall.size, ...(fm.wall.featured !== undefined ? { featured: fm.wall.featured } : {}) }];
     });
 }
@@ -48,7 +49,7 @@ export function lab(featured: Size[], dated: Size[], prefix = 'syn'): HangPiece[
 }
 
 const SMALLS: Size[] = Array(6).fill('small');
-/** The founder's featured row: the Portal (large) leads, Parallax (large) and Cheer and Chatter (small) beside it. */
+/** The featured row as first hung: the Portal (large) leads, Parallax (large) and a small piece beside it. */
 export const FEATURED: Size[] = ['large', 'large', 'small'];
 /** Twelve pieces in the shape of the Lab of 12-03-26: 14 desktop rows, so the desktop wall fills one window. */
 export const ONE_WINDOW = hang('one window', lab(FEATURED, ['medium', 'large', 'large', ...SMALLS]));
